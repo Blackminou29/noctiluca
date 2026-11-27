@@ -742,13 +742,16 @@ class _Lecteur:
                              SARCELLE, self._simple(trouve.group(1))))
 
         def bouton(trouve) -> str:
-            libelle = trouve.group(1)
-            self.manuel.libelles.add(_html.unescape(libelle))
+            libelle = _html.unescape(trouve.group(1))
+            self.manuel.libelles.add(libelle)
+            # Cité tel que le bouton le porte, montré avec les espaces
+            # insécables du français : [Pourquoi ?].
             return garder('<span style="%s font-size: 10pt; font-weight: '
                           'bold; color: %s; background-color: %s;">'
                           '&nbsp;%s&nbsp;</span>'
                           % (_TITRE, ENCRE, FOND_LIBELLE,
-                             _html.escape(_html.unescape(libelle))))
+                             _html.escape(_typographie(libelle,
+                                                       self.langue))))
 
         texte = _CODE.sub(code, texte)
         texte = _TOUCHE.sub(touche, texte)

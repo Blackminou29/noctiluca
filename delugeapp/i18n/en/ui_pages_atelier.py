@@ -3,8 +3,6 @@
 
 TEXTS = {
     "Atelier": "Studio",
-    "Défaire": "Undo",
-    "Refaire": "Redo",
     "Rien à défaire.": "Nothing to undo.",
     "Rien à refaire.": "Nothing to redo.",
     "Défait : %s.": "Undone: %s.",
@@ -61,7 +59,6 @@ TEXTS = {
         "The studio composes without a card; it needs the card to write the "
         "song, and its samples to build a kit.",
     "Écrire le morceau": "Write the song",
-    "Compléter le morceau": "Complete the song",
     "Style": "Style",
     "Sons": "Sounds",
     "Clips": "Clips",
@@ -92,9 +89,6 @@ TEXTS = {
     "canal ": "channel ",
     "Canal MIDI (1 à 16), ou sortie CV (1 ou 2), de la partie « %s »":
         "MIDI channel (1 to 16), or CV output (1 or 2), of the “%s” part",
-    "Pistes": "Tracks",
-    "Composez un morceau, ou partez d'un des vôtres.":
-        "Compose a song, or start from one of yours.",
     "Retirer": "Remove",
     "Aucune piste choisie": "No track chosen",
     "Écouter le son": "Play the sound",
@@ -126,20 +120,10 @@ TEXTS = {
         "(channel A) — the one you have opened. Machine playing, it starts at "
         "the beginning of its next loop, locked to its bar; recording (REC), "
         "it is written into it.",
-    "Sections": "Sections",
-    "Un clic sur une case fait jouer à la piste le clip suivant, puis le "
-    "silence ; un clic droit le choisit dans la liste, ou ouvre le clip. Un "
-    "clic sur une section la choisit. Le pad devant chaque piste la fait "
-    "taire à l'écoute ; un clic droit l'isole.":
-        "A click on a cell makes the track play its next clip, then silence; "
-        "a right-click picks it from the list, or opens the clip. A click "
-        "on a section chooses it. The pad in front of each track mutes it "
-        "when listening; a right-click solos it.",
     "La section choisie": "The chosen section",
     "Nom": "Name",
     "Mesures": "Bars",
     "Écouter la section": "Play the section",
-    "Arrêter": "Stop",
     "Ajouter une section": "Add a section",
     "Retirer la section": "Remove the section",
     "Structure du genre": "Genre structure",
@@ -180,10 +164,6 @@ TEXTS = {
     "%s de %s": "%s of %s",
     "%d mes.": "%d bar(s)",
     "%d note(s) sur %d mesure(s).": "%d note(s) over %d bar(s).",
-    "Déjà dans le morceau d'origine : « Dupliquer » en fait une copie à "
-    "dessiner.":
-        "Already in the original song: “Duplicate” makes a copy you can "
-        "draw.",
     "Joué dans : %s.": "Played in: %s.",
     "Dans aucune section pour l'instant.": "In no section for now.",
     "Un clip vide ne se varie pas.": "An empty clip cannot be varied.",
@@ -247,40 +227,11 @@ TEXTS = {
     "Modifier le son — %s": "Edit the sound — %s",
     "Son retouché : %s.": "Sound edited: %s.",
     "Le son n'a pas changé.": "The sound has not changed.",
-    "Choisissez un genre, un tempo et une tonalité, puis composez : "
-    "tout le morceau est prêt en une seconde, et rien n'est écrit sur "
-    "la carte.":
-        "Choose a genre, a tempo and a key, then compose: the whole song "
-        "is ready in a second, and nothing is written to the card.",
-    "Écoutez le son de chaque piste. « Autre son » en tire un autre "
-    "dans le même style ; les variantes le nuancent.":
-        "Listen to each track's sound. “Another sound” draws a new one in "
-        "the same style; the variants refine it.",
-    "Ce que joue chaque piste : écoutez ses clips, variez-les, allumez "
-    "ou éteignez les coups de la batterie d'un clic.":
-        "What each track plays: listen to its clips, vary them, switch "
-        "drum hits on or off with a click.",
     "Structure": "Structure",
-    "Les sections du morceau, dans l'ordre : un clic sur une case "
-    "change le clip que la piste y joue.":
-        "The song's sections, in order: a click on a cell changes the clip "
-        "the track plays there.",
     "Deluge": "Deluge",
-    "Écrivez le morceau sur la carte : il part sur le Deluge par le "
-    "câble. Parti d'un morceau de la carte, complétez-le sans y "
-    "toucher.":
-        "Write the song to the card: it goes to the Deluge over the cable. "
-        "Started from a song on the card? Complete it without touching it.",
-    "Un morceau en cinq étapes, du style au Deluge":
-        "A song in five steps, from style to Deluge",
     "Ouvrir un morceau du Deluge…": "Open a Deluge song…",
-    "Écouter un extrait": "Play an excerpt",
     "Pas encore de morceau": "No song yet",
     "Composer un morceau": "Compose a song",
-    "Choisissez un style à l'étape 1 et composez, ou ouvrez un morceau "
-    "enregistré sur le Deluge.":
-        "Choose a style at step 1 and compose, or open a song saved on the "
-        "Deluge.",
     "Ajouter": "Add",
     "Tempo et tonalité": "Tempo and key",
     "Les parties": "The parts",
@@ -313,27 +264,12 @@ TEXTS = {
     "Nom du morceau": "Song name",
     "ATELIER TECHNO": "STUDIO TECHNO",
     "Voir dans Morceaux": "Show in Songs",
-    "Compléter le morceau d'origine": "Complete the original song",
     "Le Deluge": "The Deluge",
     "Deluge en direct…": "Deluge Live…",
     "Synchroniser": "Sync",
     "Exporter": "Export",
-    "Le morceau entier hors de la carte : en MIDI pour un logiciel de MAO — "
-    "une piste par piste, la batterie sur le canal 10, le nom des sections "
-    "en repères —, ou en audio, tel que l'ordinateur l'entend : le mélange "
-    "en WAV, et à la demande une piste par fichier.":
-        "The whole song off the card: as MIDI for a DAW — one track per "
-        "track, the drums on channel 10, the section names as markers —, or "
-        "as audio, the way the computer hears it: the mix as a WAV, and on "
-        "request one track per file.",
     "Morceau en MIDI…": "Song to MIDI…",
-    "Étape précédente": "Previous step",
     "Composer le morceau": "Compose the song",
-    "Étape suivante": "Next step",
-    "Étape %d sur %d — %s": "Step %d of %d — %s",
-    "Passer à l'étape %d : %s": "Go to step %d: %s",
-    "Revenir à l'étape %d : %s": "Back to step %d: %s",
-    "Vous êtes à la première étape": "You are at the first step",
     "Recomposer le morceau": "Recompose the song",
     "Ces réglages valent pour la prochaine composition : « Recomposer "
     "le morceau » remplace celui en cours.":
@@ -348,12 +284,6 @@ TEXTS = {
         "one — its sounds, its clips and its sections — is put away in the "
         "drafts, where you will find it again. Nothing is written to the "
         "card. Continue?",
-    "Morceau composé : %d piste(s), %d section(s), %s. Écoutez chaque "
-    "son, puis les clips et la structure ; écrivez-le sur la carte à "
-    "la dernière étape.":
-        "Song composed: %d track(s), %d section(s), %s. Listen to each "
-        "sound, then the clips and the structure; write it to the card at "
-        "the last step.",
     "Accords proposés : %s.": "Chords suggested: %s.",
     "Choisissez d'abord un accord dans la liste.":
         "Choose a chord in the list first.",
@@ -373,17 +303,11 @@ TEXTS = {
         "The “%s” kit is now the song's drums.",
     "Batterie": "Drums",
     "Retenus pour le morceau : %s.": "Kept for the song: %s.",
-    "Composez un morceau à l'étape Style, ou partez d'un des vôtres.":
-        "Compose a song at the Style step, or start from one of yours.",
     "%s — %d rangée(s).": "%s — %d row(s).",
     "Aucun kit de la carte : la batterie s'écoute en sons synthétisés. "
     "« Autre son » en bâtit un dans votre bibliothèque.":
         "No kit from the card: the drums play with synthesised sounds. "
         "“Another sound” builds one from your library.",
-    "Piste ajoutée : %s, avec un premier clip. Placez-le dans les "
-    "sections (étape Structure).":
-        "Track added: %s, with a first clip. Place it in the sections "
-        "(Structure step).",
     "Choisissez d'abord une rangée du kit.": "Choose a row of the kit first.",
     "La bibliothèque n'a pas d'autre son pour cette rangée.":
         "The library has no other sound for this row.",
@@ -394,9 +318,6 @@ TEXTS = {
     "Un clic allume ou éteint un coup ; un clic droit change sa force.":
         "A click switches a hit on or off; a right-click changes its "
         "strength.",
-    "Ce clip est déjà sur le Deluge : dupliquez-le, la copie se dessine.":
-        "This clip is already on the Deluge: duplicate it, the copy can be "
-        "drawn.",
     "%s : coup ajouté au pas %d.": "%s: hit added at step %d.",
     "%s : coup retiré au pas %d.": "%s: hit removed at step %d.",
     "Groove appliqué au clip %s. Sur le Deluge : swing %s.":
@@ -409,27 +330,6 @@ TEXTS = {
     "Exporter le clip": "Export the clip",
     "Fichier MIDI (*.mid)": "MIDI file (*.mid)",
     "Clip exporté : %s": "Clip exported: %s",
-    "Projet tiré de « %s » : ses sections gardent leurs clips. « "
-    "Compléter le morceau », à l'étape Deluge, écrit une nouvelle "
-    "version qui le contient tel quel, plus vos pistes, vos clips et "
-    "vos sections neuves.":
-        "Project taken from “%s”: its sections keep their clips. “Complete "
-        "the song”, at the Deluge step, writes a new version that contains "
-        "it as is, plus your new tracks, clips and sections.",
-    "Un morceau neuf, en %s, %s. À l'étape Deluge, « Écrire le morceau "
-    "» en fait un morceau du Deluge, sections et arrangement compris.":
-        "A new song, in %s, %s. At the Deluge step, “Write the song” turns "
-        "it into a Deluge song, sections and arrangement included.",
-    "Aucune section ne joue de clip.": "No section plays a clip.",
-    "Rendu de l'extrait": "Rendering the excerpt",
-    "Écoute de « %s », le passage le plus plein : %d mesures.":
-        "Playing “%s”, the fullest passage: %d bars.",
-    "« %s » est dans l'atelier : %d piste(s), %d clip(s), %d "
-    "section(s). Variez ses clips, ajoutez des pistes et des sections, "
-    "puis complétez-le à l'étape Deluge.":
-        "“%s” is in the studio: %d track(s), %d clip(s), %d section(s). "
-        "Vary its clips, add tracks and sections, then complete it at the "
-        "Deluge step.",
     "Indiquez d'abord la carte, dans les réglages : le morceau s'écrit "
     "dans son dossier SONGS.":
         "Set the card first, in the settings: the song is written to its "
@@ -438,22 +338,6 @@ TEXTS = {
     "Réglages ▸ Carte du Deluge pour travailler sur la carte.":
         "You are looking at the card's backup: it is not written to. "
         "Settings ▸ Deluge card to work on the card.",
-    "Un morceau neuf dans SONGS, sections et arrangement compris ; "
-    "aucun fichier n'est remplacé. Il part sur le Deluge par le câble "
-    "quelques secondes après, ou à sa prochaine connexion.":
-        "A new song in SONGS, sections and arrangement included; no file "
-        "is replaced. It goes to the Deluge over the cable a few seconds "
-        "later, or at its next connection.",
-    "Un morceau neuf dans SONGS, sections et arrangement compris ; "
-    "aucun fichier n'est remplacé. Remettez ensuite la carte dans le "
-    "Deluge.":
-        "A new song in SONGS, sections and arrangement included; no file "
-        "is replaced. Then put the card back in the Deluge.",
-    "Une nouvelle version de « %s », qui le contient octet pour octet, "
-    "plus vos pistes, vos clips et vos sections neuves ; l'original "
-    "n'est pas touché.":
-        "A new version of “%s”, which contains it byte for byte, plus your "
-        "new tracks, clips and sections; the original is not touched.",
     "Deluge débranché : branchez-le en USB pour jouer les clips sur la "
     "machine et y envoyer le morceau.":
         "Deluge unplugged: plug it in over USB to play the clips on the "
@@ -471,10 +355,6 @@ TEXTS = {
     "Style de jeu": "Playing style",
     # -- 10 novembre 2026 : brouillons, écoute en boucle, clips à la main -- #
     "Brouillons…": "Drafts…",
-    "Arrêter : coupe l'écoute en cours  (Espace)":
-        "Stop: cuts the current playback  (Space)",
-    "Muet": "Mute",
-    "Solo": "Solo",
     "Volume": "Volume",
     "Écouter la rangée": "Play the row",
     "En boucle": "Loop",
@@ -494,8 +374,6 @@ TEXTS = {
         "it.",
     "%s : seule à l'écoute de l'ordinateur.":
         "%s: alone when listening on the computer.",
-    "solo": "solo",
-    "muette": "muted",
     "volume de la piste": "track volume",
     "Supprimer le brouillon": "Delete the draft",
     "Effacer ce brouillon de l'ordinateur ? Ses sons, ses clips et ses "
@@ -553,7 +431,6 @@ TEXTS = {
     "Ce clip est vide : dessinez-y des notes.":
         "This clip is empty: draw some notes in it.",
     "Silence": "Silence",
-    "Ouvrir le clip %s à l'étape Clips": "Open clip %s at the Clips step",
     "section dupliquée": "section duplicated",
     "Section non dupliquée : %s.": "Section not duplicated: %s.",
     "« %s » : la copie, %d mesures, les mêmes clips. Changez-y ce qui doit "
@@ -609,22 +486,7 @@ TEXTS = {
     "mesures.":
         "%d left out: with no drum role, or beyond sixteen bars.",
     # Le morceau en audio
-    "Morceau en audio…": "Song to audio…",
-    "Le mélange seul": "The mix only",
-    "Le mélange, et une piste par fichier": "The mix, and one track per file",
-    "Un export audio est déjà en cours.":
-        "An audio export is already running.",
-    "Exporter le morceau en audio": "Export the song as audio",
-    "Que faut-il écrire ?": "What should be written?",
     "Fichier WAV (*.wav)": "WAV file (*.wav)",
-    "Rendu du morceau… (une quinzaine de secondes pour trois minutes)":
-        "Rendering the song… (about fifteen seconds for three minutes)",
-    "Rendu du morceau": "Rendering the song",
-    "Export audio arrêté.": "Audio export stopped.",
-    "Morceau exporté en audio : %s.": "Song exported as audio: %s.",
-    "Morceau exporté en audio : %s, et %d piste(s) à côté.":
-        "Song exported as audio: %s, and %d track(s) next to it.",
-    "Export audio impossible : %s.": "Audio export impossible: %s.",
     # L'automation d'un clip
     "Automation": "Automation",
     "Poser la courbe": "Set the curve",
@@ -650,4 +512,379 @@ TEXTS = {
     "SETTINGS ▸ COMMUNITY FEATURES ▸ Sync Scaling Action ▸ Fill mode.":
         "On your Deluge, SYNC-SCALING is not the FILL button yet: SETTINGS ▸ "
         "COMMUNITY FEATURES ▸ Sync Scaling Action ▸ Fill mode.",
+    # Le studio accompagné : trois zones, six étapes, le guide.
+    "Mixer": "Mix",
+    "Masteriser": "Master",
+    "Partez d'une boucle faite sur le Deluge, ou d'un modèle composé selon "
+    "un genre.":
+        "Start from a loop made on the Deluge, or from a template composed "
+        "in a genre.",
+    "Piste par piste : ses notes, ses variations, son son. Le guide dit ce "
+    "qui accroche et ce qui manque.":
+        "Track by track: its notes, its variations, its sound. The guide "
+        "says what catches the ear and what is missing.",
+    "Les sections du morceau, dans l'ordre : quel clip chaque piste joue "
+    "dans chacune.":
+        "The song's sections, in order: which clip each track plays in each "
+        "one.",
+    "Écrivez le morceau sur la carte : il part sur le Deluge par le câble. "
+    "Exports MIDI et audio.":
+        "Write the song to the card: it goes to the Deluge over the cable. "
+        "MIDI and audio exports.",
+    "Choisissez un style à l'étape Idée et composez, ou ouvrez un morceau "
+    "enregistré sur le Deluge.":
+        "Choose a style at the Idea step and compose, or open a song saved "
+        "on the Deluge.",
+    "Le morceau": "The song",
+    "Pas encore de morceau : ouvrez une boucle faite sur le Deluge, ou "
+    "composez un modèle — c'est l'étape Idée.":
+        "No song yet: open a loop made on the Deluge, or compose a template "
+        "— that is the Idea step.",
+    "Plan de travail": "Workbench",
+    "Notes": "Notes",
+    "Son": "Sound",
+    "Partir d'une boucle du Deluge": "Start from a Deluge loop",
+    "Ouvrez un morceau enregistré sur la machine : ses pistes, ses clips et "
+    "ses sons deviennent ceux du projet, et le guide dit ce qui en ferait un "
+    "morceau fini. Rien n'est modifié sur la carte.":
+        "Open a song saved on the machine: its tracks, its clips and its "
+        "sounds become the project's, and the guide says what would make a "
+        "finished song of it. Nothing is changed on the card.",
+    "Ouvrir ce morceau": "Open this song",
+    "Ou composez un modèle : choisissez un genre, un tempo et une tonalité, "
+    "puis « Composer le morceau » — tout le morceau est prêt en une seconde, "
+    "et rien n'est écrit sur la carte.":
+        "Or compose a template: choose a genre, a tempo and a key, then "
+        "“Compose the song” — the whole song is ready in a second, and "
+        "nothing is written to the card.",
+    "Un clic sur une case fait jouer à la piste le clip suivant, puis le "
+    "silence ; un clic droit le choisit dans la liste. Un clic sur une "
+    "section la choisit.":
+        "A click on a cell makes the track play its next clip, then silence; "
+        "a right-click chooses it in the list. A click on a section chooses "
+        "it.",
+    "Un clic sur une case ouvre son clip ; un clic sur le nom d'une piste la "
+    "choisit. Le pad devant chaque piste et la touche M la font taire à "
+    "l'écoute, S l'isole.":
+        "A click on a cell opens its clip; a click on a track's name chooses "
+        "it. The pad in front of each track and the M key mute it when "
+        "listening, S solos it.",
+    "pas encore de morceau": "no song yet",
+    "%s · du Deluge": "%s · from the Deluge",
+    "Rien à faire entendre : aucune section ne joue ce passage.":
+        "Nothing to play: no section plays this passage.",
+    "Rien à faire entendre : les pistes de ce passage sont muettes.":
+        "Nothing to play: the tracks of this passage are muted.",
+    "Rendu du passage": "Rendering the passage",
+    "mesures %d à %d de « %s »": "bars %d to %d of “%s”",
+    "Avec « %s » : %s — sur une copie, rien n'est changé.":
+        "With “%s”: %s — on a copy, nothing is changed.",
+    "Tel quel : %s.": "As it is: %s.",
+    "Rien à faire entendre : le morceau n'a pas encore de section.":
+        "Nothing to play: the song has no section yet.",
+    "Rien à faire entendre : cette section ne joue aucun clip.":
+        "Nothing to play: this section plays no clip.",
+    "Rendu de la proposition": "Rendering the suggestion",
+    "« %s » : « %s », %d mesure(s) — sur une copie, rien n'est changé.":
+        "“%s”: “%s”, %d bar(s) — on a copy, nothing is changed.",
+    "correction du guide": "correction from the guide",
+    "proposition du guide": "suggestion from the guide",
+    "Le guide n'a pas pu l'appliquer : %s.":
+        "The guide could not apply it: %s.",
+    "Gardé : %s. [Défaire] le rend.": "Kept: %s. [Undo] gives it back.",
+    "c'est voulu": "it's intended",
+    "Rangé : le guide n'en parlera plus dans ce morceau.":
+        "Put away: the guide will not mention it again in this song.",
+    "C'est voulu : le guide n'en parlera plus dans ce morceau, et s'en "
+    "souviendra pour les suivants.":
+        "It's intended: the guide will not mention it again in this song, "
+        "and will remember it for the next ones.",
+    "Morceau composé : %d piste(s), %d section(s), %s. Écoutez-le, retouchez "
+    "chaque piste, puis sa structure ; écrivez-le sur la carte à la dernière "
+    "étape.":
+        "Song composed: %d track(s), %d section(s), %s. Listen to it, edit "
+        "each track, then its structure; write it to the card at the last "
+        "step.",
+    "Composez un morceau à l'étape Idée, ou partez d'un des vôtres.":
+        "Compose a song at the Idea step, or start from one of yours.",
+    " Elle joue dans « %s » ; les autres sections se règlent à l'étape "
+    "Structurer.":
+        " It plays in “%s”; the other sections are set at the Structure step.",
+    "Piste ajoutée : %s, avec un premier clip.":
+        "Track added: %s, with a first clip.",
+    "Venu du Deluge : vos retouches iront dans une nouvelle version du "
+    "morceau, l'original reste tel quel.":
+        "From the Deluge: your edits will go into a new version of the song, "
+        "the original stays as it is.",
+    "boucle de %d mesure": "%d-bar loop",
+    "boucle de %d mesures": "%d-bar loop",
+    "%d section": "%d section",
+    "%d sections": "%d sections",
+    "Projet tiré de « %s ». L'étape Sortir en écrit une nouvelle version — "
+    "vos retouches, vos pistes, vos clips et vos sections neuves — ; "
+    "l'original reste tel quel.":
+        "Project taken from “%s”. The Release step writes a new version of "
+        "it — your edits, your new tracks, clips and sections —; the "
+        "original stays as it is.",
+    "Un morceau neuf, en %s, %s. À l'étape Sortir, « Écrire le morceau » en "
+    "fait un morceau du Deluge, sections et arrangement compris.":
+        "A new song, in %s, %s. At the Release step, “Write the song” turns "
+        "it into a Deluge song, sections and arrangement included.",
+    "%s ne joue rien dans « %s » : l'étape Structurer y place un clip.":
+        "%s plays nothing in “%s”: the Structure step places a clip there.",
+    "Ouvrir le clip %s dans le plan de travail":
+        "Open clip %s on the workbench",
+    "Indiquez la carte dans les réglages pour ouvrir un morceau du Deluge. "
+    "Composer un modèle, lui, se fait sans carte.":
+        "Set the card in the settings to open a Deluge song. Composing a "
+        "template needs no card.",
+    "Aucun morceau dans l'index : analysez la carte, ou enregistrez un "
+    "morceau sur le Deluge.":
+        "No song in the index: analyse the card, or save a song on the "
+        "Deluge.",
+    "Les %d plus récents ; « Ouvrir un morceau du Deluge… » montre les %d de "
+    "la carte.":
+        "The %d most recent; “Open a Deluge song…” shows the %d on the card.",
+    "« %s » est dans l'atelier : %d piste(s), %d clip(s), %d section(s). "
+    "Retouchez ses clips, ajoutez des pistes et des sections : l'étape "
+    "Sortir en écrit une nouvelle version, l'original reste tel quel.":
+        "“%s” is in the studio: %d track(s), %d clip(s), %d section(s). Edit "
+        "its clips, add tracks and sections: the Release step writes a new "
+        "version of it, the original stays as it is.",
+    "Il part sur le Deluge par le câble quelques secondes après, ou à sa "
+    "prochaine connexion.":
+        "It goes to the Deluge over the cable a few seconds later, or at its "
+        "next connection.",
+    "Remettez ensuite la carte dans le Deluge.":
+        "Then put the card back in the Deluge.",
+    "Rien à écrire pour l'instant : « %s » est sur la carte, tel que vous "
+    "l'avez ouvert. Retouchez-le, ajoutez-lui une piste ou une section : "
+    "l'atelier en écrira une nouvelle version, et l'original restera tel "
+    "quel.":
+        "Nothing to write for now: “%s” is on the card, as you opened it. "
+        "Edit it, add a track or a section to it: the studio will write a "
+        "new version of it, and the original will stay as it is.",
+    "« %s » sera rebâti depuis le projet, avec ses sons, dans un fichier "
+    "neuf — ni retouché ni complété, parce que : %s. Ce que l'atelier ne lit "
+    "pas dans un morceau — son arrangement en mode arrangeur — n'y sera pas "
+    "; l'original reste tel quel.":
+        "“%s” will be rebuilt from the project, with its sounds, in a new "
+        "file — neither edited nor completed, because: %s. What the studio "
+        "does not read in a song — its arrangement in arranger mode — will "
+        "not be in it; the original stays as it is.",
+    "Un morceau neuf dans SONGS, sections et arrangement compris ; aucun "
+    "fichier n'est remplacé.":
+        "A new song in SONGS, sections and arrangement included; no file is "
+        "replaced.",
+    "Une copie de « %s », identique à l'original octet pour octet sauf les "
+    "clips que vous avez retouchés ; l'original n'est pas touché.":
+        "A copy of “%s”, identical to the original byte for byte except the "
+        "clips you edited; the original is not touched.",
+    "Compléter « %s » : une nouvelle version, qui le contient octet pour "
+    "octet — plus vos retouches, vos pistes, vos clips et vos sections "
+    "neuves ; l'original n'est pas touché.":
+        "Completing “%s”: a new version, which contains it byte for byte — "
+        "plus your edits, your new tracks, clips and sections; the original "
+        "is not touched.",
+    # Chantier 2 : un seul chemin d'écoute
+    "Accords": "Chords",
+    # Chantier 2 : l'écoute en direct
+    "Mixage du passage": "Mixing the passage",
+    # L'étape Mixer : la console
+    "La console : le niveau, la place et l'espace de chaque piste — réglés "
+    "en écoutant.":
+        "The console: each track's level, place and space — set while "
+        "listening.",
+    "niveau de la piste": "track level",
+    "place de la piste": "track pan",
+    "passe-haut": "high-pass",
+    "égaliseur": "EQ",
+    "compression": "compression",
+    "pompe": "pump",
+    "envoi vers la réverbération": "reverb send",
+    "envoi vers l'écho": "echo send",
+    "niveau de la réverbération": "reverb level",
+    "niveau de l'écho": "echo level",
+    "réverbération": "reverb",
+    "écho": "echo",
+    "marge de la sortie": "output headroom",
+    "Un seul espace pour tout le morceau : chaque piste y envoie ce que "
+    "règle son bouton Réverb., et le curseur de cette tranche dose ce qui en "
+    "revient. C'est la réverbération de l'ordinateur, en plus de celle des "
+    "sons.":
+        "One space for the whole song: each track sends it what its Reverb "
+        "knob sets, and this strip's fader sets how much comes back. It is "
+        "the computer's reverb, on top of the one in the sounds.",
+    "Des répétitions calées sur le tempo : chaque piste y envoie ce que "
+    "règle son bouton Écho, au volet Tranche, et le curseur de cette tranche "
+    "dose ce qui en revient.":
+        "Repeats locked to the tempo: each track sends it what its Echo knob "
+        "sets, in the Strip pane, and this strip's fader sets how much comes "
+        "back.",
+    "Spectre": "Spectrum",
+    "Tranche": "Strip",
+    "Aucune piste à mixer : ajoutez-en une, en haut de la zone du morceau.":
+        "No track to mix: add one, at the top of the song zone.",
+    "Réverb.": "Reverb",
+    "Écho": "Echo",
+    "Un clic sur le nom d'une tranche montre ses réglages.":
+        "A click on a strip's name shows its settings.",
+    "Ce morceau n'a pas de batterie : la pompe n'a rien à suivre.":
+        "This song has no drums: the pump has nothing to follow.",
+    "C'est la batterie qui commande la pompe des autres pistes.":
+        "The drums drive the pump of the other tracks.",
+    # L'étape Masteriser, le morceau entier
+    "Le son d'ensemble du morceau fini : sa destination, son niveau, sa "
+    "couleur — mesurés sur le morceau entier.":
+        "The overall sound of the finished song: its destination, its level, "
+        "its colour — measured on the whole song.",
+    "destination du morceau": "song destination",
+    "couleur de la sortie": "output colour",
+    "ton de la sortie": "output tone",
+    "colle de la sortie": "output glue",
+    "largeur de la sortie": "output width",
+    "niveau de la sortie": "output level",
+    "morceau de référence": "reference song",
+    "Écoute en ligne": "Streaming",
+    "Pour les plateformes d'écoute : elles ramènent tous les morceaux au "
+    "même niveau, %d LUFS — un morceau plus fort y est baissé, et n'y gagne "
+    "rien":
+        "For streaming platforms: they bring every song to the same level, "
+        "%d LUFS — a louder song is turned down there, and gains nothing",
+    "Club": "Club",
+    "Pour être joué fort, entre d'autres morceaux : %d LUFS, au prix d'une "
+    "partie de la dynamique":
+        "To be played loud, between other songs: %d LUFS, at the cost of "
+        "part of the dynamics",
+    "Dynamique": "Dynamic",
+    "Un mastering qui garde ses écarts de niveau : %d LUFS, pour une écoute "
+    "attentive":
+        "A master that keeps its level swings: %d LUFS, for attentive "
+        "listening",
+    "Libre": "Free",
+    "Aucune cible : le niveau du morceau se lit, sans verdict":
+        "No target: the song's level is read, with no verdict",
+    "Morceau entier": "Whole song",
+    "Destination": "Destination",
+    "Mesurer le morceau": "Measure the song",
+    "Morceau de référence…": "Reference song…",
+    "Sans référence": "No reference",
+    "Niveau": "Level",
+    "Équilibre": "Balance",
+    "Le spectre du morceau vient avec sa mesure":
+        "The song's spectrum comes with its measurement",
+    "L'équilibre du morceau entier, du grave à l'aigu ; en gris, celui du "
+    "morceau de référence, ramené au même niveau":
+        "The balance of the whole song, from lows to highs; in grey, that of "
+        "the reference song, brought to the same level",
+    "Master": "Master",
+    "Mesure du morceau": "Measuring the song",
+    "Rien ne sonne dans ce morceau : placez des clips dans ses sections, ou "
+    "rendez une piste à l'écoute.":
+        "Nothing sounds in this song: place clips in its sections, or bring "
+        "a track back into the playback.",
+    "Morceau mesuré : %s LUFS, crête vraie %s dB, plage %s LU.":
+        "Song measured: %s LUFS, true peak %s dB, range %s LU.",
+    "Mesure impossible : %s": "Cannot measure: %s",
+    "Morceau de référence": "Reference song",
+    "Fichiers audio (%s)": "Audio files (%s)",
+    "Mesure de la référence": "Measuring the reference",
+    "Référence illisible (%s) : %s": "Unreadable reference (%s): %s",
+    "Référence mesurée : %s — %s LUFS, plage %s LU.":
+        "Reference measured: %s — %s LUFS, range %s LU.",
+    "Rendu du morceau entier": "Rendering the whole song",
+    "Écoute du morceau entier, depuis « %s ». Espace l'arrête.":
+        "Playing the whole song, from \"%s\". Space stops it.",
+    "Mesure du morceau : %d %%": "Measuring the song: %d%%",
+    # L'étape Sortir : le fichier fini, le mixage reporté
+    "WAV 24 bits": "WAV 24-bit",
+    "WAV 16 bits": "WAV 16-bit",
+    "Le morceau seul": "The song alone",
+    "Avec ses pistes mixées": "With its mixed tracks",
+    "Avec ses pistes brutes": "With its raw tracks",
+    "Le fichier fini": "The finished file",
+    "Le morceau mixé et masterisé, tel que vous l'entendez ici, dans un "
+    "fichier audio hors de la carte : de quoi l'écouter partout, l'envoyer, "
+    "le publier. Son plan dit sa durée et son niveau avant d'écrire.":
+        "The song mixed and mastered, as you hear it here, in an audio file "
+        "off the card: to listen to it anywhere, send it, publish it. Its "
+        "plan states its length and its level before writing.",
+    "Exporter le morceau fini…": "Export the finished song…",
+    "Reporter le mixage sur le Deluge": "Carry the mix over to the Deluge",
+    "Les notes du morceau entier hors de la carte, en MIDI, pour un logiciel "
+    "de MAO : une piste par piste, la batterie sur le canal 10, le nom des "
+    "sections en repères.":
+        "The notes of the whole song off the card, as MIDI, for a DAW: one "
+        "track per track, the drums on channel 10, the section names as "
+        "markers.",
+    "Export abandonné : le morceau a changé pendant sa mesure.":
+        "Export dropped: the song changed while it was being measured.",
+    "Le mixage de la console n'est pas reporté : cette écriture garde les "
+    "sons du morceau tels quels.":
+        "The console's mix is not carried over: this way of writing keeps "
+        "the song's sounds as they are.",
+    "Un export est déjà en cours.": "An export is already running.",
+    "Exporter le morceau fini": "Export the finished song",
+    "Mesure du morceau, avant son plan…":
+        "Measuring the song, before its plan…",
+    "Écrire le morceau fini ?": "Write the finished song?",
+    "Rien n'a été écrit.": "Nothing was written.",
+    "Export du morceau": "Exporting the song",
+    "Fichier : %s": "File: %s",
+    "Format : WAV %d bits, 44,1 kHz, stéréo, avec un bruit de dispersion":
+        "Format: WAV %d-bit, 44.1 kHz, stereo, with dither",
+    "Format : WAV %d bits, 44,1 kHz, stéréo":
+        "Format: WAV %d-bit, 44.1 kHz, stereo",
+    "Durée : %d min %02d s": "Length: %d min %02d s",
+    "Niveau : %s LUFS, crête vraie %s dB, plage %s LU":
+        "Level: %s LUFS, true peak %s dB, range %s LU",
+    "Niveau : %s LUFS (cible %s), crête vraie %s dB, plage %s LU":
+        "Level: %s LUFS (target %s), true peak %s dB, range %s LU",
+    "Le morceau est %s LU sous la cible de sa destination.":
+        "The song is %s LU below the target of its destination.",
+    "Le morceau est %s LU au-dessus de la cible de sa destination.":
+        "The song is %s LU above the target of its destination.",
+    "Pistes muettes, absentes du fichier : %s.":
+        "Muted tracks, absent from the file: %s.",
+    "Le solo ne compte pas : les autres pistes y sont.":
+        "Solo does not count: the other tracks are in it.",
+    "À côté, ses pistes mixées, en 32 bits flottants : %s":
+        "Next to it, its mixed tracks, in 32-bit float: %s",
+    "À côté, ses pistes brutes, en 32 bits flottants : %s":
+        "Next to it, its raw tracks, in 32-bit float: %s",
+    "Remplace : %s": "Replaces: %s",
+    "Export arrêté.": "Export stopped.",
+    "Export arrêté : le morceau est écrit (%s), ses pistes en partie.":
+        "Export stopped: the song is written (%s), its tracks in part.",
+    "Morceau exporté : %s — %s LUFS, crête vraie %s dB.":
+        "Song exported: %s — %s LUFS, true peak %s dB.",
+    "%d piste(s) à côté.": "%d track(s) next to it.",
+    "Écrit : %s": "Written: %s",
+    # Le guide aux étapes Mixer et Masteriser
+    "proposition de mixage": "mixing suggestion",
+    "Calcul du niveau à pousser": "Working out the level to push",
+    "Mesure du mélange": "Measuring the mix",
+    "Mesure du mélange impossible : %s": "Could not measure the mix: %s",
+    "Je mesure le mélange — la section la plus pleine du morceau.":
+        "I am measuring the mix — the fullest section of the song.",
+    "Je remesure le morceau : un réglage a changé ce qu'on entend.":
+        "I am measuring the song again: a setting changed what is heard.",
+    "Je mesure le morceau entier.": "I am measuring the whole song.",
+    "[Mesurer le morceau] : je jugerai sa couleur, son niveau et ses crêtes.":
+        "[Measure the song]: I will judge its colour, its level and its "
+        "peaks.",
+    "Rien à faire entendre : les pistes de cette section sont muettes.":
+        "Nothing to play: the tracks of this section are muted.",
+    "Avec « %s » — sur une copie, rien n'est changé.":
+        "With “%s” — on a copy, nothing is changed.",
+    "Tel quel : le mixage du morceau.": "As it is: the mix of the song.",
+    # Le guide aux étapes Mixer et Masteriser
+    "Le morceau a changé depuis sa mesure : [Mesurer le morceau] la refait.":
+        "The song has changed since it was measured: [Measure the song] does "
+        "it again.",
+    # Le guide aux étapes Mixer et Masteriser
+    "Le mélange a changé : sans moteur compilé, je ne le remesure qu'en "
+    "revenant à cette étape.":
+        "The mix has changed: without the compiled engine, I only measure it "
+        "again when you come back to this step.",
 }

@@ -223,7 +223,7 @@ class ToolboxPage(Page):
         chords.body().addWidget(self._chords)
         hint = QLabel(tr("Choisissez un accord : ses notes s'allument sur le "
                          "clavier. Les accords d'un morceau se choisissent "
-                         "dans l'atelier, à l'étape Style."))
+                         "dans l'atelier, à l'étape Idée."))
         hint.setProperty("role", "subtitle")
         hint.setWordWrap(True)
         chords.body().addWidget(hint)

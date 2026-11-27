@@ -2074,6 +2074,14 @@ class MainWindow(QMainWindow):
         stubborn = tasks.stop_all(4000)
         if stubborn:
             log.warning("%d fil(s) interrompu(s) de force", stubborn)
+        # Les pistes du morceau entier, rangées dans le dossier temporaire :
+        # l'atelier les rend, une fois ses fils arrêtés.
+        if atelier_page is not None and getattr(atelier_page, "_built",
+                                                False):
+            try:
+                atelier_page.release_audio()
+            except Exception:  # noqa: BLE001
+                log.exception("pistes du morceau non rendues")
         try:
             self.ctx.save_hub()
         except Exception:  # noqa: BLE001

@@ -516,20 +516,6 @@ TEXTS = {
         "the Deluge first: its tracks, its clips, its tempo and its scale "
         "become the project's, its progression is read from its notes. "
         "Nothing is changed",
-    "**Écrit sur la carte.** Crée dans SONGS un morceau neuf : une section du "
-    "Deluge par section du projet, leurs clips, leurs répétitions et "
-    "l'arrangement complet. ":
-        "**Writes to the card.** Creates a new song in SONGS: one Deluge "
-        "section per project section, their clips, their repeats and the "
-        "complete arrangement. ",
-    "**Écrit sur la carte.** Écrit une nouvelle version du morceau d'origine "
-    "(« Cool1 5 » après « Cool1 4 ») qui le contient octet pour octet, plus "
-    "vos pistes, vos clips et vos sections neuves ; l'original n'est pas "
-    "touché. Le plan est montré avant d'écrire":
-        "**Writes to the card.** Writes a new version of the original song "
-        "(“Cool1 5” after “Cool1 4”) that contains it byte for byte, plus "
-        "your new tracks, clips and sections; the original is not touched. "
-        "The plan is shown before writing",
     "Tonique du morceau : accords, basse et mélodie restent dans sa gamme":
         "Root of the song: chords, bass and melody stay in its scale",
     "Gamme du morceau ; le morceau écrit la donne au mode gamme du Deluge":
@@ -556,10 +542,6 @@ TEXTS = {
         "Kind of track to add: a kit, a Deluge synth, a MIDI track to an "
         "external device, or a CV track to a modular",
     "Ce que jouera la piste ajoutée": "What the added track will play",
-    "Ajoute la piste au projet, avec un son du style et un premier clip  "
-    "(rien n'est écrit sur la carte)":
-        "Adds the track to the project, with a sound in the style and a first "
-        "clip  (nothing is written to the card)",
     "Retire la piste choisie du projet, et ses cases de toutes les sections":
         "Removes the chosen track from the project, and its cells from every "
         "section",
@@ -596,16 +578,6 @@ TEXTS = {
         "The studio's songs kept on the computer: every song you replace or "
         "write is put away there as it is — sounds, clips, sections. "
         "Reopening one puts it back in the studio; the card is not touched",
-    "Fait taire la piste choisie à l'écoute de l'ordinateur — section, "
-    "extrait, clip « avec le morceau » ; un second clic la rend. Le morceau "
-    "écrit sur la carte garde toutes ses pistes":
-        "Mutes the chosen track when listening on the computer — section, "
-        "excerpt, clip “with the song”; a second click brings it back. The "
-        "song written to the card keeps all its tracks",
-    "N'écoute que la piste choisie ; un second clic rend les autres. Pour "
-    "l'oreille seulement : le morceau écrit n'en tient pas compte":
-        "Listens to the chosen track only; a second click brings the others "
-        "back. For the ear only: the written song takes no account of it",
     "Le niveau de la piste dans le morceau, au cran de la machine (0 à 50) "
     ": celui du son pour un synthé, celui du kit pour une batterie. Il "
     "s'entend dès l'écoute suivante, s'écrit avec le morceau, et reste "
@@ -626,18 +598,6 @@ TEXTS = {
         "starts again from its beginning, in time, its reverb carried "
         "over — and what you draw while it turns is heard without "
         "restarting it. Off, it plays once",
-    "L'écoute tourne en boucle jusqu'à « Arrêter » (Espace) : la section "
-    "repart à son début, en mesure. Éteint, elle joue une fois — le même "
-    "réglage qu'à l'étape Clips":
-        "Listening loops until “Stop” (Space): the section starts again "
-        "from its beginning, in time. Off, it plays once — the same setting "
-        "as at the Clips step",
-    "Écoute le clip avec les autres pistes : celles de la première section "
-    "où il joue, ou de la section choisie à l'étape Structure. Éteint, le "
-    "clip joue seul":
-        "Plays the clip with the other tracks: those of the first section "
-        "where it plays, or of the section chosen at the Structure step. "
-        "Off, the clip plays alone",
     "Un clip sans note, de la longueur choisie à côté, à dessiner dans la "
     "grille":
         "A clip with no notes, of the length chosen alongside, to draw in "
@@ -790,13 +750,6 @@ TEXTS = {
         "sections become the project's. Nothing is changed",
     "Mène à la première étape : choisir un style, puis composer":
         "Leads to the first step: choose a style, then compose",
-    "Joue huit mesures du passage le plus plein du morceau, les pistes "
-    "muettes en moins — en boucle si « En boucle » est allumé ; rien n'est "
-    "écrit":
-        "Plays eight bars of the song's fullest passage, without the muted "
-        "tracks — looping if “Loop” is on; nothing is written",
-    "Revient à l'étape d'avant ; rien de ce que vous avez fait ne se perd":
-        "Goes back to the previous step; nothing you have done is lost",
     "Passe à l'étape suivante du morceau ; toutes restent ouvertes, "
     "dans l'ordre que vous voulez":
         "Moves on to the song's next step; all of them stay open, in the "
@@ -868,14 +821,6 @@ TEXTS = {
         "Writes the whole song to a .mid file, wherever you choose — off "
         "the card: one track per track, the drums on track 10, the section "
         "names as markers",
-    "Calcule le morceau entier, tel que l'ordinateur l'entend, et l'écrit en "
-    "WAV 24 bits à l'endroit que vous choisirez — le mélange, et à la "
-    "demande une piste par fichier, de même gain : glissées ensemble dans "
-    "un DAW, elles redonnent le mélange. Rien n'est écrit sur la carte":
-        "Computes the whole song, the way the computer hears it, and writes "
-        "it as a 24-bit WAV wherever you choose — the mix, and on request "
-        "one track per file, at the same gain: dropped together into a DAW, "
-        "they give back the mix. Nothing is written to the card",
     "Chaque page ne montre que l'essentiel : de quoi créer sans se perdre":
         "Each page shows only the essentials: enough to create without "
         "getting lost",
@@ -1074,4 +1019,125 @@ TEXTS = {
         "written to the card",
     "Efface les lignes du moniteur ; le hub, lui, continue de relayer":
         "Clears the monitor's lines; the hub itself keeps relaying",
+    # L'atelier en studio : les commandes neuves, celles qui ont changé.
+    "Joue la section choisie dans la grille du morceau — huit mesures au "
+    "plus, les pistes muettes en moins —, en boucle si « En boucle » est "
+    "allumé ; sans morceau, les accords du style. Espace fait de même, sauf "
+    "à l'étape Développer, où il joue le clip ou le son affiché ; rien n'est "
+    "écrit":
+        "Plays the section chosen in the song grid — eight bars at most, "
+        "without the muted tracks —, looping if “Loop” is on; without a "
+        "song, the chords of the style. Space does the same, except at the "
+        "Develop step, where it plays the clip or the sound on show; nothing "
+        "is written",
+    "Ouvre dans l'atelier le morceau choisi dans la liste : ses pistes, ses "
+    "clips, ses sons et ses sections deviennent ceux du projet ; un "
+    "double-clic sur son nom fait de même. Rien n'est modifié sur la carte":
+        "Opens the song chosen in the list in the studio: its tracks, its "
+        "clips, its sounds and its sections become the project's; a "
+        "double-click on its name does the same. Nothing is changed on the "
+        "card",
+    "Le volet des notes de la piste choisie : ses clips, le rouleau ou la "
+    "grille de batterie, les variations":
+        "The notes pane of the chosen track: its clips, the piano roll or "
+        "the drum grid, the variations",
+    "Le volet du son de la piste choisie : l'écouter, en changer, le "
+    "nuancer, régler son volume":
+        "The sound pane of the chosen track: play it, change it, refine it, "
+        "set its volume",
+    "L'écoute tourne en boucle jusqu'à « Arrêter » (Espace) : la section "
+    "repart à son début, en mesure. Éteint, elle joue une fois — le même "
+    "réglage que dans la barre du morceau":
+        "Listening loops until “Stop” (Space): the section starts again from "
+        "its beginning, in time. Off, it plays once — the same setting as in "
+        "the song bar",
+    "Écoute le clip avec les autres pistes : celles de la première section "
+    "où il joue — ou, s'il ne joue nulle part, de la section choisie dans la "
+    "grille du morceau. Éteint, le clip joue seul":
+        "Plays the clip with the other tracks: those of the first section "
+        "where it plays — or, if it plays nowhere, of the section chosen in "
+        "the song grid. Off, the clip plays alone",
+    "**Écrit sur la carte.** Écrit le morceau dans SONGS, toujours dans un "
+    "fichier nouveau. Un morceau composé ici s'écrit en entier : sections, "
+    "clips, répétitions, arrangement. Un morceau ouvert depuis la carte "
+    "s'écrit de la façon la plus fidèle qui dise tout ce que vous y avez "
+    "fait — copie retouchée, version complétée ou morceau rebâti —, annoncée "
+    "au-dessus du bouton. Le plan est montré avant d'écrire ; le morceau "
+    "d'origine n'est jamais remplacé":
+        "**Writes to the card.** Writes the song to SONGS, always in a new "
+        "file. A song composed here is written in full: sections, clips, "
+        "repeats, arrangement. A song opened from the card is written in the "
+        "most faithful way that says everything you did to it — edited copy, "
+        "completed version or rebuilt song —, announced above the button. "
+        "The plan is shown before writing; the original song is never "
+        "replaced",
+    "Ajoute la piste au projet, avec un son du style et un premier clip, "
+    "qu'elle joue dans la section choisie  (rien n'est écrit sur la carte)":
+        "Adds the track to the project, with a sound in the style and a "
+        "first clip, which it plays in the chosen section  (nothing is "
+        "written to the card)",
+    # Les volets de la console
+    "Le volet du spectre : ce que chaque piste occupe, du grave à l'aigu, et "
+    "en ambre la bande où deux pistes se recouvrent":
+        "The spectrum pane: what each track takes up, from lows to highs, "
+        "and in amber the band where two tracks overlap",
+    "Le volet de la tranche choisie : sa place, son égaliseur, sa "
+    "compression, la pompe, ses envois vers la réverbération et l'écho. Un "
+    "clic sur le nom d'une tranche l'ouvre":
+        "The pane of the selected strip: its pan, its EQ, its compression, "
+        "the pump, its sends to the reverb and the echo. A click on a "
+        "strip's name opens it",
+    # L'étape Masteriser, le morceau entier
+    "Joue le morceau entier, section après section, depuis le début de la "
+    "section choisie — avec le mixage et le mastering. Espace l'arrête":
+        "Plays the whole song, section after section, from the start of the "
+        "chosen section — with the mix and the master. Space stops it",
+    "Mesure le morceau entier, tel qu'il sortira : son niveau moyen (LUFS), "
+    "sa crête vraie, sa plage de niveaux et son équilibre du grave à l'aigu. "
+    "Quand le mixage change, la mesure se refait":
+        "Measures the whole song, as it will come out: its average level "
+        "(LUFS), its true peak, its range of levels and its balance from "
+        "lows to highs. When the mix changes, the measurement is done again",
+    "Choisit un morceau fini que vous aimez, en fichier audio : son niveau "
+    "et son équilibre s'affichent à côté des vôtres, pour comparer. Rien "
+    "n'en est copié":
+        "Picks a finished song you like, as an audio file: its level and its "
+        "balance show next to yours, to compare. Nothing is copied from it",
+    "Retire le morceau de référence : il ne reste que les mesures de votre "
+    "morceau":
+        "Removes the reference song: only your song's measurements remain",
+    # L'étape Sortir : le fichier fini, le mixage reporté
+    "Écrit le morceau fini — mixé et masterisé, tel que vous l'entendez ici "
+    "— dans un fichier WAV, à l'endroit que vous choisirez, hors de la "
+    "carte. Le morceau est mesuré d'abord : son plan dit sa durée, son "
+    "niveau, sa crête, et les pistes muettes, qui n'y seront pas":
+        "Writes the finished song — mixed and mastered, as you hear it here "
+        "— to a WAV file, wherever you choose, off the card. The song is "
+        "measured first: its plan states its length, its level, its peak, "
+        "and the muted tracks, which will not be in it",
+    "La finesse du fichier fini : 24 bits pour le garder, l'envoyer, le "
+    "publier ; 16 bits pour un CD ou un appareil qui ne lit que cela — un "
+    "souffle imperceptible y remplace alors l'erreur d'arrondi (le bruit de "
+    "dispersion)":
+        "The resolution of the finished file: 24-bit to keep it, send it, "
+        "publish it; 16-bit for a CD or a device that reads nothing else — "
+        "an imperceptible hiss then replaces the rounding error (dither)",
+    "Ce qui s'écrit à côté du morceau : rien ; ou une piste par fichier, "
+    "pour la retravailler dans un autre logiciel — mixée (sa tranche et ses "
+    "retours, sans le mastering) ou brute (telle que le Deluge la joue, "
+    "avant la console)":
+        "What is written next to the song: nothing; or one track per file, "
+        "to rework it in another program — mixed (its strip and its returns, "
+        "without the master) or raw (as the Deluge plays it, before the "
+        "console)",
+    "Le morceau écrit pour le Deluge emporte le mixage de la console : le "
+    "niveau de chaque tranche et la marge de la sortie deviennent le volume "
+    "de la piste, sa place son panoramique. Sans cela, la machine jouerait "
+    "le morceau comme si la console était au neutre. L'égaliseur, la "
+    "compression, les retours et le mastering restent sur l'ordinateur":
+        "The song written for the Deluge takes the console's mix with it: "
+        "each strip's level and the output's headroom become the track's "
+        "volume, its pan its pan. Without this, the machine would play the "
+        "song as if the console were neutral. The EQ, the compression, the "
+        "returns and the master stay on the computer",
 }

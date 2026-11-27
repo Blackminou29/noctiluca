@@ -56,6 +56,12 @@ class Step:
     #: les écrit (:mod:`.conditions`) ; 0 : aucun.
     iterance: int = 0
     fill: int = 0
+    #: La vélocité du fichier (1 à 127) et la durée exacte, en pas, d'un coup
+    #: lu dans un morceau du Deluge : ni le pour-cent ni le pas entier n'en
+    #: ont la finesse. Elles ne valent que tant que ``velocity`` et ``length``
+    #: leur correspondent (:func:`.songwriter.file_velocity`). 0 : aucune.
+    raw_velocity: int = 0
+    span: float = 0.0
 
 
 def cell(step: Step) -> int:

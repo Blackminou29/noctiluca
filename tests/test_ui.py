@@ -44,6 +44,16 @@ BAC_A_SABLE = Path(_tempfile.gettempdir()) / "noctiluca-tests"
 BAC_A_SABLE.mkdir(parents=True, exist_ok=True)
 _os.environ["NOCTILUCA_CONFIG"] = str(BAC_A_SABLE)
 
+# Les aides partagées (``tests/aides_guide.py``), par leur nom : ``unittest
+# discover -s tests`` charge les modules à plat, pytest en paquet.
+import sys as _sys                                           # noqa: E402
+
+_DOSSIER = str(Path(__file__).resolve().parent)
+if _DOSSIER not in _sys.path:
+    _sys.path.insert(0, _DOSSIER)
+import aides_guide                                           # noqa: E402
+import aides_points                                          # noqa: E402
+
 
 import numpy as np
 
@@ -1098,6 +1108,39 @@ class TestTasks(WidgetCase):
         self.assertEqual(recu["error"], "erreur volontaire")
         self.assertIsNone(recu["result"])
 
+    def test_un_travail_fini_lache_ses_arguments(self):
+        """Un travail reçoit parfois des dizaines de mégaoctets — les pistes
+        d'un morceau, lues sur le disque : fini, il ne les tient plus, même
+        si l'on garde son ``Worker``, et sans attendre le ramasse-miettes.
+        Sinon leurs fichiers ne peuvent pas être retirés à la fermeture."""
+        import gc
+        import weakref
+
+        from PyQt6.QtWidgets import QMainWindow
+
+        from delugeapp.ui import tasks
+
+        class Lourd:
+            pass
+
+        window = self.shown(QMainWindow(), 300, 100)
+        gc.disable()
+        self.addCleanup(gc.enable)
+        recu = []
+        lourd, autre = Lourd(), Lourd()
+        temoins = [weakref.ref(lourd), weakref.ref(autre)]
+        worker = tasks.run_task(window, lambda a, b=None: "fait", lourd,
+                                b=autre, on_result=recu.append,
+                                title="Essai")
+        del lourd, autre
+        for _ in range(60):
+            _pump(20)
+            if recu:
+                break
+        self.assertEqual(recu, ["fait"])
+        self.assertIsNotNone(worker)
+        self.assertEqual([temoin() for temoin in temoins], [None, None])
+
 
 # --------------------------------------------------------------------------- #
 # Pages
@@ -1211,9 +1254,36 @@ class PageCase(WidgetCase):
         self.lib.close()
         self._tmp.cleanup()
 
+    def _rendre_les_pistes(self, page) -> None:
+        """Après l'essai, une page qui range des pistes sur le disque — le
+        morceau entier, 60 Mo par piste — les rend, et l'essai échoue s'il
+        en reste : les essais qui cliquent tout lançaient ce rendu, et
+        laissaient 78 Mo par passage dans le dossier temporaire."""
+        if hasattr(page, "release_audio"):
+            # Dans cet ordre d'inscription : rendre d'abord, vérifier après.
+            self.addCleanup(self._aucune_piste_laissee, page)
+            self.addCleanup(_lacher_les_pistes, page)
+
+    def _aucune_piste_laissee(self, page) -> None:
+        dossier = page._song_tracks.folder
+        if dossier is not None:
+            import gc
+            import shutil
+
+            restes = sorted(f.name for f in dossier.iterdir()) \
+                if dossier.exists() else []
+            # L'essai échoue, mais ne laisse rien : ce qui tenait encore un
+            # tableau — un cycle, un espion — est ramassé d'abord.
+            gc.collect()
+            page._song_tracks.close()
+            shutil.rmtree(dossier, ignore_errors=True)
+            self.fail("pistes du morceau entier laissées dans %s : %s"
+                      % (dossier, ", ".join(restes) or "un dossier vide"))
+
     def open(self, cls):
         """Instancie une page, l'affiche et la rafraîchit."""
         page = cls(self.ctx)
+        self._rendre_les_pistes(page)
         self.shown(page, 1000, 680)
         page.refresh()
         if _APP is not None:
@@ -2207,6 +2277,9 @@ class MainWindowCase(PageCase):
     def window(self, ctx=None):
         """Ouvre une fenêtre et laisse passer l'amorçage différé."""
         win = self.mw.MainWindow(ctx if ctx is not None else self.ctx)
+        # L'atelier d'une fenêtre qu'un essai ne ferme pas rend ses pistes.
+        for page in win._pages.values():
+            self._rendre_les_pistes(page)
         self.shown(win, 1200, 800)
         _pump(300)              # laisse tomber le ``_check_card`` à 150 ms
         return win
@@ -3217,6 +3290,35 @@ class TestPreparationDeLEcoute(MainWindowCase):
         win.close()
         _APP.processEvents()
         self.assertFalse(fil.is_alive(), "la fermeture arrête la préparation")
+
+    def test_la_preparation_charge_aussi_le_moteur_de_mixage(self):
+        """La première écoute en direct tire le moteur depuis le fil de
+        l'interface : ses boucles sont chargées avant, avec celles de
+        l'écoute — et seulement si celles-ci le sont."""
+        from unittest import mock
+
+        from delugeapp.core import mixer
+
+        moteur = []
+        for pretes, attendu in ((True, 1), (False, 0)):
+            self.tasks._PREPARATION.clear()
+            del moteur[:]
+            with mock.patch("delugeapp.core.dsp.prepare",
+                            lambda should_stop, p=pretes: p), \
+                    mock.patch.object(mixer, "prepare",
+                                      lambda should_stop=None:
+                                      moteur.append(should_stop) or True):
+                self.tasks.prepare_listening()
+                _pump(100)
+                fil = self.tasks._PREPARATION.get("thread")
+                self.assertIsNotNone(fil)
+                fil.join(5)
+            self.assertEqual(len(moteur), attendu, pretes)
+            if moteur:
+                # Le même arrêt que l'écoute : la fermeture l'interrompt.
+                self.assertFalse(moteur[0]())
+                self.tasks._PREPARATION["stop"].set()
+                self.assertTrue(moteur[0]())
 
 
 # --------------------------------------------------------------------------- #
@@ -5277,11 +5379,152 @@ class TestPetitEcran(MainWindowCase):
         for partie in ("Batterie", "Basse"):
             rang = next(i for i, t in enumerate(atelier._project.tracks)
                         if t.part == partie)
-            atelier._track_list.setCurrentRow(rang)
+            _clic_gauche(atelier._matrix,
+                         atelier._matrix.name_center(rang).toPoint())
+            self.assertEqual(atelier._track().part, partie)
             for _ in range(6):
                 _APP.processEvents()
             self.assertLessEqual(zone.widget().minimumSizeHint().width(),
                                  zone.viewport().width(), partie)
+
+    def test_la_console_tient_dans_la_plus_petite_fenetre(self):
+        """À 980 × 640, la console ne pousse pas la page hors de la
+        fenêtre : les tranches des pistes défilent dans leur panneau, la
+        sortie reste en vue, entière."""
+        from PyQt6.QtCore import QPoint
+
+        self.ctx.settings.interface_level = "avance"
+        win = self.window()
+        win.resize(980, 640)
+        win.go_to("Atelier")
+        atelier = win._pages["Atelier"]
+        atelier._genre_buttons["house"].click()
+        atelier._compose_button.click()
+        atelier.show_stage(3)
+        for _ in range(6):
+            _APP.processEvents()
+        self.assertEqual((win.width(), win.height()), (980, 640))
+        zone = atelier._work_zone
+        droite = zone.mapTo(win, QPoint(zone.width(), 0)).x()
+        self.assertLessEqual(droite, win.width())
+        sortie = atelier._output_strip
+        premiere = next(iter(atelier._strips.values()))
+        for piece in (sortie, sortie.fader, sortie.meter, atelier._mix_panes,
+                      premiere.name_label, premiere.fader, premiere.meter,
+                      premiere.mute_button, premiere.solo_button):
+            vu = piece.visibleRegion().boundingRect()
+            self.assertEqual((vu.width(), vu.height()),
+                             (piece.width(), piece.height()),
+                             "une pièce de la console est coupée")
+        self.assertGreaterEqual(premiere.fader.height(), 46)
+        # Le volet Tranche : les dix boutons d'une piste, sans rien couper.
+        premiere.name_label.click()
+        for _ in range(6):
+            _APP.processEvents()
+        volet = atelier._strip_pane
+        self.assertEqual(len(volet.shown_keys()), 10)
+        self.assertLessEqual(volet.width(), atelier._mix_panes.width())
+
+    def test_l_etape_masteriser_tient_dans_la_plus_petite_fenetre(self):
+        from PyQt6.QtCore import QPoint
+
+        self.ctx.settings.interface_level = "avance"
+        win = self.window()
+        win.resize(980, 640)
+        win.go_to("Atelier")
+        atelier = win._pages["Atelier"]
+        atelier._genre_buttons["house"].click()
+        atelier._compose_button.click()
+        atelier.show_stage(4)
+        for _ in range(6):
+            _APP.processEvents()
+        self.assertEqual((win.width(), win.height()), (980, 640))
+        zone = atelier._work_zone
+        self.assertLessEqual(zone.mapTo(win, QPoint(zone.width(), 0)).x(),
+                             win.width())
+        # L'étape défile en hauteur s'il le faut, jamais en largeur.
+        self.assertEqual(
+            atelier._master_scroll.horizontalScrollBar().maximum(), 0)
+        for piece in (atelier._loudness, atelier._balance,
+                      atelier._master_pane, atelier._measure_button):
+            self.assertTrue(piece.isVisibleTo(atelier))
+            self.assertLessEqual(
+                piece.mapTo(win, QPoint(piece.width(), 0)).x(), win.width())
+
+    def test_l_etape_masteriser_ne_defile_pas_a_1440(self):
+        """À 1440 × 900, guide ouvert, mode avancé : toute l'étape tient
+        dans le plan de travail — les quatre boutons de la sortie côte à
+        côte, rien à faire défiler, rien de coupé."""
+        self.ctx.settings.interface_level = "avance"
+        win = self.window()
+        win.resize(1440, 900)
+        win.go_to("Atelier")
+        atelier = win._pages["Atelier"]
+        atelier._genre_buttons["house"].click()
+        atelier._compose_button.click()
+        atelier.show_stage(4)
+        for _ in range(6):
+            _APP.processEvents()
+        self.assertEqual((win.width(), win.height()), (1440, 900))
+        self.assertFalse(atelier._guide_floats)
+        self.assertFalse(atelier._guide.is_collapsed())
+        etape = atelier._master_scroll
+        self.assertEqual(etape.verticalScrollBar().maximum(), 0)
+        self.assertEqual(etape.horizontalScrollBar().maximum(), 0)
+        pieces = {"niveau": atelier._loudness, "équilibre": atelier._balance,
+                  "mesurer": atelier._measure_button,
+                  "référence": atelier._reference_button}
+        pieces.update(atelier._master_knobs)
+        pieces.update({"couleur %s" % cle: bouton for cle, bouton
+                       in atelier._colour_buttons.items()})
+        for nom, piece in pieces.items():
+            # Le bouton principal porte un halo : sa région visible le
+            # déborde. Une pièce coupée en a une plus petite qu'elle.
+            vu = piece.visibleRegion().boundingRect()
+            self.assertGreaterEqual(
+                (vu.width(), vu.height()), (piece.width(), piece.height()),
+                "une pièce de l'étape est coupée : %s" % nom)
+            self.assertGreaterEqual(vu.height(), piece.height(), nom)
+
+    def _console_a(self, largeur, hauteur, genre):
+        win = self.window()
+        win.resize(largeur, hauteur)
+        win.go_to("Atelier")
+        atelier = win._pages["Atelier"]
+        atelier._genre_buttons[genre].click()
+        atelier._compose_button.click()
+        atelier.show_stage(3)
+        for _ in range(6):
+            _APP.processEvents()
+        self.assertEqual((win.width(), win.height()), (largeur, hauteur))
+        # Le guide ouvert pousse le plan de travail : c'est le cas serré.
+        self.assertFalse(atelier._guide_floats)
+        self.assertFalse(atelier._guide.is_collapsed())
+        return atelier
+
+    def _sans_defiler(self, atelier):
+        self.assertEqual(
+            atelier._mix_scroll.horizontalScrollBar().maximum(), 0,
+            "les tranches défilent : il en reste derrière le bord")
+        for tranche in (*atelier._strips.values(),
+                        *atelier._return_strips.values(),
+                        atelier._output_strip):
+            vu = tranche.visibleRegion().boundingRect()
+            self.assertEqual(vu.width(), tranche.width(), tranche.name())
+
+    def test_cinq_pistes_et_les_retours_tiennent_a_1440(self):
+        """Vu à 1 440 × 900 sur son brouillon, guide ouvert : cinq pistes,
+        deux retours et la sortie demandaient 540 px pour 470 — l'écho
+        restait caché derrière une barre de défilement."""
+        atelier = self._console_a(1440, 900, "synthwave")
+        self.assertEqual(len(atelier._strips), 5)
+        self._sans_defiler(atelier)
+
+    def test_quatre_pistes_et_les_retours_tiennent_a_1366(self):
+        """Le portable courant, 1 366 × 768, guide ouvert."""
+        atelier = self._console_a(1366, 768, "house")
+        self.assertEqual(len(atelier._strips), 4)
+        self._sans_defiler(atelier)
 
     def test_une_rangee_souple_passe_a_la_ligne(self):
         from PyQt6.QtWidgets import QWidget
@@ -6808,7 +7051,10 @@ class TestMorceauxDepuisLesOutils(MainWindowCase):
         _APP.processEvents()
         self.assertIs(win._stack.currentWidget(), atelier)
         self.assertEqual(atelier._project.song_rel, "SONGS/M.XML")
-        self.assertEqual(atelier.current_step(), 3)
+        # Une boucle du Deluge s'ouvre à l'étape Développer, volet Notes :
+        # c'est là que le guide la lit.
+        self.assertEqual(atelier.current_stage(), 1)
+        self.assertEqual(atelier.current_step(), 2)
 
 
 class TestLAccueilMeneAuTravail(MainWindowCase):
@@ -6862,7 +7108,8 @@ class TestLAccueilMeneAuTravail(MainWindowCase):
         accueil._song_pad.click()
         _APP.processEvents()
         self.assertEqual(win._current_key(), "Atelier")
-        self.assertEqual(atelier.current_step(), 1, "l'étape est oubliée")
+        self.assertEqual((atelier.current_stage(), atelier.current_step()),
+                         (1, 2), "l'étape est oubliée")
 
     def test_sans_carte_l_accueil_dit_ou_la_trouver(self):
         from delugeapp.config import AppContext, Settings
@@ -8613,6 +8860,59 @@ class TestLeManuelSeLit(WidgetCase):
                     self.assertTrue(legende.strip())
                     self.assertFalse(dessins.figure(nom, libelles).isNull())
 
+    def test_la_figure_de_la_console_montre_ses_cinq_reperes(self):
+        """À l'étape Mixer, le manuel dessine la console : le spectre, les
+        tranches, les retours, la sortie, le guide — cinq repères d'or, et
+        les marques des points : la coche verte, le rond ambre."""
+        from delugeapp.ui import manuel_dessins as dessins
+        from delugeapp.ui.theme import GOLD, PAD_AMBER, PAD_GREEN
+
+        self.assertIn("console", dessins.FIGURES)
+        self.assertEqual(dessins.FIGURES["console"][1], 10)
+        for langue, m in self.manuels.items():
+            with self.subTest(langue=langue):
+                figures = {nom: libelles for nom, _l, libelles in m.figures}
+                self.assertIn("console", figures)
+                self.assertEqual(len(figures["console"]), 10)
+                image = dessins.figure("console", figures["console"])
+                self.assertFalse(image.isNull())
+                self.assertEqual(image.width(), 2000)
+                vues = {image.pixelColor(x, y).name().upper()
+                        for y in range(0, image.height(), 2)
+                        for x in range(0, image.width(), 2)}
+                for couleur in (GOLD, PAD_AMBER, PAD_GREEN):
+                    self.assertIn(couleur.upper(), vues)
+
+    def test_le_manuel_decrit_les_points_du_guide(self):
+        """Les cinq points du mixage et les trois du mastering ont leur
+        section, sous le nom que le guide leur donne ; le glossaire a les
+        cinq mots de ces deux étapes."""
+        attendus = {
+            "fr": (("Les niveaux", "La place", "Le grave", "L'espace",
+                    "La marge", "La couleur", "Le niveau", "Les crêtes"),
+                   ("Crête vraie", "LUFS", "Marge", "Passe-haut",
+                    "Pompe (sidechain)")),
+            "en": (("Levels", "Placement", "Low end", "Space", "Headroom",
+                    "Colour", "Loudness", "Peaks"),
+                   ("True peak", "LUFS", "Headroom", "High-pass",
+                    "Pump (sidechain)")),
+        }
+        from delugeapp.ui import manuel
+
+        for langue, m in self.manuels.items():
+            points, mots = attendus[langue]
+            with self.subTest(langue=langue):
+                self.assertIn("atelier-points-mixage", m.ancres)
+                self.assertIn("atelier-points-mastering", m.ancres)
+                self.assertIn("#atelier-points-mixage", m.liens)
+                self.assertIn("#atelier-points-mastering", m.liens)
+                source = manuel.chemin_source(langue).read_text(
+                    encoding="utf-8")
+                for point in points:
+                    self.assertIn("| **%s** |" % point, source, point)
+                for mot in mots:
+                    self.assertIn("| %s |" % mot, source, mot)
+
     def test_chaque_image_se_dessine(self):
         from delugeapp.ui import manuel
 
@@ -8818,6 +9118,31 @@ class TestLeManuelDansLAide(MainWindowCase):
         _APP.processEvents()
         self.assertFalse(fenetre.isVisible())
 
+    def test_l_atelier_rend_ses_pistes_a_la_fermeture(self):
+        """Les pistes du morceau entier pèsent des dizaines de mégaoctets
+        dans le dossier temporaire : l'application les retire en partant."""
+        import gc
+
+        win = self.window()
+        win.go_to("Atelier")
+        atelier = win._pages["Atelier"]
+        atelier._genre_buttons["techno"].click()
+        atelier._compose_button.click()
+        _morceau_court(atelier)
+        atelier.show_stage(4)
+        atelier._measure_button.click()
+        self.assertTrue(_attendre_les_fils(
+            lambda: atelier._song_measure is not None))
+        dossier = atelier._song_tracks.folder
+        self.assertTrue(any(dossier.iterdir()))
+        # Sans ramasse-miettes : l'application n'en lance pas en partant.
+        gc.disable()
+        self.addCleanup(gc.enable)
+        win.close()
+        _APP.processEvents()
+        self.assertFalse(dossier.exists())
+        self.assertIsNone(atelier._song_tracks.folder)
+
 
 class TestLeManuelDecritChaqueCommande(MainWindowCase):
     """Chaque bouton et chaque case des douze pages est cité dans le manuel,
@@ -8827,7 +9152,10 @@ class TestLeManuelDecritChaqueCommande(MainWindowCase):
     sans un mot dans le manuel fait échouer la suite.
 
     La fenêtre est en mode avancé, qui montre toutes les commandes ; l'atelier
-    a un morceau composé, pour que ses cinq étapes montrent les leurs.
+    a un morceau composé, pour que ses six étapes montrent les leurs. Un
+    bouton du guide qui porte le nom d'une correction — « Jouer Si »,
+    « Garder « Jouer Si » » — n'a pas de libellé à citer : le manuel décrit
+    sa rangée (``studio.FREE_LABEL``).
     """
 
     def _libelles_des_pages(self, win) -> dict[str, set[str]]:
@@ -8854,6 +9182,8 @@ class TestLeManuelDecritChaqueCommande(MainWindowCase):
                         groupe.setCurrentIndex(index)
                         _APP.processEvents()
                     for bouton in page.findChildren(QAbstractButton):
+                        if bouton.property("libelleLibre"):
+                            continue
                         libelle = _libelle(bouton).replace("&", "").strip()
                         if (libelle and libelle not in exclus
                                 and bouton.isVisibleTo(page)):
@@ -8884,8 +9214,2880 @@ class TestLeManuelDecritChaqueCommande(MainWindowCase):
 
 
 # --------------------------------------------------------------------------- #
+# Le studio accompagné : ses pièces (25 novembre 2026)
+# --------------------------------------------------------------------------- #
+
+def _de_la_teinte(pixel, couleur: str, marge: int = 70) -> bool:
+    """Le pixel est-il de cette teinte, à ``marge`` près par composante ?
+
+    Un pad allumé porte un reflet et un dégradé : on reconnaît sa teinte,
+    pas sa valeur exacte."""
+    from PyQt6.QtGui import QColor
+
+    c = QColor(couleur)
+    return (abs(pixel.red() - c.red()) <= marge
+            and abs(pixel.green() - c.green()) <= marge
+            and abs(pixel.blue() - c.blue()) <= marge)
+
+
+def _clic_gauche(widget, point=None) -> None:
+    """Un vrai clic de souris, au milieu du widget ou à ``point``."""
+    from PyQt6.QtTest import QTest
+
+    if point is None:
+        QTest.mouseClick(widget, Qt.MouseButton.LeftButton)
+    else:
+        QTest.mouseClick(widget, Qt.MouseButton.LeftButton,
+                         Qt.KeyboardModifier.NoModifier, point)
+    _APP.processEvents()
+
+
+def _fenetres_montrees(geste, attendues=()) -> list[str]:
+    """Les widgets montrés **en fenêtre** pendant ``geste``, par leur classe.
+
+    Un widget montré avant d'avoir un parent en est une, le temps d'un
+    éclair : sur un vrai écran elle clignote, et la vraie fenêtre y perd la
+    main — ses raccourcis clavier avec. ``attendues`` : les fenêtres qui ont
+    le droit d'être là."""
+    from PyQt6.QtCore import QObject
+
+    vues: list[str] = []
+
+    class Guetteur(QObject):
+        def eventFilter(self, objet, evenement):  # noqa: N802 - API Qt
+            if evenement.type() == QEvent.Type.Show \
+                    and isinstance(objet, QWidget) and objet.isWindow() \
+                    and not any(objet is f for f in attendues):
+                vues.append(type(objet).__name__)
+            return False
+
+    guetteur = Guetteur()
+    _APP.installEventFilter(guetteur)
+    try:
+        geste()
+        _APP.processEvents()
+    finally:
+        _APP.removeEventFilter(guetteur)
+    return vues
+
+
+class TestLesTonsDuStudio(unittest.TestCase):
+    """Les surfaces, les étapes et les verdicts ont leurs couleurs, dites une
+    fois dans le thème."""
+
+    def test_trois_tons_de_surface(self):
+        self.assertEqual((theme.SURFACE_LO, theme.SURFACE, theme.SURFACE_HI),
+                         ("#10141B", "#161B24", "#1D2430"))
+        # Du plus sombre au plus clair, et tous au-dessus du fond de fenêtre.
+        tons = [theme.luminance(c) for c in (
+            theme.PANEL_LO, theme.SURFACE_LO, theme.SURFACE, theme.SURFACE_HI)]
+        self.assertEqual(tons, sorted(tons))
+        self.assertEqual(len(set(tons)), 4)
+
+    def test_un_texte_secondaire_se_lit_sur_chaque_surface(self):
+        for surface in (theme.SURFACE_LO, theme.SURFACE, theme.SURFACE_HI):
+            self.assertGreaterEqual(
+                theme.contrast(theme.TEXT_SOFT, surface), 4.5, surface)
+
+    def test_six_etapes_six_couleurs(self):
+        self.assertEqual(theme.STAGE_COLORS, (
+            theme.PAD_AMBER, theme.PAD_GREEN, theme.PAD_BLUE,
+            theme.PAD_PURPLE, theme.PAD_MAGENTA, theme.PAD_CYAN))
+
+    def test_chaque_verdict_du_guide_a_sa_couleur(self):
+        from delugeapp.core import guide
+
+        self.assertEqual(set(theme.VERDICT_COLORS), set(guide.VERDICTS))
+        self.assertEqual(theme.VERDICT_COLORS[guide.ERROR], theme.PAD_RED)
+        self.assertEqual(theme.VERDICT_COLORS[guide.LISTEN], theme.PAD_AMBER)
+        self.assertEqual(theme.VERDICT_COLORS[guide.MEANT], theme.PAD_GREEN)
+        self.assertEqual(theme.VERDICT_COLORS[guide.SETTING], theme.PAD_CYAN)
+
+
+class TestLaZoneDuStudio(WidgetCase):
+    """Une zone : une surface, un titre en capitales, ses actions à droite."""
+
+    def test_une_zone_porte_son_titre_ses_notes_et_ses_actions(self):
+        from PyQt6.QtWidgets import QPushButton
+
+        from delugeapp.ui.widgets.studio import Zone
+
+        zone = Zone("Le morceau", theme.PAD_GREEN)
+        bouton = QPushButton("+ Piste")
+        zone.header().addWidget(bouton)
+        contenu = QLabel("la grille")
+        zone.body().addWidget(contenu)
+        zone.set_notes(["boucle de 2 mesures", "1 section"])
+        self.shown(zone, 600, 200)
+
+        self.assertEqual(zone.title(), "Le morceau")
+        self.assertEqual(zone.notes(), ["boucle de 2 mesures", "1 section"])
+        self.assertEqual(zone.color(), theme.PAD_GREEN)
+        # L'action est dans l'en-tête, à droite ; le contenu dessous.
+        place = bouton.mapTo(zone, QPoint(0, 0))
+        self.assertLess(place.y(), 48)
+        self.assertGreater(place.x(), 300)
+        self.assertGreater(contenu.mapTo(zone, QPoint(0, 0)).y(),
+                           place.y() + bouton.height() - 4)
+        clics = []
+        bouton.clicked.connect(lambda: clics.append(1))
+        _clic_gauche(bouton)
+        self.assertEqual(clics, [1])
+
+    def test_le_titre_et_la_couleur_changent(self):
+        from delugeapp.ui.widgets.studio import Zone
+
+        zone = self.shown(Zone("Plan de travail", theme.PAD_GREEN), 400, 120)
+        zone.set_title("Plan de travail · Basse")
+        zone.set_color(theme.PAD_BLUE)
+        zone.set_notes([])
+        self.assertEqual(zone.title(), "Plan de travail · Basse")
+        self.assertEqual(zone.color(), theme.PAD_BLUE)
+        self.assertEqual(zone.notes(), [])
+
+    def test_les_notes_d_une_zone_s_effacent_quand_la_place_manque(self):
+        """À 980 px, « 72 mesures, 2 min 53 s » et « 6 sections » poussaient
+        la zone du morceau hors de la page : elles prennent la place qui
+        reste, sans rien exiger."""
+        from PyQt6.QtWidgets import QPushButton
+
+        from delugeapp.ui.widgets.studio import Zone
+
+        def zone(notes):
+            z = Zone("Le morceau", theme.PAD_GREEN)
+            z.header().addWidget(QPushButton("Ajouter"))
+            z.set_notes(notes)
+            return self.shown(z, 900, 80)
+
+        notes = ["72 mesures, 2 min 53 s", "6 sections"]
+        pleine, nue = zone(notes), zone([])
+        self.assertEqual(pleine.minimumSizeHint().width(),
+                         nue.minimumSizeHint().width())
+        self.assertEqual(pleine.visible_notes(), notes)
+        # Serrée, elle garde son titre et son bouton ; les notes s'effacent,
+        # la dernière d'abord.
+        etroite = pleine.minimumSizeHint().width()
+        pleine.resize(etroite + 4, 80)
+        _APP.processEvents()
+        self.assertEqual(pleine.visible_notes(), [])
+        self.assertEqual(pleine.notes(), notes)
+        une = pleine.note_width(0)
+        pleine.resize(etroite + une + 12, 80)
+        _APP.processEvents()
+        self.assertEqual(pleine.visible_notes(), notes[:1])
+        pleine.resize(900, 80)
+        _APP.processEvents()
+        self.assertEqual(pleine.visible_notes(), notes)
+
+    def test_une_zone_est_une_surface_aux_coins_arrondis(self):
+        from delugeapp.ui.widgets.studio import Zone
+
+        zone = self.shown(Zone("Plan de travail", theme.PAD_BLUE), 400, 160)
+        image = zone.grab().toImage()
+        milieu = image.pixelColor(200, 120)
+        self.assertTrue(_de_la_teinte(milieu, theme.SURFACE, 8),
+                        milieu.name())
+        coin = image.pixelColor(1, 1)
+        self.assertFalse(_de_la_teinte(coin, theme.SURFACE, 8)
+                         and coin.alpha() == 255,
+                         "le coin d'une zone est arrondi")
+        # Son petit pad est à sa couleur.
+        pad = zone.pad_rect().center()
+        self.assertTrue(_de_la_teinte(
+            image.pixelColor(int(pad.x()), int(pad.y())), theme.PAD_BLUE),
+            image.pixelColor(int(pad.x()), int(pad.y())).name())
+
+
+class TestLesEtapesDuStudio(WidgetCase):
+    """Le ruban des six étapes : des pads reliés par une trace."""
+
+    ETAPES = ["Idée", "Développer", "Structurer", "Mixer", "Masteriser",
+              "Sortir"]
+
+    def _ruban(self, largeur=900):
+        from delugeapp.ui.widgets.studio import StageRibbon
+
+        return self.shown(StageRibbon(self.ETAPES), largeur, 56)
+
+    def test_six_etapes_qui_se_cliquent(self):
+        ruban = self._ruban()
+        self.assertEqual([b.text() for b in ruban.buttons], self.ETAPES)
+        vus = []
+        ruban.stageClicked.connect(vus.append)
+        _clic_gauche(ruban.buttons[2])
+        _clic_gauche(ruban.buttons[5])
+        self.assertEqual(vus, [2, 5])
+
+    def test_une_seule_etape_est_allumee_et_c_est_la_page_qui_le_dit(self):
+        ruban = self._ruban()
+        ruban.set_current(1)
+        self.assertEqual(ruban.current(), 1)
+        self.assertEqual([b.isChecked() for b in ruban.buttons],
+                         [False, True, False, False, False, False])
+        # Un clic demande ; il n'allume rien de lui-même : la page peut avoir
+        # une question à poser avant de changer d'étape.
+        _clic_gauche(ruban.buttons[4])
+        self.assertEqual(ruban.current(), 1)
+        self.assertEqual([b.isChecked() for b in ruban.buttons],
+                         [False, True, False, False, False, False])
+        # Un clic sur l'étape affichée ne l'éteint pas.
+        _clic_gauche(ruban.buttons[1])
+        self.assertTrue(ruban.buttons[1].isChecked())
+
+    def test_chaque_etape_dit_ou_elle_en_est(self):
+        ruban = self._ruban()
+        ruban.set_status(0, "SONG047, du Deluge", True)
+        ruban.set_status(1, "3 points à voir", False)
+        self.assertTrue(ruban.buttons[0].is_done())
+        self.assertFalse(ruban.buttons[1].is_done())
+        self.assertEqual(ruban.buttons[1].status(), "3 points à voir")
+        self.assertIn("3 points à voir", ruban.buttons[1].toolTip())
+        self.assertIn("Développer", ruban.buttons[1].toolTip())
+        # Une étape hors du ruban ne lève pas.
+        ruban.set_status(9, "rien", True)
+
+    def test_le_pad_de_l_etape_affichee_est_a_sa_couleur(self):
+        ruban = self._ruban()
+        ruban.set_current(2)
+        image = ruban.grab().toImage()
+
+        def teinte(rang):
+            bouton = ruban.buttons[rang]
+            pad = bouton.pad_rect()
+            ou = bouton.mapTo(ruban, QPoint(int(pad.left() + 5),
+                                            int(pad.bottom() - 6)))
+            return image.pixelColor(ou)
+
+        self.assertTrue(_de_la_teinte(teinte(2), theme.STAGE_COLORS[2]),
+                        teinte(2).name())
+        self.assertFalse(_de_la_teinte(teinte(4), theme.STAGE_COLORS[4]),
+                         "une étape à venir a son pad éteint")
+        # Une étape faite garde une lueur de sa couleur, sans être allumée.
+        ruban.set_status(0, "fait", True)
+        image = ruban.grab().toImage()
+        faite = teinte(0)
+        self.assertFalse(_de_la_teinte(faite, theme.STAGE_COLORS[0], 40))
+        self.assertGreater(faite.red(), 60, "le pad d'une étape faite luit")
+
+    def test_une_trace_relie_les_etapes(self):
+        ruban = self._ruban()
+        image = ruban.grab().toImage()
+        for gauche, droite in zip(ruban.buttons, ruban.buttons[1:]):
+            a, b = gauche.geometry(), droite.geometry()
+            self.assertGreater(b.left() - a.right(), 8,
+                               "il reste de la place pour la trace")
+            x = (a.right() + b.left()) // 2
+            # Une fenêtre a son fond : la trace s'en détache, à mi-hauteur
+            # des pads, et pas douze pixels plus haut.
+            self.assertNotEqual(
+                image.pixelColor(x, a.center().y()),
+                image.pixelColor(x, a.center().y() - 12),
+                "pas de trace entre %s et %s"
+                % (gauche.text(), droite.text()))
+
+    def test_le_nom_d_une_etape_passe_avant_son_etat(self):
+        """Vu à 980 px sur son brouillon : « DÉVEL… », « STRUCT… »,
+        « MAST… » — la première étape, à l'état long (« Downtempo · 100 BPM
+        · Do majeur »), prenait la place du nom des autres."""
+        from delugeapp.ui.widgets.studio import StageRibbon
+
+        noms = [80, 130, 130, 90, 130, 100]
+        voulus = [200, 130, 150, 160, 130, 160]
+        # De la place pour tout : chacune a ce qu'elle demande.
+        self.assertEqual(StageRibbon.share(1000, noms, voulus), voulus)
+        # Moins : les noms restent entiers, et ce qui reste va aux états
+        # qui le demandent — pas aux noms longs, qui ont déjà leur place.
+        self.assertEqual(StageRibbon.share(760, noms, voulus),
+                         [124, 130, 137, 115, 130, 122])
+        # Trop peu pour les noms : tous cèdent en proportion.
+        self.assertEqual(StageRibbon.share(330, noms, voulus),
+                         [n // 2 for n in noms])
+
+        # Dans le ruban : un état plus long élargit son étape aussitôt.
+        ruban = self._ruban(1800)
+        courte = ruban.buttons[0].width()
+        suivante = ruban.buttons[1].x()
+        ruban.set_status(0, "Downtempo · 100 BPM · Do majeur", True)
+        self.assertGreater(ruban.buttons[0].width(), courte)
+        self.assertGreater(ruban.buttons[1].x(), suivante)
+        ruban.set_status(2, "6 sections · 2 min 53", True)
+        # Dès qu'il a la place des six noms, chacun l'a.
+        besoin = sum(b.name_hint() for b in ruban.buttons)
+        ruban.resize(besoin + 100, 56)
+        _APP.processEvents()
+        for bouton in ruban.buttons:
+            self.assertGreaterEqual(bouton.width(), bouton.name_hint(),
+                                    bouton.text())
+        self.assertLessEqual(ruban.buttons[-1].geometry().right(),
+                             ruban.width())
+        # Plus large, l'état de la première étape reprend sa place.
+        etroite = ruban.buttons[0].width()
+        ruban.resize(besoin + 400, 56)
+        _APP.processEvents()
+        self.assertGreater(ruban.buttons[0].width(), etroite)
+
+    def test_les_six_etapes_tiennent_dans_une_fenetre_etroite(self):
+        ruban = self._ruban(700)
+        self.assertLessEqual(ruban.buttons[-1].geometry().right(), 700)
+        self.assertGreaterEqual(min(b.width() for b in ruban.buttons), 44)
+        self.assertGreaterEqual(ruban.buttons[0].geometry().left(), 0)
+
+
+class TestLaBarreDuMorceau(WidgetCase):
+    """Lecture, arrêt, boucle ; le morceau sur son écran ; défaire, refaire ;
+    le menu Morceau."""
+
+    def _barre(self, largeur=900):
+        from delugeapp.ui.widgets.studio import SongBar
+
+        return self.shown(SongBar(), largeur, 56)
+
+    def test_ses_commandes_se_cliquent(self):
+        barre = self._barre()
+        noms = ("play_button", "stop_button", "loop_button", "undo_button",
+                "redo_button")
+        vus = []
+        for nom in noms:
+            bouton = getattr(barre, nom)
+            self.assertTrue(bouton.isVisible(), nom)
+            self.assertTrue(bouton.toolTip(), "%s n'explique rien" % nom)
+            self.assertTrue(bouton.accessibleName(), nom)
+            bouton.clicked.connect(lambda _c=False, n=nom: vus.append(n))
+            _clic_gauche(bouton)
+        self.assertEqual(vus, list(noms))
+
+    def test_ses_pads_sont_carres(self):
+        """Sous le thème de l'application, la feuille de style des boutons
+        ne déforme pas un pad : mesuré, l'arrêt faisait 30 × 34."""
+        from delugeapp.ui.widgets.studio import GuidePanel
+
+        barre = self._barre()
+        for nom in ("play_button", "stop_button", "loop_button",
+                    "undo_button", "redo_button"):
+            bouton = getattr(barre, nom)
+            self.assertEqual(bouton.width(), bouton.height(), nom)
+        self.assertEqual((barre.stop_button.width(),
+                          barre.stop_button.height()), (30, 30))
+        panneau = self.shown(GuidePanel(), GuidePanel.WIDTH, 400)
+        self.assertEqual((panneau.collapse_button.width(),
+                          panneau.collapse_button.height()), (26, 26))
+
+    def test_la_boucle_reste_allumee(self):
+        barre = self._barre()
+        self.assertTrue(barre.loop_button.isCheckable())
+        avant = barre.loop_button.isChecked()
+        _clic_gauche(barre.loop_button)
+        self.assertNotEqual(barre.loop_button.isChecked(), avant)
+
+    def test_le_menu_morceau_est_celui_du_bouton(self):
+        barre = self._barre()
+        self.assertIs(barre.menu_button.menu(), barre.menu())
+        self.assertTrue(barre.menu_button.toolTip())
+        self.assertEqual(barre.menu_button.text(), "Morceau")
+
+    def test_l_ecran_dit_le_morceau(self):
+        barre = self._barre()
+        barre.set_summary("SONG047 · du Deluge", "72 BPM · la mineur")
+        self.assertEqual(barre.summary(),
+                         ("SONG047 · du Deluge", "72 BPM · la mineur"))
+        # L'écran est une dalle noire, comme celui de la machine.
+        image = barre.display.grab().toImage()
+        fond = image.pixelColor(image.width() - 12, image.height() // 2)
+        self.assertTrue(_de_la_teinte(fond, theme.OLED_BG, 16), fond.name())
+
+    def test_a_700_px_rien_ne_sort_de_la_barre(self):
+        barre = self._barre(700)
+        for nom in ("play_button", "stop_button", "loop_button", "display",
+                    "undo_button", "redo_button", "menu_button"):
+            widget = getattr(barre, nom)
+            droite = widget.mapTo(barre, QPoint(widget.width(), 0)).x()
+            self.assertLessEqual(droite, 700, nom)
+            self.assertGreaterEqual(widget.mapTo(barre, QPoint(0, 0)).x(), 0,
+                                    nom)
+
+
+class TestLaPastilleDuVerdict(WidgetCase):
+    """« Erreur probable », « À écouter », « Voulu », « Réglage »."""
+
+    def test_chaque_verdict_a_son_nom_et_sa_couleur(self):
+        from delugeapp.core import guide
+        from delugeapp.ui.widgets.studio import VerdictChip, verdict_color
+
+        attendus = {guide.ERROR: "Erreur probable", guide.LISTEN: "À écouter",
+                    guide.MEANT: "Voulu", guide.SETTING: "Réglage"}
+        for verdict, nom in attendus.items():
+            pastille = self.shown(VerdictChip(verdict), 160, 24)
+            self.assertEqual(pastille.verdict(), verdict)
+            self.assertEqual(pastille.text(), nom)
+            self.assertEqual(verdict_color(verdict),
+                             theme.VERDICT_COLORS[verdict])
+            image = pastille.grab().toImage()
+            point = pastille.dot_center()
+            vu = image.pixelColor(int(point.x()), int(point.y()))
+            self.assertTrue(_de_la_teinte(vu, theme.VERDICT_COLORS[verdict]),
+                            "%s : %s" % (nom, vu.name()))
+
+    def test_un_verdict_inconnu_ne_casse_rien(self):
+        from delugeapp.ui.widgets.studio import VerdictChip, verdict_color
+
+        pastille = self.shown(VerdictChip("jamais vu"), 160, 24)
+        self.assertEqual(verdict_color("jamais vu"), theme.GOLD)
+        pastille.repaint()
+        self.assertTrue(pastille.text())
+
+    def test_la_pastille_change_de_verdict(self):
+        from delugeapp.core import guide
+        from delugeapp.ui.widgets.studio import VerdictChip
+
+        pastille = self.shown(VerdictChip(guide.LISTEN), 160, 24)
+        pastille.set_verdict(guide.MEANT)
+        self.assertEqual(pastille.text(), "Voulu")
+
+
+class TestLePanneauDuGuide(WidgetCase):
+    """Le guide : ce qu'il a lu, ses constats en cartes, ce qu'il propose —
+    en cliquant dans le panneau."""
+
+    def _panneau(self, projet=None, etape=1, hauteur=760, **options):
+        from delugeapp.core import guide
+        from delugeapp.ui.widgets.studio import GuidePanel
+
+        panneau = self.shown(GuidePanel(), GuidePanel.WIDTH, hauteur)
+        self.vus = []
+        for nom in ("listenRequested", "applyRequested", "meantRequested",
+                    "selected", "adviceRequested"):
+            getattr(panneau, nom).connect(
+                lambda *a, n=nom: self.vus.append((n,) + tuple(a)))
+        panneau.nextRequested.connect(
+            lambda: self.vus.append(("nextRequested",)))
+        self.bilan = None
+        if projet is not None:
+            self.bilan = guide.analyse(projet, stage=etape)
+            panneau.set_bilan(self.bilan, **options)
+            _APP.processEvents()
+        return panneau
+
+    def _constat(self, verdict):
+        return next(f for f in self.bilan.findings if f.verdict == verdict)
+
+    def test_sans_morceau_le_guide_attend(self):
+        panneau = self._panneau()
+        panneau.set_bilan(None)
+        self.assertEqual(panneau.cards(), [])
+        self.assertEqual(panneau.advice_cards(), [])
+        self.assertIn("attend", panneau.status_text())
+        self.assertFalse(panneau.next_button.isEnabled())
+
+    def test_un_constat_a_ecouter_devient_une_carte(self):
+        from delugeapp.core import guide
+
+        panneau = self._panneau(aides_guide.basse_contre_arpege())
+        constat = self._constat(guide.LISTEN)
+        self.assertEqual([c.ident for c in panneau.cards()],
+                         [f.ident for f in self.bilan.findings])
+        carte = panneau.card(constat.ident)
+        self.assertEqual(carte.chip.verdict(), guide.LISTEN)
+        self.assertEqual(carte.title_label.text(), constat.title)
+        self.assertEqual(carte.text_label.text(), constat.text)
+        # « Tel quel », puis une écoute par correction, dans leur ordre.
+        self.assertEqual(list(carte.listen_buttons),
+                         [""] + [fix.key for fix in constat.fixes])
+        self.assertEqual(carte.listen_buttons[""].text(), "Tel quel")
+        self.assertEqual(carte.listen_buttons["ton"].text(), "Jouer Si")
+        self.assertIn("1 point", panneau.status_text())
+
+    def test_ecouter_tel_quel_puis_une_correction(self):
+        from delugeapp.core import guide
+
+        panneau = self._panneau(aides_guide.basse_contre_arpege())
+        constat = self._constat(guide.LISTEN)
+        carte = panneau.card(constat.ident)
+        _clic_gauche(carte.listen_buttons[""])
+        _clic_gauche(carte.listen_buttons["autre"])
+        # Écouter un constat le choisit d'abord — une fois.
+        self.assertEqual(self.vus, [
+            ("selected", constat.ident),
+            ("listenRequested", constat.ident, ""),
+            ("listenRequested", constat.ident, "autre")])
+
+    def test_garder_garde_la_correction_conseillee(self):
+        from delugeapp.core import guide
+
+        panneau = self._panneau(aides_guide.basse_contre_arpege())
+        constat = self._constat(guide.LISTEN)
+        carte = panneau.card(constat.ident)
+        self.assertEqual(carte.choice(), "ton")
+        self.assertIn("Jouer Si", carte.keep_button.text())
+        self.assertIn("Si est dans La mineur", carte.opinion_label.text())
+        _clic_gauche(carte.keep_button)
+        self.assertEqual(self.vus, [("applyRequested", constat.ident, "ton")])
+
+    def test_garder_garde_ce_qu_on_vient_d_ecouter(self):
+        from delugeapp.core import guide
+
+        panneau = self._panneau(aides_guide.basse_contre_arpege())
+        constat = self._constat(guide.LISTEN)
+        carte = panneau.card(constat.ident)
+        _clic_gauche(carte.listen_buttons["autre"])
+        self.assertEqual(carte.choice(), "autre")
+        self.assertIn("Jouer Sib dans Basse aussi", carte.keep_button.text())
+        # Réécouter « tel quel » ne change pas ce qu'on garderait.
+        _clic_gauche(carte.listen_buttons[""])
+        self.assertEqual(carte.choice(), "autre")
+        del self.vus[:]
+        _clic_gauche(carte.keep_button)
+        self.assertEqual(self.vus,
+                         [("applyRequested", constat.ident, "autre")])
+
+    def test_c_est_voulu(self):
+        from delugeapp.core import guide
+
+        panneau = self._panneau(aides_guide.basse_contre_arpege())
+        constat = self._constat(guide.LISTEN)
+        carte = panneau.card(constat.ident)
+        self.assertEqual(carte.meant_button.text(), "C'est voulu")
+        _clic_gauche(carte.meant_button)
+        self.assertEqual(self.vus, [("meantRequested", constat.ident)])
+
+    def test_pourquoi_montre_les_raisons(self):
+        from delugeapp.core import guide
+
+        panneau = self._panneau(aides_guide.basse_contre_arpege())
+        constat = self._constat(guide.LISTEN)
+        carte = panneau.card(constat.ident)
+        self.assertFalse(carte.reasons_label.isVisible())
+        _clic_gauche(carte.why_button)
+        self.assertTrue(carte.reasons_label.isVisible())
+        for raison in constat.reasons:
+            self.assertIn(raison, carte.reasons_label.text())
+        _clic_gauche(carte.why_button)
+        self.assertFalse(carte.reasons_label.isVisible())
+        self.assertEqual(self.vus, [], "« Pourquoi ? » ne demande rien à "
+                                       "la page")
+
+    def test_un_clic_sur_une_carte_la_choisit(self):
+        from delugeapp.core import guide
+
+        panneau = self._panneau(aides_guide.basse_contre_arpege())
+        constat = self._constat(guide.LISTEN)
+        carte = panneau.card(constat.ident)
+        _clic_gauche(carte.title_label)
+        self.assertEqual(self.vus, [("selected", constat.ident)])
+        self.assertTrue(carte.is_selected())
+        self.assertEqual(panneau.selected_ident(), constat.ident)
+        _clic_gauche(carte.title_label)
+        self.assertEqual(self.vus[-1], ("selected", ""))
+        self.assertFalse(carte.is_selected())
+
+    def test_une_seule_carte_choisie_a_la_fois(self):
+        from delugeapp.core import guide
+
+        projet = aides_guide.basse_contre_arpege()
+        # Un second constat : la gamme d'usine n'a pas suivi.
+        aides_guide.piste(projet, "Arpège").clips[0].events[0].note += 1
+        panneau = self._panneau(projet)
+        self.assertGreaterEqual(len(panneau.cards()), 2)
+        premiere, seconde = panneau.cards()[:2]
+        _clic_gauche(premiere.title_label)
+        _clic_gauche(seconde.title_label)
+        self.assertFalse(premiere.is_selected())
+        self.assertTrue(seconde.is_selected())
+        self.assertEqual(panneau.selected_ident(), seconde.ident)
+
+    def test_ecouter_une_correction_choisit_sa_carte(self):
+        from delugeapp.core import guide
+
+        panneau = self._panneau(aides_guide.basse_contre_arpege())
+        constat = self._constat(guide.LISTEN)
+        carte = panneau.card(constat.ident)
+        _clic_gauche(carte.listen_buttons["ton"])
+        self.assertTrue(carte.is_selected())
+        self.assertEqual(self.vus[0], ("selected", constat.ident))
+
+    def test_un_constat_voulu_nomme_le_procede_et_ne_corrige_rien(self):
+        from delugeapp.core import guide
+
+        panneau = self._panneau(aides_guide.figure_transposee())
+        constat = self._constat(guide.MEANT)
+        carte = panneau.card(constat.ident)
+        self.assertEqual(carte.chip.verdict(), guide.MEANT)
+        self.assertIn("figure transposée d'un ton", carte.title_label.text())
+        self.assertEqual(carte.listen_buttons, {})
+        self.assertIsNone(carte.keep_button)
+        # « Compris » range la carte : le guide l'a dit, on l'a lu.
+        self.assertEqual(carte.meant_button.text(), "Compris")
+        _clic_gauche(carte.meant_button)
+        self.assertEqual(self.vus, [("meantRequested", constat.ident)])
+
+    def test_un_reglage_se_garde_d_un_clic(self):
+        from delugeapp.core import guide
+
+        panneau = self._panneau(aides_guide.gamme_d_usine())
+        constat = self._constat(guide.SETTING)
+        carte = panneau.card(constat.ident)
+        self.assertEqual(carte.chip.verdict(), guide.SETTING)
+        # Une seule correction, qui ne change aucune note : rien à comparer
+        # à l'oreille, donc pas d'écoute.
+        self.assertEqual(carte.listen_buttons, {})
+        self.assertIn("Régler la gamme sur Fa mineur",
+                      carte.keep_button.text())
+        _clic_gauche(carte.keep_button)
+        self.assertEqual(self.vus,
+                         [("applyRequested", constat.ident, "regler")])
+
+    def test_ce_que_le_guide_a_lu_se_dit_en_pastilles(self):
+        panneau = self._panneau(aides_guide.basse_contre_arpege(),
+                                facts=["ton La mineur", "72 BPM", "3 pistes"])
+        self.assertEqual(panneau.facts(),
+                         ["ton La mineur", "72 BPM", "3 pistes"])
+
+    def test_un_bouton_choisi_s_abrege_a_sa_graisse(self):
+        """Vu sur SONG047 : « ntro · Montée · Thème · Cassure… » — coché,
+        le bouton passe en gras ; abrégé à la mesure du maigre, son libellé
+        débordait et perdait sa première lettre."""
+        from PyQt6.QtGui import QFont
+
+        from delugeapp.ui.widgets import studio
+
+        libelle = "Intro · Montée · Thème · Cassure · Thème 2 · Sortie"
+        bouton = studio._guide_button(libelle, "à écouter", free=True,
+                                      listen=True, width=220)
+        bouton.setCheckable(True)
+        self.shown(bouton, 220, 30)
+        maigre = bouton.measure_font().weight()
+        self.assertTrue(bouton.shown_text().endswith("…"))
+        bouton.setChecked(True)
+        self.assertGreaterEqual(bouton.measure_font().weight(),
+                                QFont.Weight.Bold)
+        self.assertGreater(bouton.measure_font().weight(), maigre)
+        self.assertTrue(bouton.shown_text().endswith("…"))
+        self.assertTrue(libelle.startswith(bouton.shown_text()[:-1]))
+        # Le libellé entier reste celui du bouton, et de son infobulle.
+        self.assertEqual(bouton.text(), libelle)
+        self.assertIn(libelle, bouton.toolTip())
+        # Un libellé qui tient ne s'abrège pas. Et un bouton qu'on peut
+        # cocher est taillé sur son libellé EN GRAS : choisi, il ne déborde
+        # pas de sa place — vu sur son brouillon : « 3aisser l'ensemble de
+        # 3,5 dE », rogné des deux côtés (5 px de trop sur 141).
+        from PyQt6.QtGui import QFontMetricsF
+        from PyQt6.QtWidgets import QStyle, QStyleOptionButton
+
+        def place(bouton) -> float:
+            option = QStyleOptionButton()
+            bouton.initStyleOption(option)
+            return float(bouton.style().subElementRect(
+                QStyle.SubElement.SE_PushButtonContents, option,
+                bouton).width())
+
+        for texte in ("Tel quel", "Baisser l'ensemble de 3,5 dB"):
+            with self.subTest(libelle=texte):
+                court = studio._guide_button(texte, "à écouter", listen=True)
+                court.setCheckable(True)
+                court.show()
+                self._widgets.append(court)
+                _APP.processEvents()
+                self.assertEqual(court.width(), court.sizeHint().width())
+                self.assertEqual(court.shown_text(), texte)
+                voulue = court.sizeHint().width()
+                court.setChecked(True)
+                _APP.processEvents()
+                # Sa taille ne bouge pas quand on le coche…
+                self.assertEqual(court.sizeHint().width(), voulue)
+                self.assertEqual(court.shown_text(), texte)
+                # … et le gras tient dans la place du libellé.
+                self.assertLessEqual(
+                    QFontMetricsF(court.measure_font()).horizontalAdvance(
+                        texte), place(court) + 1.0)
+        # La plateforme des essais n'a pas de police — le gras y mesure
+        # comme le maigre : ce qu'il demande de plus est donné ici.
+        from unittest import mock
+
+        large = studio._guide_button("Baisser l'ensemble de 3,5 dB",
+                                     "à écouter", listen=True)
+        self._widgets.append(large)
+        with mock.patch.object(studio, "_bold_excess",
+                               return_value=0.0) as demande:
+            maigre = large.sizeHint().width()
+            # Un bouton qu'on ne coche pas ne demande rien.
+            self.assertEqual(demande.call_count, 0)
+        with mock.patch.object(studio, "_bold_excess", return_value=5.2):
+            self.assertEqual(large.sizeHint().width(), maigre)
+            large.setCheckable(True)
+            self.assertEqual(large.sizeHint().width(), maigre + 6)
+        # Plus étroit que son libellé, il l'abrège au lieu de le rogner : le
+        # style coupe ce qui dépasse de sa place, au point près.
+        court.resize(court.width() - 4, court.height())
+        _APP.processEvents()
+        self.assertTrue(court.shown_text().endswith("…"))
+        self.assertLessEqual(
+            QFontMetricsF(court.measure_font()).horizontalAdvance(
+                court.shown_text()), place(court) + 1.0)
+
+    def test_l_etape_affichee_passe_d_abord(self):
+        """Vu sur SONG047 à l'étape Structurer : deux constats sur ses
+        notes en tête du panneau, et la structure proposée — ce que l'étape
+        attend — sous le bord."""
+        from delugeapp.core import guide
+
+        projet = aides_guide.basse_contre_arpege()
+        panneau = self._panneau()
+
+        def haut(carte):
+            return carte.mapTo(panneau, QPoint(0, 0)).y()
+
+        bilan = guide.analyse(projet, stage=2)
+        self.assertTrue(bilan.advice, "une boucle d'une section : la "
+                        "structure se propose")
+        self.assertTrue(bilan.findings)
+        self.assertTrue(all(f.stage == 1 for f in bilan.findings))
+        panneau.set_bilan(bilan, stage=2)
+        _APP.processEvents()
+        self.assertLess(max(haut(c) for c in panneau.advice_cards()),
+                        min(haut(c) for c in panneau.cards()))
+        # À l'étape Développer, ces constats sont les siens : ils passent
+        # devant ce qu'elle propose.
+        bilan = guide.analyse(projet, stage=1)
+        self.assertTrue(bilan.advice)
+        panneau.set_bilan(bilan, stage=1)
+        _APP.processEvents()
+        self.assertLess(max(haut(c) for c in panneau.cards()),
+                        min(haut(c) for c in panneau.advice_cards()))
+        # Sans étape dite, les constats d'abord.
+        panneau.set_bilan(guide.analyse(projet, stage=2))
+        _APP.processEvents()
+        self.assertLess(max(haut(c) for c in panneau.cards()),
+                        min(haut(c) for c in panneau.advice_cards()))
+
+    def test_un_bilan_neuf_n_ouvre_aucune_fenetre(self):
+        """Une étiquette montrée avant d'avoir un parent s'ouvre en fenêtre,
+        le temps d'un éclair : la vraie fenêtre y perd la main — et ses
+        raccourcis clavier, Ctrl+Z le premier."""
+        from delugeapp.core import guide
+
+        panneau = self._panneau()
+        raisons = pourquoi = False
+        for montage in (aides_guide.figure_transposee,
+                        aides_guide.basse_contre_arpege,
+                        aides_guide.gamme_d_usine):
+            for etape in (1, 2):
+                bilan = guide.analyse(montage(), stage=etape)
+                raisons = raisons or any(f.reasons for f in bilan.findings)
+                pourquoi = pourquoi or any(a.why for a in bilan.advice)
+                self.assertEqual(
+                    _fenetres_montrees(lambda b=bilan: panneau.set_bilan(
+                        b, facts=("ton La mineur",), next_text="Structurer"),
+                        [panneau]),
+                    [], "%s, étape %d" % (montage.__name__, etape))
+        # Les montages portent bien ce qui se montrait trop tôt.
+        self.assertTrue(raisons and pourquoi)
+        self.assertEqual(_fenetres_montrees(lambda: panneau.set_bilan(None),
+                                            [panneau]), [])
+
+    def test_un_conseil_s_ecoute_et_se_garde(self):
+        panneau = self._panneau(aides_guide.figure_transposee())
+        conseil = next(a for a in self.bilan.advice
+                       if a.ident == "partie:Basse")
+        carte = panneau.advice_card(conseil.ident)
+        self.assertEqual([c.ident for c in panneau.advice_cards()],
+                         [a.ident for a in self.bilan.advice])
+        self.assertEqual(carte.title_label.text(), conseil.title)
+        self.assertEqual(list(carte.listen_buttons),
+                         [o.key for o in conseil.options])
+        self.assertEqual(carte.choice(), "option1")
+        _clic_gauche(carte.listen_buttons["option2"])
+        self.assertEqual(self.vus[-1],
+                         ("adviceRequested", conseil.ident, "option2"))
+        self.assertEqual(carte.choice(), "option2")
+        self.assertIn(conseil.options[1].label, carte.keep_button.text())
+        del self.vus[:]
+        _clic_gauche(carte.keep_button)
+        self.assertEqual(self.vus,
+                         [("applyRequested", conseil.ident, "option2")])
+
+    def test_rien_n_accroche_se_dit(self):
+        projet = aides_guide.projet(
+            [("Batterie", 1, {"KICK": [0, 4, 8, 12]}),
+             ("Basse", 1, aides_guide.notes(*[(p, 2, 36) for p in
+                                              range(0, 16, 4)])),
+             ("Accords", 1, aides_guide.notes((0, 16, 60), (0, 16, 64),
+                                              (0, 16, 67))),
+             ("Mélodie", 1, aides_guide.notes((0, 4, 72), (4, 4, 74),
+                                              (8, 8, 76)))])
+        # À l'étape Sortir : ni conseil, ni point qui attende sa mesure.
+        panneau = self._panneau(projet, etape=5)
+        self.assertEqual(panneau.cards(), [])
+        self.assertEqual(panneau.advice_cards(), [])
+        self.assertEqual(panneau.point_rows(), [])
+        self.assertIn("rien n'accroche", panneau.status_text())
+        self.assertTrue(panneau.calm_label.isVisible())
+        self.assertIn("Rien n'accroche", panneau.calm_label.text())
+
+    def test_ensuite_mene_a_l_etape_suivante(self):
+        panneau = self._panneau(aides_guide.basse_contre_arpege(),
+                                next_text="Structurer : une seule section")
+        self.assertIn("Structurer : une seule section",
+                      panneau.next_label.text())
+        self.assertTrue(panneau.next_button.isEnabled())
+        _clic_gauche(panneau.next_button)
+        self.assertEqual(self.vus, [("nextRequested",)])
+
+    def test_un_nouveau_bilan_remplace_les_cartes_et_garde_le_choix(self):
+        from delugeapp.core import guide
+
+        projet = aides_guide.basse_contre_arpege()
+        panneau = self._panneau(projet)
+        constat = self._constat(guide.LISTEN)
+        carte = panneau.card(constat.ident)
+        _clic_gauche(carte.listen_buttons["autre"])
+        _clic_gauche(carte.why_button)
+        panneau.set_bilan(guide.analyse(projet, stage=1))
+        _APP.processEvents()
+        neuve = panneau.card(constat.ident)
+        self.assertIsNot(neuve, carte)
+        self.assertTrue(neuve.is_selected())
+        self.assertEqual(neuve.choice(), "autre")
+        self.assertTrue(neuve.reasons_label.isVisible())
+        self.assertEqual(len(panneau.cards()), len(self.bilan.findings))
+
+    def test_chaque_commande_du_panneau_s_explique(self):
+        from PyQt6.QtWidgets import QAbstractButton
+
+        panneau = self._panneau(aides_guide.basse_contre_arpege(),
+                                next_text="Structurer")
+        muets = [b.text() for b in panneau.findChildren(QAbstractButton)
+                 if not b.toolTip()]
+        self.assertEqual(muets, [])
+        # Un libellé qui vient de la musique n'est pas une commande du
+        # manuel : il le dit.
+        carte = panneau.cards()[0]
+        self.assertTrue(carte.listen_buttons["ton"].property("libelleLibre"))
+        self.assertTrue(carte.keep_button.property("libelleLibre"))
+        self.assertFalse(carte.listen_buttons[""].property("libelleLibre"))
+        self.assertFalse(carte.meant_button.property("libelleLibre"))
+
+    def test_rien_ne_depasse_la_largeur_du_panneau(self):
+        from PyQt6.QtWidgets import QAbstractButton, QScrollArea
+
+        panneau = self._panneau(aides_guide.gamme_d_usine())
+        zone = panneau.findChild(QScrollArea)
+        self.assertEqual(zone.horizontalScrollBar().maximum(), 0)
+        for widget in panneau.findChildren(QAbstractButton) \
+                + panneau.findChildren(QLabel):
+            if not widget.isVisible():
+                continue
+            droite = widget.mapTo(panneau, QPoint(widget.width(), 0)).x()
+            self.assertLessEqual(droite, panneau.width(),
+                                 getattr(widget, "text", lambda: "")())
+
+    def test_le_panneau_se_replie_en_languette(self):
+        from delugeapp.ui.widgets.studio import GuidePanel
+
+        panneau = self._panneau(aides_guide.basse_contre_arpege())
+        etats = []
+        panneau.collapsedChanged.connect(etats.append)
+        self.assertFalse(panneau.is_collapsed())
+        _clic_gauche(panneau.collapse_button)
+        self.assertTrue(panneau.is_collapsed())
+        self.assertEqual(panneau.maximumWidth(), GuidePanel.TAB_WIDTH)
+        self.assertFalse(panneau.cards()[0].isVisible())
+        _clic_gauche(panneau.collapse_button)
+        self.assertFalse(panneau.is_collapsed())
+        self.assertEqual(panneau.maximumWidth(), GuidePanel.WIDTH)
+        self.assertEqual(etats, [True, False])
+
+    def test_la_carte_a_ecouter_se_cercle_de_sa_couleur(self):
+        from delugeapp.core import guide
+
+        panneau = self._panneau(aides_guide.basse_contre_arpege())
+        carte = panneau.card(self._constat(guide.LISTEN).ident)
+        image = carte.grab().toImage()
+        bord = image.pixelColor(carte.width() // 2, 0)
+        fond = image.pixelColor(carte.width() - 6, carte.height() - 6)
+        self.assertGreater(bord.red() - bord.blue(), 40,
+                           "le bord d'une carte « à écouter » est ambre : %s"
+                           % bord.name())
+        self.assertLess(fond.lightness(), 60)
+
+    # -- les points du mixage et du mastering ------------------------------- #
+
+    def _devant(self, etape=3, note="", hauteur=760, **mesures):
+        """Le panneau devant un morceau d'essai de quatre pistes, à l'étape
+        Mixer (3) ou Masteriser (4) : ``(panneau, projet)``. ``mix`` : les
+        champs d'une mesure du mélange écrite à la main."""
+        from delugeapp.core import guide
+        from delugeapp.ui.widgets.studio import GuidePanel
+
+        projet = aides_points.morceau("Batterie", "Basse", "Accords",
+                                      "Mélodie")
+        if "mix" in mesures:
+            mesures["measure"] = aides_points.lue(projet,
+                                                  **mesures.pop("mix"))
+        panneau = self.shown(GuidePanel(), GuidePanel.WIDTH, hauteur)
+        self.vus = []
+        for nom in ("listenRequested", "applyRequested", "meantRequested",
+                    "selected"):
+            getattr(panneau, nom).connect(
+                lambda *a, n=nom: self.vus.append((n,) + tuple(a)))
+        self.bilan = guide.analyse(projet, stage=etape, **mesures)
+        panneau.set_bilan(self.bilan, stage=etape, note=note)
+        # Deux tours : la zone défilante place ses cartes au second.
+        _APP.processEvents()
+        _APP.processEvents()
+        return panneau, projet
+
+    def test_a_l_etape_mixer_la_liste_des_cinq_points(self):
+        from delugeapp.core import guide
+        from delugeapp.core.guide import mixing
+
+        # Quatre pistes toutes au centre, rien d'autre à redire.
+        panneau, _projet = self._devant(mix={})
+        rangees = panneau.point_rows()
+        self.assertEqual([r.key for r in rangees], list(mixing.MIX_POINTS))
+        self.assertEqual([r.title() for r in rangees],
+                         ["Les niveaux", "La place", "Le grave", "L'espace",
+                          "La marge"])
+        self.assertEqual([r.state() for r in rangees],
+                         ["ok", "voir", "ok", "ok", "ok"])
+        self.assertEqual([r.state_text() for r in rangees],
+                         ["réglé", "à voir", "réglé", "réglé", "réglé"])
+        self.assertIn("1 point relevé", panneau.status_text())
+        # Un point à voir porte son constat ; les autres, rien.
+        place = self.bilan.points[1].finding
+        self.assertEqual([r.ident for r in rangees],
+                         ["", place.ident, "", "", ""])
+        self.assertEqual(rangees[1].verdict(), guide.LISTEN)
+        # La liste est en tête, au-dessus des cartes, et tient dans le
+        # panneau.
+        carte = panneau.card(place.ident)
+        self.assertIsNotNone(carte)
+        from delugeapp.ui.widgets.studio import PointRow
+
+        hote = panneau.points_host
+        for rangee in rangees:
+            self.assertTrue(rangee.isVisibleTo(panneau), rangee.key)
+            # Sous le thème de l'application : la feuille de style des
+            # boutons ne lui donne pas leur hauteur, et il tient dans la
+            # liste.
+            self.assertEqual(rangee.height(), PointRow.HEIGHT, rangee.key)
+            self.assertLessEqual(rangee.y() + rangee.height(), hote.height(),
+                                 rangee.key)
+            haut = rangee.mapTo(panneau, QPoint(0, 0))
+            self.assertLess(haut.y() + rangee.height(),
+                            carte.mapTo(panneau, QPoint(0, 0)).y() + 1)
+            self.assertGreaterEqual(haut.x(), 0)
+            self.assertLessEqual(haut.x() + rangee.width(), panneau.width())
+            self.assertGreater(len(rangee.toolTip()), 20, rangee.key)
+            self.assertIn(rangee.title(), rangee.accessibleName())
+        hauteurs = [r.mapTo(panneau, QPoint(0, 0)).y() for r in rangees]
+        self.assertEqual(hauteurs, sorted(hauteurs))
+        self.assertEqual(len(set(hauteurs)), 5)
+        # Cinq points serrés : la place est aux cartes.
+        self.assertLessEqual(hote.height(), 5 * (PointRow.HEIGHT + 2))
+        self.assertEqual(panneau.point_row("place"), rangees[1])
+        self.assertIsNone(panneau.point_row("couleur"))
+
+    def test_la_marque_d_un_point_dit_son_etat(self):
+        """✓ réglé, en vert ; ● à voir, à la couleur de son verdict — ambre
+        à écouter, rouge pour une erreur probable ; ○ pas encore mesuré, un
+        cercle vide."""
+        from delugeapp.core import guide
+
+        panneau, projet = self._devant(mix=dict(sum_peak=5.0,
+                                                machine_peak=4.0))
+        # La sortie du Deluge n'est pas allumée dans ce projet d'essai : la
+        # crête au-dessus de la pleine échelle est « à écouter ».
+        self.assertEqual(panneau.point_row("marge").verdict(), guide.LISTEN)
+        projet.mix.master.machine = True
+        bilan = guide.analyse(projet, stage=3, measure=aides_points.lue(
+            projet, sum_peak=5.0, machine_peak=4.0))
+        panneau.set_bilan(bilan, stage=3)
+        _APP.processEvents()
+        self.assertEqual(panneau.point_row("marge").verdict(), guide.ERROR)
+
+        def marque(cle):
+            rangee = panneau.point_row(cle)
+            centre = rangee.mark_center()
+            return rangee.grab().toImage().pixelColor(
+                int(centre.x()), int(centre.y()))
+
+        regle, ecouter, erreur = (marque("niveaux"), marque("place"),
+                                  marque("marge"))
+        self.assertGreater(regle.green() - regle.red(), 40, regle.name())
+        self.assertGreater(ecouter.red() - ecouter.blue(), 60, ecouter.name())
+        self.assertGreater(ecouter.green(), 110, ecouter.name())
+        self.assertGreater(erreur.red() - erreur.green(), 60, erreur.name())
+        # Pas encore mesuré : le centre de la marque est vide — le fond.
+        panneau.set_bilan(guide.analyse(projet, stage=3), stage=3)
+        _APP.processEvents()
+        vide = marque("niveaux")
+        self.assertLess(vide.lightness(), 70, vide.name())
+
+    def test_un_clic_sur_un_point_choisit_sa_carte(self):
+        panneau, _projet = self._devant(mix={}, hauteur=420)
+        place = self.bilan.points[1].finding
+        carte = panneau.card(place.ident)
+        self.assertFalse(carte.is_selected())
+        _clic_gauche(panneau.point_row("place"))
+        self.assertEqual(self.vus, [("selected", place.ident)])
+        self.assertTrue(carte.is_selected())
+        self.assertEqual(panneau.selected_ident(), place.ident)
+        # Un second clic la laisse choisie : la liste désigne, elle ne
+        # bascule pas.
+        _clic_gauche(panneau.point_row("place"))
+        self.assertTrue(carte.is_selected())
+        self.assertEqual(self.vus, [("selected", place.ident)])
+        # Un point réglé n'a pas de carte : rien ne se choisit.
+        _clic_gauche(panneau.point_row("niveaux"))
+        self.assertEqual(self.vus, [("selected", place.ident)])
+        self.assertEqual(panneau.selected_ident(), place.ident)
+
+    def test_un_clic_sur_un_point_amene_sa_carte_sous_les_yeux(self):
+        # Deux points à voir, un panneau bas : la seconde carte est sous le
+        # bord.
+        panneau, _projet = self._devant(
+            mix=dict(sum_peak=5.0, machine_peak=4.0), hauteur=420)
+        marge = panneau.point_row("marge")
+        carte = panneau.card(marge.ident)
+        self.assertTrue(carte.visibleRegion().isEmpty(),
+                        "la carte se voit déjà : l'essai ne prouverait rien")
+        _clic_gauche(marge)
+        _APP.processEvents()
+        _APP.processEvents()
+        self.assertTrue(carte.is_selected())
+        vue = panneau._scroll.viewport()
+        haut = carte.mapTo(vue, QPoint(0, 0)).y()
+        self.assertGreaterEqual(haut, 0)
+        self.assertLess(haut, vue.height() - 40)
+
+    def test_sans_mesure_les_points_attendent(self):
+        panneau, _projet = self._devant(
+            note="Écoutez la section : je mesure le mélange.")
+        rangees = panneau.point_rows()
+        self.assertEqual(len(rangees), 5)
+        self.assertEqual({r.state() for r in rangees}, {"attente"})
+        self.assertEqual({r.state_text() for r in rangees},
+                         {"pas encore mesuré"})
+        self.assertEqual({r.ident for r in rangees}, {""})
+        self.assertEqual(panneau.points_note(),
+                         "Écoutez la section : je mesure le mélange.")
+        self.assertTrue(panneau.points_note_label.isVisibleTo(panneau))
+        # Rien n'est jugé encore : le guide ne dit pas que tout tient
+        # debout.
+        self.assertEqual(panneau.calm_label.text(), "")
+        self.assertFalse(panneau.calm_label.isVisibleTo(panneau))
+        self.assertIn("pas encore mesuré", panneau.status_text())
+        self.assertNotIn("rien n'accroche", panneau.status_text())
+        # Sans mot à dire, la ligne ne prend pas de place.
+        panneau.set_bilan(self.bilan, stage=3)
+        _APP.processEvents()
+        self.assertEqual(panneau.points_note(), "")
+        self.assertFalse(panneau.points_note_label.isVisibleTo(panneau))
+
+    def test_a_l_etape_masteriser_la_liste_des_trois_points(self):
+        from delugeapp.core.guide import mixing
+
+        panneau, _projet = self._devant(
+            etape=4, song=aides_points.entier(niveau=-20.0))
+        rangees = panneau.point_rows()
+        self.assertEqual([r.key for r in rangees], list(mixing.MASTER_POINTS))
+        self.assertEqual([r.title() for r in rangees],
+                         ["La couleur", "Le niveau", "Les crêtes"])
+        self.assertEqual([r.state() for r in rangees], ["ok", "voir", "ok"])
+        niveau = self.bilan.points[1].finding
+        _clic_gauche(panneau.point_row("niveau"))
+        self.assertEqual(self.vus, [("selected", niveau.ident)])
+        # Sa carte propose d'atteindre la cible, et se garde d'un clic.
+        carte = panneau.card(niveau.ident)
+        self.assertIn("Atteindre -14 LUFS", carte.keep_button.text())
+        _clic_gauche(carte.keep_button)
+        self.assertEqual(self.vus[-1],
+                         ("applyRequested", niveau.ident, "atteindre"))
+
+    def test_ailleurs_le_panneau_n_a_pas_de_liste(self):
+        from delugeapp.core import guide
+
+        panneau, projet = self._devant(mix={})
+        self.assertEqual(len(panneau.point_rows()), 5)
+        for etape in (1, 2, 5):
+            panneau.set_bilan(guide.analyse(projet, stage=etape),
+                              stage=etape)
+            _APP.processEvents()
+            self.assertEqual(panneau.point_rows(), [], etape)
+            self.assertFalse(panneau.points_host.isVisibleTo(panneau), etape)
+        panneau.set_bilan(None)
+        self.assertEqual(panneau.point_rows(), [])
+
+    def test_la_liste_des_points_se_replie_avec_le_panneau(self):
+        panneau, _projet = self._devant(mix={}, note="Un mot.")
+        _clic_gauche(panneau.collapse_button)
+        self.assertFalse(panneau.points_host.isVisible())
+        _clic_gauche(panneau.collapse_button)
+        self.assertTrue(panneau.points_host.isVisibleTo(panneau))
+        self.assertTrue(panneau.points_note_label.isVisibleTo(panneau))
+
+
+def _souris(widget, genre, x: float, y: float,
+            touche=Qt.KeyboardModifier.NoModifier,
+            bouton=Qt.MouseButton.LeftButton) -> None:
+    """Un événement de souris — bouton gauche, à défaut — envoyé à
+    ``widget``."""
+    QApplication.sendEvent(widget, QMouseEvent(
+        genre, QPointF(x, y), widget.mapToGlobal(QPointF(x, y)), bouton,
+        bouton, touche))
+    _APP.processEvents()
+
+
+def _tirer(widget, x: float, depart: float, arrivee: float,
+           touche=Qt.KeyboardModifier.NoModifier, pas: int = 1) -> None:
+    """Tire ``widget`` à la souris, de ``depart`` à ``arrivee`` (ordonnées),
+    en ``pas`` mouvements."""
+    _souris(widget, QEvent.Type.MouseButtonPress, x, depart, touche)
+    for rang in range(1, pas + 1):
+        _souris(widget, QEvent.Type.MouseMove, x,
+                depart + (arrivee - depart) * rang / pas, touche)
+    _souris(widget, QEvent.Type.MouseButtonRelease, x, arrivee, touche)
+
+
+def _molette(widget, crans: int,
+             touche=Qt.KeyboardModifier.NoModifier) -> None:
+    centre = widget.rect().center()
+    QApplication.sendEvent(widget, _wheel(centre.x(), centre.y(),
+                                          120 * crans, touche))
+    _APP.processEvents()
+
+
+def _double_clic(widget) -> None:
+    centre = widget.rect().center()
+    _souris(widget, QEvent.Type.MouseButtonDblClick, centre.x(), centre.y())
+
+
+class TestLesPiecesDeLaConsole(WidgetCase):
+    """Le curseur en décibels, les boutons, les vumètres, la tranche d'une
+    piste, les retours, la sortie, le spectre, le niveau (chantier 2)."""
+
+    # -- la course d'un curseur --------------------------------------------- #
+
+    def test_la_course_du_curseur(self):
+        from delugeapp.core import mixer
+        from delugeapp.ui.widgets import console
+
+        self.assertEqual(console.fader_db(0.75), 0.0)
+        self.assertEqual(console.fader_db(1.0), 12.0)
+        self.assertEqual(console.fader_db(0.5), -10.0)
+        self.assertEqual(console.fader_db(0.25), -30.0)
+        # Tout en bas — sous trois pour cent de la course — : le silence.
+        self.assertEqual(console.fader_db(0.0), mixer.GAIN_FLOOR)
+        self.assertEqual(console.fader_db(0.03), mixer.GAIN_FLOOR)
+        self.assertGreater(console.fader_db(0.031), mixer.GAIN_FLOOR)
+        self.assertEqual(console.fader_db(7.0), mixer.GAIN_MAX)
+        self.assertEqual(console.fader_db(-1.0), mixer.GAIN_FLOOR)
+        positions = [i / 400.0 for i in range(401)]
+        niveaux = [console.fader_db(p) for p in positions]
+        self.assertEqual(niveaux, sorted(niveaux))
+        for p in positions:
+            if p > 0.03:
+                self.assertAlmostEqual(
+                    console.fader_position(console.fader_db(p)), p, places=9)
+        for db in (-60.0, -45.0, -30.0, -12.5, -10.0, -3.0, 0.0, 6.0, 12.0):
+            self.assertAlmostEqual(
+                console.fader_db(console.fader_position(db)), db, places=9)
+        self.assertEqual(console.fader_position(0.0), 0.75)
+        self.assertEqual(console.fader_position(-200.0), 0.0)
+        self.assertEqual(console.fader_position(40.0), 1.0)
+
+    def test_un_niveau_en_clair(self):
+        from delugeapp.core import mixer
+        from delugeapp.ui.widgets import console
+
+        self.assertEqual(console.db_text(0.0), "0,0 dB")
+        self.assertEqual(console.db_text(-6.25), "-6,2 dB")
+        self.assertEqual(console.db_text(3.0), "+3,0 dB")
+        self.assertEqual(console.db_text(mixer.GAIN_FLOOR), "silence")
+        self.assertEqual(console.db_text(-0.04), "0,0 dB")
+
+    # -- le curseur --------------------------------------------------------- #
+
+    def _curseur(self, valeur=0.0):
+        from delugeapp.ui.widgets import console
+
+        curseur = self.shown(console.Fader(theme.PAD_BLUE), 30, 216)
+        curseur.set_value(valeur)
+        self.vus = []
+        curseur.valueChanged.connect(lambda v: self.vus.append(round(v, 3)))
+        return curseur
+
+    def test_le_curseur_se_tire(self):
+        from delugeapp.core import mixer
+        from delugeapp.ui.widgets import console
+
+        curseur = self._curseur()
+        curseur.set_value(-3.0)
+        self.assertEqual(self.vus, [], "montrer un niveau n'est pas le régler")
+        curseur.set_value(0.0)
+        self.assertEqual(curseur.value(), 0.0)
+        course = curseur.travel()
+        self.assertGreater(course, 150)
+        depart = curseur.y_of(0.0)
+        self.assertAlmostEqual(depart, curseur.y_of(curseur.value()))
+        # Un dixième de la course vers le haut : de 0 dB (trois quarts) à
+        # 0,85 — +4,8 dB.
+        _tirer(curseur, 15, depart, depart - 0.1 * course)
+        attendu = round(console.fader_db(0.85), 1)
+        self.assertEqual(attendu, 4.8)
+        self.assertEqual(self.vus, [attendu], "un geste, un signal")
+        self.assertEqual(curseur.value(), attendu)
+        # Tirer en plusieurs mouvements : un signal par pas franchi.
+        del self.vus[:]
+        _tirer(curseur, 15, curseur.y_of(curseur.value()),
+               curseur.y_of(curseur.value()) + 0.2 * course, pas=4)
+        self.assertEqual(len(self.vus), 4)
+        self.assertEqual(self.vus, sorted(self.vus, reverse=True))
+        self.assertAlmostEqual(self.vus[-1], round(console.fader_db(0.65), 1))
+        # Tout en bas, et au-delà : le silence ; tout en haut : +12 dB.
+        _tirer(curseur, 15, curseur.y_of(curseur.value()),
+               curseur.height() + 40)
+        self.assertEqual(curseur.value(), mixer.GAIN_FLOOR)
+        _tirer(curseur, 15, curseur.y_of(curseur.value()), -40)
+        self.assertEqual(curseur.value(), mixer.GAIN_MAX)
+        # Un niveau se tient au dixième de décibel, entre ses bornes.
+        curseur.set_value(-6.26)
+        self.assertEqual(curseur.value(), -6.3)
+        curseur.set_value(99.0)
+        self.assertEqual(curseur.value(), mixer.GAIN_MAX)
+        curseur.set_value(-99.0)
+        self.assertEqual(curseur.value(), mixer.GAIN_FLOOR)
+        curseur.set_value("rien")
+        self.assertEqual(curseur.value(), mixer.GAIN_FLOOR)
+        # Du silence, la molette remonte dans la course.
+        _molette(curseur, 1)
+        self.assertEqual(curseur.value(), -59.5)
+        # Ni un mouvement sans clic, ni le bouton droit ne le règlent.
+        curseur.set_value(0.0)
+        del self.vus[:]
+        _souris(curseur, QEvent.Type.MouseMove, 15, 20)
+        droit = Qt.MouseButton.RightButton
+        _souris(curseur, QEvent.Type.MouseButtonPress, 15,
+                curseur.y_of(0.0), bouton=droit)
+        _souris(curseur, QEvent.Type.MouseMove, 15, 20, bouton=droit)
+        _souris(curseur, QEvent.Type.MouseButtonRelease, 15, 20,
+                bouton=droit)
+        self.assertEqual(self.vus, [])
+        self.assertEqual(curseur.value(), 0.0)
+        self.assertEqual(curseur.neutral(), 0.0)
+
+    def test_le_curseur_se_regle_fin(self):
+        curseur = self._curseur()
+        course = curseur.travel()
+        depart = curseur.y_of(0.0)
+        # Maj : quatre fois plus fin.
+        _tirer(curseur, 15, depart, depart - 0.1 * course,
+               Qt.KeyboardModifier.ShiftModifier)
+        self.assertEqual(self.vus, [1.2])
+        # La molette : un demi-décibel par cran ; avec Maj, un dixième.
+        _molette(curseur, 1)
+        self.assertEqual(curseur.value(), 1.7)
+        _molette(curseur, -2)
+        self.assertAlmostEqual(curseur.value(), 0.7)
+        _molette(curseur, 1, Qt.KeyboardModifier.ShiftModifier)
+        self.assertAlmostEqual(curseur.value(), 0.8)
+        # Les flèches aussi ; page haut et page bas, trois décibels.
+        from PyQt6.QtTest import QTest
+
+        curseur.setFocus()
+        QTest.keyClick(curseur, Qt.Key.Key_Up)
+        self.assertAlmostEqual(curseur.value(), 1.3)
+        QTest.keyClick(curseur, Qt.Key.Key_Down)
+        QTest.keyClick(curseur, Qt.Key.Key_Down)
+        self.assertAlmostEqual(curseur.value(), 0.3)
+        QTest.keyClick(curseur, Qt.Key.Key_PageDown)
+        self.assertAlmostEqual(curseur.value(), -2.7)
+        QTest.keyClick(curseur, Qt.Key.Key_PageUp)
+        self.assertAlmostEqual(curseur.value(), 0.3)
+        # Un double-clic le remet au neutre.
+        del self.vus[:]
+        _double_clic(curseur)
+        self.assertEqual(curseur.value(), 0.0)
+        self.assertEqual(self.vus, [0.0])
+        _double_clic(curseur)
+        self.assertEqual(self.vus, [0.0], "déjà au neutre : rien à dire")
+
+    def test_le_curseur_dit_quand_on_le_prend_et_le_lache(self):
+        """La page en fait un seul pas de [Défaire]."""
+        curseur = self._curseur()
+        gestes = []
+        curseur.pressed.connect(lambda: gestes.append("pris"))
+        curseur.released.connect(lambda: gestes.append("lâché"))
+        _tirer(curseur, 15, curseur.y_of(0.0), curseur.y_of(0.0) - 30, pas=3)
+        self.assertEqual(gestes, ["pris", "lâché"])
+        self.assertEqual(len(self.vus), 3)
+        # Un bouton relâché sans avoir rien pris ne dit rien.
+        _souris(curseur, QEvent.Type.MouseButtonRelease, 15, 40)
+        self.assertEqual(gestes, ["pris", "lâché"])
+        # Éteint, il ne répond plus.
+        del self.vus[:]
+        curseur.setEnabled(False)
+        _tirer(curseur, 15, curseur.y_of(curseur.value()), 10)
+        _molette(curseur, 2)
+        self.assertEqual(self.vus, [])
+        self.assertTrue(curseur.toolTip())
+
+    # -- le bouton ---------------------------------------------------------- #
+
+    def _bouton(self, **reglages):
+        from delugeapp.ui.widgets import console
+
+        bouton = self.shown(console.MixKnob(**reglages), 64, 84)
+        self.vus = []
+        bouton.valueChanged.connect(lambda v: self.vus.append(round(v, 4)))
+        return bouton
+
+    def test_un_bouton_se_tire_et_se_remet_au_neutre(self):
+        from delugeapp.ui.widgets import console
+
+        bouton = self._bouton(label="Grave", minimum=-12.0, maximum=12.0,
+                              neutral=0.0, step=0.5)
+        self.assertEqual((bouton.minimum(), bouton.maximum(),
+                          bouton.neutral()), (-12.0, 12.0, 0.0))
+        self.assertEqual(bouton.value(), 0.0)
+        bouton.set_value(3.0)
+        self.assertEqual(self.vus, [], "montrer une valeur n'est pas régler")
+        self.assertEqual(bouton.value(), 3.0)
+        centre = bouton.rect().center()
+        # Toute la course en 140 px : 35 px vers le haut, six décibels.
+        self.assertEqual(console.KNOB_TRAVEL, 140.0)
+        _tirer(bouton, centre.x(), centre.y(), centre.y() - 35)
+        self.assertEqual(self.vus, [9.0])
+        # Au-delà de la course : la butée.
+        _tirer(bouton, centre.x(), centre.y(), centre.y() - 400)
+        self.assertEqual(bouton.value(), 12.0)
+        _tirer(bouton, centre.x(), centre.y(), centre.y() + 800)
+        self.assertEqual(bouton.value(), -12.0)
+        bouton.set_value(99.0)
+        self.assertEqual(bouton.value(), 12.0)
+        bouton.set_value(-99.0)
+        self.assertEqual(bouton.value(), -12.0)
+        del self.vus[:]
+        _molette(bouton, -1)
+        self.assertEqual(bouton.value(), -12.0)
+        self.assertEqual(self.vus, [], "en butée : rien à dire")
+        # La molette : un cran, un pas.
+        _molette(bouton, 1)
+        self.assertEqual(bouton.value(), -11.5)
+        _molette(bouton, 3)
+        self.assertEqual(bouton.value(), -10.0)
+        from PyQt6.QtTest import QTest
+
+        bouton.setFocus()
+        QTest.keyClick(bouton, Qt.Key.Key_Up)
+        self.assertEqual(bouton.value(), -9.5)
+        QTest.keyClick(bouton, Qt.Key.Key_Down)
+        self.assertEqual(bouton.value(), -10.0)
+        QTest.keyClick(bouton, Qt.Key.Key_Right)
+        QTest.keyClick(bouton, Qt.Key.Key_Right)
+        QTest.keyClick(bouton, Qt.Key.Key_Left)
+        self.assertEqual(bouton.value(), -9.5)
+        del self.vus[:]
+        _double_clic(bouton)
+        self.assertEqual(bouton.value(), 0.0)
+        self.assertEqual(self.vus, [0.0])
+        _double_clic(bouton)
+        self.assertEqual(self.vus, [0.0], "déjà au neutre : rien à dire")
+        # Maj : quatre fois plus fin.
+        _tirer(bouton, centre.x(), centre.y(), centre.y() - 35,
+               Qt.KeyboardModifier.ShiftModifier)
+        self.assertEqual(bouton.value(), 1.5)
+        # Pris, lâché : un geste.
+        gestes = []
+        bouton.pressed.connect(lambda: gestes.append("pris"))
+        bouton.released.connect(lambda: gestes.append("lâché"))
+        _tirer(bouton, centre.x(), centre.y(), centre.y() - 10, pas=2)
+        _souris(bouton, QEvent.Type.MouseButtonRelease, centre.x(),
+                centre.y())
+        self.assertEqual(gestes, ["pris", "lâché"])
+        del self.vus[:]
+        _souris(bouton, QEvent.Type.MouseMove, centre.x(), centre.y() - 60)
+        droit = Qt.MouseButton.RightButton
+        _souris(bouton, QEvent.Type.MouseButtonPress, centre.x(), centre.y(),
+                bouton=droit)
+        _souris(bouton, QEvent.Type.MouseMove, centre.x(), centre.y() - 60,
+                bouton=droit)
+        self.assertEqual(self.vus, [])
+
+    def test_un_bouton_sans_pas_avance_d_un_quarantieme(self):
+        bouton = self._bouton(minimum=0.0, maximum=2.0, neutral=7.0)
+        # Un neutre hors des bornes y est ramené ; il est la valeur de
+        # départ.
+        self.assertEqual((bouton.neutral(), bouton.value()), (2.0, 2.0))
+        _molette(bouton, -1)
+        self.assertAlmostEqual(bouton.value(), 1.95)
+        bouton.set_value("rien")
+        self.assertEqual(bouton.value(), 2.0)
+        self.assertEqual(self.vus, [1.95])
+
+    def test_un_bouton_dit_sa_valeur_en_clair(self):
+        bouton = self._bouton(label="Passe-haut", minimum=20.0,
+                              maximum=400.0, neutral=20.0, step=5.0,
+                              log=True)
+        self.assertEqual(bouton.label(), "Passe-haut")
+        self.assertEqual(bouton.text(), "")
+        bouton.set_text("120 Hz")
+        self.assertEqual(bouton.text(), "120 Hz")
+        self.assertIn("120 Hz", bouton.toolTip())
+        # Une course en fréquence : la moitié de la course est la moyenne
+        # géométrique des bornes, pas leur milieu.
+        centre = bouton.rect().center()
+        _tirer(bouton, centre.x(), centre.y(), centre.y() - 70)
+        self.assertAlmostEqual(bouton.value(), 90.0, delta=2.6)
+        self.assertEqual(bouton.value() % 5.0, 0.0)
+        # Un quart de course de plus, depuis là : deux fois et demie plus
+        # haut, pas un quart de la plage en plus.
+        _tirer(bouton, centre.x(), centre.y(), centre.y() - 35)
+        self.assertAlmostEqual(bouton.value(), 190.0, delta=5.0)
+        # Ses bornes changent : la valeur reste dedans.
+        bouton.set_range(0.0, 1.0, 0.5)
+        self.assertEqual(bouton.value(), 1.0)
+        self.assertEqual(bouton.neutral(), 0.5)
+
+    def test_un_bouton_eteint_dit_pourquoi(self):
+        bouton = self._bouton(label="Pompe", minimum=0.0, maximum=1.0,
+                              neutral=0.0, step=0.05)
+        bouton.set_help("La pompe suit la batterie")
+        self.assertIn("La pompe suit la batterie", bouton.toolTip())
+        bouton.set_locked("Ce morceau n'a pas de batterie.")
+        self.assertFalse(bouton.isEnabled())
+        self.assertIn("pas de batterie", bouton.toolTip())
+        centre = bouton.rect().center()
+        _tirer(bouton, centre.x(), centre.y(), centre.y() - 50)
+        _molette(bouton, 2)
+        self.assertEqual(self.vus, [])
+        bouton.set_locked("")
+        self.assertTrue(bouton.isEnabled())
+        self.assertIn("La pompe suit la batterie", bouton.toolTip())
+
+    # -- les vumètres ------------------------------------------------------- #
+
+    def test_la_crete_tient_puis_retombe(self):
+        from delugeapp.core import mixer
+        from delugeapp.ui.widgets import console
+
+        heure = [100.0]
+        vumetre = self.shown(console.LevelMeter(clock=lambda: heure[0]),
+                             16, 200)
+        self.assertEqual(vumetre.levels(), (mixer.FLOOR, mixer.FLOOR))
+        self.assertEqual(vumetre.held(), mixer.FLOOR)
+        vumetre.set_levels(-6.0, -12.0)
+        self.assertEqual(vumetre.levels(), (-6.0, -12.0))
+        self.assertEqual(vumetre.held(), -6.0)
+        # Le son baisse : la crête tient une seconde…
+        heure[0] += 0.5
+        vumetre.set_levels(-30.0, -34.0)
+        self.assertEqual(vumetre.held(), -6.0)
+        heure[0] += 0.5
+        self.assertEqual(vumetre.held(), -6.0)
+        # … puis retombe de vingt décibels par seconde…
+        heure[0] += 0.5
+        self.assertAlmostEqual(vumetre.held(), -16.0)
+        # … jusqu'au niveau qui joue.
+        heure[0] += 5.0
+        self.assertEqual(vumetre.held(), -30.0)
+        # Une crête plus haute la relève aussitôt.
+        vumetre.set_levels(-3.0, -20.0)
+        self.assertEqual(vumetre.held(), -3.0)
+        vumetre.reset()
+        self.assertEqual(vumetre.levels(), (mixer.FLOOR, mixer.FLOOR))
+        self.assertEqual(vumetre.held(), mixer.FLOOR)
+
+    def test_le_vumetre_se_trace_a_la_hauteur_du_niveau(self):
+        """Le vert en bas, l'ambre sous 0 dB, le rouge au-dessus : la
+        couleur dit la hauteur, pas le niveau du moment."""
+        from delugeapp.ui.widgets import console
+
+        vumetre = self.shown(console.LevelMeter(clock=lambda: 0.0), 16, 200)
+        vumetre.set_levels(6.0, -20.0)
+        image = vumetre.grab().toImage()
+        x_crete = vumetre.bar_x(0)
+        x_moyen = vumetre.bar_x(1)
+
+        def teinte(x, db):
+            return image.pixelColor(int(x), int(vumetre.y_of(db)))
+
+        haut = teinte(x_crete, 3.0)           # au-dessus de 0 dB : rouge
+        self.assertGreater(haut.red(), haut.green() + 60)
+        milieu = teinte(x_crete, -6.0)        # entre −12 et 0 : ambre
+        self.assertGreater(milieu.red(), 150)
+        self.assertGreater(milieu.green(), 120)
+        bas = teinte(x_crete, -30.0)          # dessous : vert
+        self.assertGreater(bas.green(), bas.red() + 60)
+        # Le niveau moyen s'arrête à −20 dB : au-dessus, sa barre est
+        # éteinte.
+        eteint = teinte(x_moyen, -6.0)
+        self.assertLess(max(eteint.red(), eteint.green()), 60)
+        allume = teinte(x_moyen, -30.0)
+        self.assertGreater(allume.green(), allume.red() + 60)
+        # 0 dB est aux trois quarts de la hauteur, comme sur le curseur.
+        self.assertAlmostEqual(
+            (vumetre.y_of(-60.0) - vumetre.y_of(0.0))
+            / (vumetre.y_of(-60.0) - vumetre.y_of(12.0)), 0.75, delta=0.02)
+
+    # -- la tranche d'une piste --------------------------------------------- #
+
+    def _tranche(self, nom="Basse"):
+        from delugeapp.ui.widgets import console
+
+        tranche = self.shown(console.ConsoleStrip(7, nom, theme.PAD_BLUE),
+                             console.ConsoleStrip.LARGEUR, 300)
+        self.vus = []
+        for signal, mot in ((tranche.gainChanged, "niveau"),
+                            (tranche.panChanged, "place"),
+                            (tranche.sendChanged, "envoi")):
+            signal.connect(lambda uid, v, m=mot:
+                           self.vus.append((m, uid, round(v, 3))))
+        for signal, mot in ((tranche.muteToggled, "muet"),
+                            (tranche.soloToggled, "solo"),
+                            (tranche.selected, "choisie")):
+            signal.connect(lambda uid, m=mot: self.vus.append((m, uid)))
+        return tranche
+
+    def test_la_tranche_regle_sa_piste(self):
+        from delugeapp.core import mixer
+
+        tranche = self._tranche()
+        self.assertEqual((tranche.uid, tranche.name(), tranche.color()),
+                         (7, "Basse", theme.PAD_BLUE))
+        reglee = mixer.Strip(gain=-6.5, pan=0.4, reverb=0.35)
+        tranche.set_strip(reglee)
+        self.assertEqual(self.vus, [], "montrer un mixage n'est pas le régler")
+        self.assertEqual(tranche.fader.value(), -6.5)
+        self.assertEqual(tranche.pan_knob.value(), 0.4)
+        self.assertEqual(tranche.send_knob.value(), 0.35)
+        self.assertEqual(tranche.gain_text(), "-6,5 dB")
+        # Tirer le curseur : le niveau de SA piste, et sa valeur en clair.
+        curseur = tranche.fader
+        _tirer(curseur, curseur.width() / 2.0, curseur.y_of(-6.5),
+               curseur.y_of(0.0))
+        self.assertEqual(self.vus, [("niveau", 7, 0.0)])
+        self.assertEqual(tranche.gain_text(), "0,0 dB")
+        del self.vus[:]
+        _molette(tranche.pan_knob, -1)
+        _molette(tranche.send_knob, 1)
+        self.assertEqual(self.vus, [("place", 7, 0.35), ("envoi", 7, 0.4)])
+        # Chaque pièce dit ce qu'elle règle.
+        for piece in (tranche.fader, tranche.pan_knob, tranche.send_knob,
+                      tranche.mute_button, tranche.solo_button,
+                      tranche.name_label):
+            self.assertTrue(piece.toolTip(), piece)
+        self.assertIn("35", tranche.pan_knob.toolTip())
+        self.assertIn("40", tranche.send_knob.toolTip())
+        self.assertEqual(tranche.pan_knob.text(), "à droite 35 %")
+        self.assertEqual(tranche.send_knob.text(), "40 %")
+        _molette(tranche.pan_knob, -14)
+        self.assertEqual(tranche.pan_knob.text(), "à gauche 35 %")
+        _double_clic(tranche.pan_knob)
+        _double_clic(tranche.send_knob)
+        self.assertEqual((tranche.pan_knob.text(), tranche.send_knob.text()),
+                         ("centre", "éteint"))
+        # Le nom d'une piste vient de la musique : le manuel ne le cite pas.
+        self.assertTrue(tranche.name_label.property("libelleLibre"))
+
+    def test_muet_et_seul_se_cliquent_sans_se_cocher(self):
+        tranche = self._tranche()
+        _clic_gauche(tranche.mute_button)
+        _clic_gauche(tranche.solo_button)
+        self.assertEqual(self.vus, [("muet", 7), ("solo", 7)])
+        # La page dit ce qui s'entend ; le bouton ne se coche pas seul.
+        self.assertFalse(tranche.mute_button.isChecked())
+        self.assertFalse(tranche.solo_button.isChecked())
+        tranche.set_listening(muted=True, solo=False)
+        self.assertTrue(tranche.mute_button.isChecked())
+        self.assertFalse(tranche.solo_button.isChecked())
+        tranche.set_listening(muted=False, solo=True)
+        self.assertFalse(tranche.mute_button.isChecked())
+        self.assertTrue(tranche.solo_button.isChecked())
+
+    def test_un_clic_sur_le_nom_choisit_la_tranche(self):
+        tranche = self._tranche()
+        self.assertFalse(tranche.chosen())
+        _clic_gauche(tranche.name_label)
+        self.assertEqual(self.vus, [("choisie", 7)])
+        # La page dit laquelle est choisie.
+        self.assertFalse(tranche.chosen())
+        tranche.set_chosen(True)
+        self.assertTrue(tranche.chosen())
+
+    def test_un_nom_long_s_abrege_sur_sa_tranche(self):
+        longue = self._tranche("47 - STRANGE TALE 4 DE LA CARTE")
+        _APP.processEvents()
+        self.assertTrue(longue.shown_name().startswith("47"),
+                        longue.shown_name())
+        self.assertTrue(longue.shown_name().endswith("…"),
+                        longue.shown_name())
+        self.assertEqual(longue.name(), "47 - STRANGE TALE 4 DE LA CARTE")
+        self.assertIn("47 - STRANGE TALE 4 DE LA CARTE",
+                      longue.name_label.toolTip())
+        # Un nom court se montre tel quel. (« Kit » : sous la police des
+        # essais, chaque lettre fait onze pixels.)
+        courte = self._tranche("Kit")
+        _APP.processEvents()
+        self.assertEqual(courte.shown_name(), "Kit")
+
+    def test_la_tranche_montre_ses_niveaux(self):
+        from delugeapp.core import mixer
+
+        tranche = self._tranche()
+        tranche.set_meters(-4.0, -15.0)
+        self.assertEqual(tranche.meter.levels(), (-4.0, -15.0))
+        # Une piste peut dépasser 0 dB sans que rien n'écrête — la marge
+        # est à la sortie : son vumètre passe à l'ambre, jamais au rouge.
+        tranche.set_meters(9.0, -3.0)
+        _APP.processEvents()
+        vumetre = tranche.meter
+        image = vumetre.grab().toImage()
+        haut = image.pixelColor(int(vumetre.bar_x(0)), int(vumetre.y_of(6.0)))
+        self.assertGreater(haut.red(), 150)
+        self.assertGreater(haut.green(), 120, "du rouge sur une tranche")
+        bas = image.pixelColor(int(vumetre.bar_x(0)), int(vumetre.y_of(-6.0)))
+        self.assertGreater(bas.green(), bas.red() + 60)
+        tranche.set_meters(mixer.FLOOR, mixer.FLOOR)
+        tranche.meter.reset()
+        self.assertEqual(tranche.meter.held(), mixer.FLOOR)
+
+    def test_la_tranche_se_serre_quand_la_place_manque(self):
+        """Sous 640 px de haut : le curseur, les vumètres, M et S restent."""
+        from delugeapp.ui.widgets import console
+
+        tranche = self._tranche()
+        haute = tranche.minimumSizeHint().height()
+        self.assertTrue(tranche.pan_knob.isVisibleTo(tranche))
+        tranche.set_compact(True)
+        _APP.processEvents()
+        self.assertFalse(tranche.pan_knob.isVisibleTo(tranche))
+        self.assertFalse(tranche.send_knob.isVisibleTo(tranche))
+        for piece in (tranche.fader, tranche.meter, tranche.mute_button,
+                      tranche.solo_button, tranche.name_label):
+            self.assertTrue(piece.isVisibleTo(tranche), piece)
+        self.assertLess(tranche.minimumSizeHint().height(), haute)
+        self.assertLessEqual(tranche.minimumSizeHint().height(),
+                             console.ConsoleStrip.HAUTEUR_SERREE)
+        tranche.set_compact(False)
+        _APP.processEvents()
+        self.assertTrue(tranche.pan_knob.isVisibleTo(tranche))
+
+    # -- les retours, la sortie --------------------------------------------- #
+
+    def test_un_retour_regle_son_niveau(self):
+        from delugeapp.ui.widgets import console
+
+        retour = self.shown(console.ReturnStrip("reverb", "Réverb.",
+                                                theme.PAD_CYAN),
+                            console.ConsoleStrip.LARGEUR, 300)
+        vus = []
+        retour.levelChanged.connect(lambda cle, v: vus.append((cle, v)))
+        choisis = []
+        retour.selected.connect(choisis.append)
+        retour.set_level(-3.0)
+        self.assertEqual(vus, [])
+        self.assertEqual(retour.fader.value(), -3.0)
+        self.assertEqual(retour.level_text(), "-3,0 dB")
+        _molette(retour.fader, 2)
+        self.assertEqual(vus, [("reverb", -2.0)])
+        self.assertEqual(retour.level_text(), "-2,0 dB")
+        retour.set_meters(-9.0)
+        self.assertEqual(retour.meter.levels()[0], -9.0)
+        _clic_gauche(retour.name_label)
+        self.assertEqual(choisis, ["reverb"])
+        self.assertEqual((retour.key, retour.name()), ("reverb", "Réverb."))
+        self.assertTrue(retour.fader.toolTip())
+        # Son nom est un libellé de l'application : le manuel le cite.
+        self.assertFalse(retour.name_label.property("libelleLibre"))
+        self.assertIn("Réverb.", retour.name_label.toolTip())
+        # Ni bouton de place ni envoi : un retour n'a que son niveau.
+        self.assertFalse(retour._knobs.isVisibleTo(retour))
+        retour.set_compact(False)
+        self.assertFalse(retour._knobs.isVisibleTo(retour))
+
+    def test_la_sortie_regle_la_marge_et_dit_le_niveau(self):
+        from delugeapp.ui.widgets import console
+
+        sortie = self.shown(console.OutputStrip(),
+                            console.ConsoleStrip.LARGEUR + 12, 300)
+        vus = []
+        sortie.gainChanged.connect(vus.append)
+        sortie.set_gain(-12.0)
+        self.assertEqual(vus, [])
+        self.assertEqual(sortie.gain_text(), "-12,0 dB")
+        _molette(sortie.fader, 1)
+        self.assertEqual(vus, [-11.5])
+        # Rien ne joue : aucun chiffre inventé.
+        self.assertEqual(sortie.loudness_text(), "— LUFS")
+        self.assertEqual(sortie.limiter_text(), "")
+        sortie.set_meters(-2.0, -14.0)
+        sortie.set_loudness(-14.2)
+        self.assertEqual(sortie.loudness_text(), "-14,2 LUFS")
+        # À la sortie, le rouge veut dire quelque chose : la pleine échelle.
+        sortie.set_meters(3.0, -6.0)
+        _APP.processEvents()
+        vumetre = sortie.meter
+        image = vumetre.grab().toImage()
+        rouge = image.pixelColor(int(vumetre.bar_x(0)),
+                                 int(vumetre.y_of(2.0)))
+        self.assertGreater(rouge.red(), rouge.green() + 60)
+        ambre = image.pixelColor(int(vumetre.bar_x(0)),
+                                 int(vumetre.y_of(-3.0)))
+        self.assertGreater(ambre.green(), 120)
+        vert = image.pixelColor(int(vumetre.bar_x(0)),
+                                int(vumetre.y_of(-20.0)))
+        self.assertGreater(vert.green(), vert.red() + 60)
+        # Le limiteur qui retient se dit ; au repos, rien.
+        sortie.set_limiter(3.4)
+        self.assertEqual(sortie.limiter_text(), "limiteur -3,4 dB")
+        # Au-delà de dix décibels, la décimale n'apprend rien — et la ligne
+        # sortirait de la tranche.
+        sortie.set_limiter(9.94)
+        self.assertEqual(sortie.limiter_text(), "limiteur -9,9 dB")
+        sortie.set_limiter(11.8)
+        self.assertEqual(sortie.limiter_text(), "limiteur -12 dB")
+        sortie.set_limiter(0.04)
+        self.assertEqual(sortie.limiter_text(), "")
+        sortie.set_loudness(float("-inf"))
+        self.assertEqual(sortie.loudness_text(), "— LUFS")
+        self.assertTrue(sortie.fader.toolTip())
+
+    # -- le spectre --------------------------------------------------------- #
+
+    def test_le_spectre_trace_chaque_piste_et_le_recouvrement(self):
+        from delugeapp.ui.widgets import console
+
+        spectre = self.shown(console.MixSpectrum(), 320, 160)
+        self.assertTrue(spectre.empty_text())
+        frequences = [31.5, 63.0, 125.0, 250.0, 500.0, 1000.0, 2000.0,
+                      4000.0, 8000.0, 16000.0]
+        basse = [-12.0, -6.0, -9.0, -20.0, -32.0, -45.0, -60.0, -70.0,
+                 -80.0, -90.0]
+        nappe = [-70.0, -55.0, -40.0, -22.0, -14.0, -10.0, -12.0, -20.0,
+                 -30.0, -42.0]
+        spectre.set_tracks([(1, theme.PAD_BLUE, frequences, basse),
+                            (2, theme.PAD_PURPLE, frequences, nappe)])
+        self.assertEqual(spectre.tracks(), [1, 2])
+        # L'axe est logarithmique : une octave, la même largeur partout.
+        self.assertAlmostEqual(spectre.x_of(200.0) - spectre.x_of(100.0),
+                               spectre.x_of(2000.0) - spectre.x_of(1000.0),
+                               delta=0.01)
+        self.assertLess(spectre.x_of(50.0), spectre.x_of(5000.0))
+        sans = spectre.grab().toImage()
+        spectre.set_overlap((50.0, 90.0))
+        self.assertEqual(spectre.overlap(), (50.0, 90.0))
+        self.assertEqual(spectre.overlap_text(), "50–90 Hz")
+        avec = spectre.grab().toImage()
+        # En ambre, la bande du recouvrement — du haut en bas du tracé ; à
+        # côté, rien ne bouge.
+        x_dedans = int((spectre.x_of(50.0) + spectre.x_of(90.0)) / 2.0)
+        x_dehors = int(spectre.x_of(3000.0))
+        y = spectre.plot_rect().top() + 30
+
+        def ambre(image, x):
+            teinte = image.pixelColor(x, int(y))
+            return teinte.red() + teinte.green() - 2 * teinte.blue()
+
+        self.assertGreater(ambre(avec, x_dedans), ambre(sans, x_dedans) + 20)
+        self.assertEqual(avec.pixelColor(x_dehors, int(y)),
+                         sans.pixelColor(x_dehors, int(y)))
+        spectre.set_overlap(None)
+        self.assertIsNone(spectre.overlap())
+        self.assertEqual(spectre.overlap_text(), "")
+        # La piste grave est plus haute dans le grave, la nappe dans le
+        # médium.
+        grave = sans.pixelColor(int(spectre.x_of(63.0)),
+                                int(spectre.y_of(-10.0)))
+        self.assertGreater(grave.blue(), grave.red())
+        spectre.set_tracks([])
+        self.assertEqual(spectre.tracks(), [])
+        # Une bande donnée à l'envers se range ; une fréquence hors de
+        # l'axe se pose à son bord.
+        spectre.set_overlap((90.0, 50.0))
+        self.assertEqual(spectre.overlap(), (50.0, 90.0))
+        self.assertEqual(spectre.x_of(1.0), spectre.x_of(20.0))
+        self.assertEqual(spectre.x_of(90000.0), spectre.x_of(20000.0))
+        self.assertAlmostEqual(spectre.x_of(20.0), spectre.plot_rect().left())
+        self.assertAlmostEqual(spectre.x_of(20000.0),
+                               spectre.plot_rect().right())
+        # Une piste sans mesure lisible n'est pas tracée.
+        spectre.set_tracks([(1, theme.PAD_BLUE, frequences, basse),
+                            (5, theme.PAD_GREEN, [], []),
+                            (6, theme.PAD_GREEN, [100.0, 200.0],
+                             [float("nan"), float("-inf")])])
+        self.assertEqual(spectre.tracks(), [1])
+        # Le haut de l'échelle suit la plus haute bande, par six décibels ;
+        # soixante décibels plus bas, le fond.
+        cadre = spectre.plot_rect()
+        self.assertAlmostEqual(spectre.y_of(0.0), cadre.top())
+        self.assertAlmostEqual(spectre.y_of(-60.0), cadre.bottom())
+        self.assertAlmostEqual(spectre.y_of(-200.0), cadre.bottom())
+        self.assertAlmostEqual(spectre.y_of(-30.0), cadre.center().y())
+
+    def test_la_piste_choisie_passe_devant(self):
+        from delugeapp.ui.widgets import console
+
+        spectre = self.shown(console.MixSpectrum(), 320, 160)
+        frequences = [100.0, 1000.0, 10000.0]
+        spectre.set_tracks([(1, "#0000FF", frequences, [-6.0, -6.0, -6.0]),
+                            (2, "#FF0000", frequences, [-6.0, -6.0, -6.0])])
+        x, y = int(spectre.x_of(1000.0)), int(spectre.y_of(-30.0))
+
+        def teinte():
+            return spectre.grab().toImage().pixelColor(x, y)
+
+        spectre.set_chosen(1)
+        bleue = teinte()
+        spectre.set_chosen(2)
+        rouge = teinte()
+        self.assertGreater(bleue.blue(), bleue.red())
+        self.assertGreater(rouge.red(), rouge.blue())
+        spectre.set_chosen(None)
+        self.assertNotEqual(teinte(), bleue)
+        # Les deux courbes se superposent : le trait qu'on voit est celui
+        # de la piste choisie, tracée la dernière.
+        trait = int(round(spectre.y_of(-6.0)))
+        for choisie, devant, derriere in ((1, "blue", "red"),
+                                          (2, "red", "blue")):
+            spectre.set_chosen(choisie)
+            point = spectre.grab().toImage().pixelColor(x, trait)
+            self.assertGreater(getattr(point, devant)(),
+                               getattr(point, derriere)(), choisie)
+
+    # -- le niveau du morceau ----------------------------------------------- #
+
+    def test_sans_mesure_le_niveau_dit_a_mesurer(self):
+        from delugeapp.ui.widgets import console
+
+        niveau = self.shown(console.LoudnessMeter(), 240, 150)
+        lignes = niveau.text_lines()
+        self.assertIn("à mesurer", lignes)
+        self.assertFalse(any(c.isdigit() for ligne in lignes for c in ligne),
+                         lignes)
+        # La cible se dit dès qu'elle est choisie : c'est un réglage, pas
+        # une mesure.
+        niveau.set_reading(None, -14.0, None, None)
+        lignes = niveau.text_lines()
+        self.assertIn("à mesurer", lignes)
+        self.assertIn("cible -14 LUFS", lignes)
+        niveau.set_reading(-13.8, -14.0, -1.0, 6.2)
+        self.assertEqual(niveau.text_lines(),
+                         ["-13,8 LUFS", "cible -14 LUFS",
+                          "crête vraie -1,0 dB", "plage 6,2 LU"])
+        self.assertEqual(niveau.verdict(), "juste")
+        niveau.set_reading(-18.5, -14.0, -3.0, 9.0)
+        self.assertEqual(niveau.verdict(), "bas")
+        niveau.set_reading(-10.0, -14.0, -1.0, 4.0)
+        self.assertEqual(niveau.verdict(), "fort")
+        # Sans cible (« libre ») : le niveau se lit, sans verdict.
+        niveau.set_reading(-10.0, None, -1.0, 4.0)
+        self.assertEqual(niveau.verdict(), "")
+        self.assertEqual(niveau.text_lines()[:2], ["-10,0 LUFS", "sans cible"])
+        # En écoute, le niveau court suit la lecture.
+        niveau.set_live(-12.4)
+        self.assertEqual(niveau.live(), -12.4)
+        niveau.set_live(None)
+        self.assertIsNone(niveau.live())
+        niveau.set_live(float("-inf"))
+        self.assertIsNone(niveau.live())
+        niveau.set_reading(float("-inf"), -14.0, float("nan"), None)
+        self.assertEqual(niveau.text_lines(), ["à mesurer", "cible -14 LUFS"])
+        self.assertEqual(niveau.verdict(), "")
+        # À un LU de la cible, c'est juste ; au-delà, non.
+        niveau.set_reading(-15.0, -14.0, -1.0, 6.0)
+        self.assertEqual(niveau.verdict(), "juste")
+        niveau.set_reading(-12.9, -14.0, -1.0, 6.0)
+        self.assertEqual(niveau.verdict(), "fort")
+        # Une mesure périmée se dit : les chiffres restent, grisés.
+        niveau.set_reading(-13.8, -14.0, -1.0, 6.2)
+        self.assertFalse(niveau.stale())
+        niveau.set_stale(True)
+        self.assertTrue(niveau.stale())
+        self.assertEqual(niveau.text_lines()[:2],
+                         ["-13,8 LUFS", "à remesurer"])
+        # Une mesure neuve n'est plus périmée ; sans mesure, rien à refaire.
+        niveau.set_reading(-13.8, -14.0, -1.0, 6.2)
+        self.assertFalse(niveau.stale())
+        niveau.set_reading(None, -14.0, None, None)
+        niveau.set_stale(True)
+        self.assertNotIn("à remesurer", niveau.text_lines())
+
+    def test_le_limiteur_qui_travaille_se_lit_sous_la_plage(self):
+        """Pousser le niveau a un prix : ce que le limiteur retient, en
+        moyenne sur le morceau, se lit avec la mesure — et rien quand il ne
+        travaille pas."""
+        from PyQt6.QtGui import QFontMetricsF
+
+        from delugeapp.ui.widgets import console
+
+        niveau = self.shown(console.LoudnessMeter(), 240, 150)
+        niveau.set_reading(-9.2, -9.0, -1.0, 4.1, 2.34)
+        self.assertEqual(niveau.text_lines(),
+                         ["-9,2 LUFS", "cible -9 LUFS", "crête vraie -1,0 dB",
+                          "plage 4,1 LU", "limiteur -2,3 dB"])
+        for repos in (0.04, 0.0, float("nan"), None):
+            niveau.set_reading(-13.8, -14.0, -1.0, 6.2, repos)
+            self.assertEqual(niveau.text_lines()[-1], "plage 6,2 LU", repos)
+        niveau.set_reading(-13.8, -14.0, -1.0, 6.2)
+        self.assertEqual(niveau.text_lines()[-1], "plage 6,2 LU")
+        # Sans mesure, aucun chiffre — pas même celui-là.
+        niveau.set_reading(None, -9.0, None, None, 2.34)
+        self.assertEqual(niveau.text_lines(), ["à mesurer", "cible -9 LUFS"])
+        # Au plus long — périmée, limiteur au travail —, cinq lignes sous la
+        # barre : sa hauteur minimale les contient.
+        niveau.set_reading(-9.2, -9.0, -1.0, 4.1, 2.34)
+        niveau.set_stale(True)
+        self.assertEqual(len(niveau.text_lines()), 6)
+        pas = QFontMetricsF(console._font(8.0, 500)).height() + 1.0
+        self.assertGreaterEqual(niveau.minimumHeight(), 48.0 + 5 * pas)
+        self.assertLess(niveau.minimumHeight(), 48.0 + 6 * pas)
+
+
+class TestLeVoletTranche(WidgetCase):
+    """Le volet Tranche de la console : tous les boutons de la piste choisie
+    — ou ceux d'un retour —, chacun avec sa valeur en clair."""
+
+    def _volet(self, avance=False):
+        from delugeapp.ui.widgets import console
+
+        volet = self.shown(console.StripPane(), 290, 220)
+        volet.set_advanced(avance)
+        volet.set_subject("strip", "Basse", theme.PAD_BLUE)
+        _APP.processEvents()
+        self.vus = []
+        volet.changed.connect(
+            lambda cle, valeur: self.vus.append((cle, valeur)))
+        return volet
+
+    def test_les_boutons_d_une_piste(self):
+        volet = self._volet()
+        self.assertEqual(volet.subject(), "strip")
+        self.assertEqual(volet.title_label.text(), "Basse")
+        self.assertFalse(volet.hint_label.isVisibleTo(volet))
+        self.assertEqual(volet.shown_keys(), [
+            "pan", "low_cut", "low", "mid", "high", "comp", "duck", "reverb",
+            "echo"])
+        for cle in volet.shown_keys():
+            bouton = volet.knobs[cle]
+            self.assertTrue(bouton.isVisibleTo(volet), cle)
+            self.assertTrue(bouton.label(), cle)
+            # Son infobulle dit son nom, puis ce qu'il règle.
+            self.assertTrue(bouton.toolTip().startswith(bouton.label()), cle)
+            self.assertGreater(len(bouton.toolTip()),
+                               len(bouton.label()) + 30, cle)
+        caches = [cle for cle, bouton in volet.knobs.items()
+                  if not bouton.isVisibleTo(volet)]
+        self.assertEqual(caches, ["mid_freq", "reverb_size", "reverb_tone",
+                                  "echo_time", "echo_feedback"])
+        # Neuf boutons, deux rangées : tout tient dans 290 × 220, rien sous
+        # le bord.
+        rangees = {volet.knobs[cle].y() for cle in volet.shown_keys()}
+        self.assertEqual(len(rangees), 2)
+        for cle in volet.shown_keys():
+            bouton = volet.knobs[cle]
+            bas = bouton.mapTo(volet, bouton.rect().bottomRight())
+            self.assertLessEqual(bas.y(), volet.height(), cle)
+            self.assertLessEqual(bas.x(), volet.width(), cle)
+        # En avancé, la fréquence du médium, à côté de lui — toujours deux
+        # rangées.
+        volet.set_advanced(True)
+        _APP.processEvents()
+        self.assertEqual(volet.shown_keys(), [
+            "pan", "low_cut", "low", "mid", "mid_freq", "high", "comp",
+            "duck", "reverb", "echo"])
+        self.assertEqual(
+            len({volet.knobs[cle].y() for cle in volet.shown_keys()}), 2)
+        # Dans un volet plus large, les boutons gardent leur place : cinq
+        # par rangée, pas huit puis deux.
+        places = {cle: volet.knobs[cle].pos() for cle in volet.shown_keys()}
+        volet.resize(460, 220)
+        _APP.processEvents()
+        self.assertEqual(
+            {cle: volet.knobs[cle].pos() for cle in volet.shown_keys()},
+            places)
+
+    def test_chaque_bouton_regle_son_champ_et_dit_sa_valeur(self):
+        volet = self._volet(avance=True)
+        attendu = (("pan", 0.05, "D 5 %"), ("low_cut", 25.0, "25 Hz"),
+                   ("low", 0.5, "+0,5 dB"), ("mid", 0.5, "+0,5 dB"),
+                   ("mid_freq", 1050.0, "1050 Hz"), ("high", 0.5, "+0,5 dB"),
+                   ("comp", 0.05, "5 %"), ("duck", 0.05, "-0,6 dB"),
+                   ("reverb", 0.05, "5 %"), ("echo", 0.05, "5 %"))
+        self.assertEqual([cle for cle, _v, _t in attendu], volet.shown_keys())
+        for cle, valeur, texte in attendu:
+            del self.vus[:]
+            _molette(volet.knobs[cle], 1)
+            self.assertEqual(self.vus, [(cle, valeur)], cle)
+            self.assertEqual(volet.knobs[cle].text(), texte, cle)
+            self.assertIn(texte, volet.knobs[cle].toolTip(), cle)
+        # Tout en bas, le passe-haut est éteint : il rend 0, pas 20 Hz.
+        del self.vus[:]
+        _molette(volet.knobs["low_cut"], -1)
+        self.assertEqual(self.vus, [("low_cut", 0.0)])
+        self.assertEqual(volet.knobs["low_cut"].text(), "éteint")
+        # À gauche, puis au centre.
+        _molette(volet.knobs["pan"], -3)
+        self.assertEqual(self.vus[-1], ("pan", -0.1))
+        self.assertEqual(volet.knobs["pan"].text(), "G 10 %")
+        _molette(volet.knobs["pan"], 2)
+        self.assertEqual(self.vus[-1], ("pan", 0.0))
+        self.assertEqual(volet.knobs["pan"].text(), "centre")
+        for cle in ("comp", "duck", "reverb", "echo"):
+            _molette(volet.knobs[cle], -1)
+            self.assertEqual(self.vus[-1], (cle, 0.0))
+            self.assertEqual(volet.knobs[cle].text(), "éteint", cle)
+        # La pompe, à fond : douze décibels à chaque coup.
+        _molette(volet.knobs["duck"], 40)
+        self.assertEqual(self.vus[-1], ("duck", 1.0))
+        self.assertEqual(volet.knobs["duck"].text(), "-12,0 dB")
+        # Les bornes de l'égaliseur, de la fréquence, du passe-haut.
+        _molette(volet.knobs["low"], -60)
+        self.assertEqual(self.vus[-1], ("low", -12.0))
+        _molette(volet.knobs["high"], 60)
+        self.assertEqual(self.vus[-1], ("high", 12.0))
+        _molette(volet.knobs["mid_freq"], 200)
+        self.assertEqual(self.vus[-1], ("mid_freq", 6000.0))
+        _molette(volet.knobs["mid_freq"], -200)
+        self.assertEqual(self.vus[-1], ("mid_freq", 200.0))
+        _molette(volet.knobs["low_cut"], 200)
+        self.assertEqual(self.vus[-1], ("low_cut", 400.0))
+        self.assertEqual(volet.knobs["low_cut"].text(), "400 Hz")
+
+    def test_montrer_un_mixage_n_emet_rien(self):
+        from delugeapp.core import mixer
+
+        volet = self._volet(avance=True)
+        volet.set_values(mixer.Strip(
+            gain=-4.0, pan=-0.3, low_cut=120.0, low=3.0, mid=-2.5,
+            mid_freq=2500.0, high=1.5, comp=0.4, duck=0.5, reverb=0.25,
+            echo=0.1), mixer.Space())
+        self.assertEqual(self.vus, [])
+        self.assertEqual(
+            {cle: volet.knobs[cle].text() for cle in volet.shown_keys()},
+            {"pan": "G 30 %", "low_cut": "120 Hz", "low": "+3,0 dB",
+             "mid": "-2,5 dB", "mid_freq": "2500 Hz", "high": "+1,5 dB",
+             "comp": "40 %", "duck": "-6,0 dB", "reverb": "25 %",
+             "echo": "10 %"})
+        self.assertEqual(
+            [volet.knobs[cle].value() for cle in ("pan", "low_cut", "low",
+                                                  "mid_freq", "duck")],
+            [-0.3, 120.0, 3.0, 2500.0, 0.5])
+        # Au neutre.
+        volet.set_values(mixer.Strip(), mixer.Space())
+        self.assertEqual(self.vus, [])
+        self.assertEqual(
+            {cle: volet.knobs[cle].text() for cle in volet.shown_keys()},
+            {"pan": "centre", "low_cut": "éteint", "low": "0,0 dB",
+             "mid": "0,0 dB", "mid_freq": "1000 Hz", "high": "0,0 dB",
+             "comp": "éteint", "duck": "éteint", "reverb": "éteint",
+             "echo": "éteint"})
+        # Un passe-haut éteint est tout en bas de sa course.
+        self.assertEqual(volet.knobs["low_cut"].value(),
+                         volet.knobs["low_cut"].minimum())
+
+    def test_les_reglages_d_un_retour(self):
+        from delugeapp.core import mixer
+
+        volet = self._volet(avance=True)
+        volet.set_subject("reverb", "Réverb.", theme.PAD_CYAN,
+                          "Un seul espace pour tout le morceau.")
+        _APP.processEvents()
+        self.assertEqual(volet.subject(), "reverb")
+        self.assertEqual(volet.title_label.text(), "Réverb.")
+        self.assertEqual(volet.shown_keys(), ["reverb_size", "reverb_tone"])
+        self.assertTrue(volet.hint_label.isVisibleTo(volet))
+        self.assertIn("Un seul espace", volet.hint_label.text())
+        volet.set_values(mixer.Strip(), mixer.Space())
+        self.assertEqual(volet.knobs["reverb_size"].text(), "1,3 s")
+        self.assertEqual(volet.knobs["reverb_tone"].text(), "50 %")
+        _molette(volet.knobs["reverb_size"], 1)
+        self.assertEqual(self.vus, [("reverb_size", 0.55)])
+        self.assertEqual(volet.knobs["reverb_size"].text(), "1,6 s")
+        _molette(volet.knobs["reverb_size"], 20)
+        self.assertEqual(self.vus[-1], ("reverb_size", 1.0))
+        self.assertEqual(volet.knobs["reverb_size"].text(), "6,0 s")
+        _molette(volet.knobs["reverb_tone"], -2)
+        self.assertEqual(self.vus[-1], ("reverb_tone", 0.4))
+        self.assertEqual(volet.knobs["reverb_tone"].text(), "40 %")
+        # L'écho : son temps est une division de la mesure.
+        volet.set_subject("echo", "Écho", theme.PAD_MINT)
+        _APP.processEvents()
+        self.assertEqual(volet.shown_keys(), ["echo_time", "echo_feedback"])
+        self.assertFalse(volet.hint_label.isVisibleTo(volet))
+        volet.set_values(mixer.Strip(), mixer.Space())
+        self.assertEqual(volet.knobs["echo_time"].text(), "1/8 pointé")
+        self.assertEqual(volet.knobs["echo_feedback"].text(), "35 %")
+        del self.vus[:]
+        _molette(volet.knobs["echo_time"], -1)
+        self.assertEqual(self.vus, [("echo_time", "1/8")])
+        self.assertEqual(volet.knobs["echo_time"].text(), "1/8")
+        _molette(volet.knobs["echo_time"], -1)
+        self.assertEqual(self.vus[-1], ("echo_time", "1/8T"))
+        self.assertEqual(volet.knobs["echo_time"].text(), "1/8 triolet")
+        _molette(volet.knobs["echo_time"], -5)
+        self.assertEqual(self.vus[-1], ("echo_time", "1/16"))
+        self.assertEqual(volet.knobs["echo_time"].text(), "1/16")
+        _molette(volet.knobs["echo_time"], 9)
+        self.assertEqual(self.vus[-1], ("echo_time", "1/4"))
+        self.assertEqual(volet.knobs["echo_time"].text(), "1/4")
+        _molette(volet.knobs["echo_feedback"], 20)
+        self.assertEqual(self.vus[-1], ("echo_feedback", 0.9))
+        self.assertEqual(volet.knobs["echo_feedback"].text(), "90 %")
+        # Une division inconnue — un brouillon d'ailleurs — se montre à
+        # celle de départ.
+        volet.set_values(mixer.Strip(), mixer.Space(echo_time="7/8"))
+        self.assertEqual(volet.knobs["echo_time"].text(), "1/8 pointé")
+        # Au niveau simple, un retour n'a que son curseur : le volet le dit.
+        volet.set_subject("reverb", "Réverb.", theme.PAD_CYAN,
+                          "Un seul espace pour tout le morceau.")
+        volet.set_advanced(False)
+        _APP.processEvents()
+        self.assertEqual(volet.shown_keys(), [])
+        self.assertTrue(volet.hint_label.isVisibleTo(volet))
+
+    def test_un_double_clic_rend_chaque_bouton_a_son_neutre(self):
+        """Le neutre d'un bouton est la valeur d'une tranche neuve — ou de
+        retours neufs : un double-clic y ramène."""
+        from delugeapp.core import mixer
+        from delugeapp.ui.widgets import console
+
+        volet = self._volet(avance=True)
+        reglee = mixer.Strip(pan=0.5, low_cut=200.0, low=6.0, mid=-6.0,
+                             mid_freq=3000.0, high=6.0, comp=0.5, duck=0.5,
+                             reverb=0.5, echo=0.5)
+        espace = mixer.Space(reverb_size=0.9, reverb_tone=0.9,
+                             echo_time="1/16", echo_feedback=0.7)
+        retours = console.StripPane.RETURN_KEYS
+        for sujet, cles, neuf in (
+                ("strip", console.StripPane.STRIP_KEYS, mixer.Strip()),
+                ("reverb", retours["reverb"], mixer.Space()),
+                ("echo", retours["echo"], mixer.Space())):
+            volet.set_subject(sujet, "X")
+            volet.set_values(reglee, espace)
+            _APP.processEvents()
+            self.assertEqual(volet.shown_keys(), list(cles))
+            for cle in cles:
+                del self.vus[:]
+                _double_clic(volet.knobs[cle])
+                self.assertEqual(self.vus, [(cle, getattr(neuf, cle))], cle)
+
+    def test_rien_de_choisi(self):
+        volet = self._volet(avance=True)
+        volet.set_subject("", "Aucune piste choisie",
+                          hint="Ajoutez une piste au morceau.")
+        _APP.processEvents()
+        self.assertEqual(volet.subject(), "")
+        self.assertEqual(volet.shown_keys(), [])
+        self.assertEqual(volet.title_label.text(), "Aucune piste choisie")
+        self.assertTrue(volet.hint_label.isVisibleTo(volet))
+        self.assertEqual(volet.hint_label.text(),
+                         "Ajoutez une piste au morceau.")
+
+    def test_la_pompe_sans_batterie_dit_pourquoi(self):
+        volet = self._volet()
+        pompe = volet.knobs["duck"]
+        volet.set_duck_locked("Ce morceau n'a pas de batterie.")
+        self.assertFalse(pompe.isEnabled())
+        self.assertIn("pas de batterie", pompe.toolTip())
+        _molette(pompe, 2)
+        self.assertEqual(self.vus, [])
+        # Les autres boutons, eux, se règlent.
+        self.assertTrue(volet.knobs["comp"].isEnabled())
+        volet.set_duck_locked("")
+        self.assertTrue(pompe.isEnabled())
+        self.assertNotIn("pas de batterie", pompe.toolTip())
+        _molette(pompe, 2)
+        self.assertEqual(self.vus, [("duck", 0.1)])
+
+    def test_le_volet_dit_quand_on_prend_un_bouton(self):
+        volet = self._volet()
+        gestes = []
+        volet.pressed.connect(lambda: gestes.append("pris"))
+        volet.released.connect(lambda: gestes.append("lâché"))
+        bouton = volet.knobs["low"]
+        centre = bouton.rect().center()
+        # Un quart de la course : six décibels, en trois mouvements.
+        _tirer(bouton, centre.x(), centre.y(), centre.y() - 35, pas=3)
+        self.assertEqual(gestes, ["pris", "lâché"])
+        self.assertEqual(self.vus[-1], ("low", 6.0))
+        self.assertEqual(len(self.vus), 3)
+
+
+class TestLeVoletDeLaSortie(WidgetCase):
+    """Les réglages de la sortie, à l'étape Masteriser : sa couleur — celle
+    du Deluge, ou nette —, et quatre boutons : ton, colle, largeur,
+    niveau."""
+
+    def _volet(self):
+        from delugeapp.ui.widgets import console
+
+        volet = self.shown(console.MasterPane(), 280, 140)
+        self.vus = []
+        volet.changed.connect(
+            lambda cle, valeur: self.vus.append((cle, valeur)))
+        return volet
+
+    def test_quatre_boutons_et_la_couleur(self):
+        volet = self._volet()
+        self.assertEqual(list(volet.knobs),
+                         ["tone", "glue", "width", "drive"])
+        self.assertEqual(list(volet.colour_buttons), [True, False])
+        self.assertEqual([b.text() for b in volet.colour_buttons.values()],
+                         ["Deluge", "Nette"])
+        # Au neutre : la sortie du Deluge, rien de réglé, la largeur telle
+        # quelle.
+        self.assertTrue(volet.colour_buttons[True].isChecked())
+        self.assertFalse(volet.colour_buttons[False].isChecked())
+        self.assertEqual({cle: b.text() for cle, b in volet.knobs.items()},
+                         {"tone": "neutre", "glue": "0 %",
+                          "width": "tel quel", "drive": "0,0 dB"})
+        for bouton in volet.knobs.values():
+            self.assertTrue(bouton.isVisibleTo(volet))
+            self.assertTrue(bouton.toolTip().startswith(bouton.label()))
+            self.assertGreater(len(bouton.toolTip()),
+                               len(bouton.label()) + 30)
+            bas = bouton.mapTo(volet, bouton.rect().bottomRight())
+            self.assertLessEqual(bas.y(), volet.height())
+            self.assertLessEqual(bas.x(), volet.width())
+        for bouton in volet.colour_buttons.values():
+            self.assertGreater(len(bouton.toolTip()), 30)
+
+    def test_les_quatre_boutons_tiennent_sur_une_ligne(self):
+        """Le plan de travail est bas : les quatre boutons se rangent côte
+        à côte, la couleur au-dessus sur une seule ligne — et chaque bouton
+        a la place de sa valeur la plus longue (« sombre 100 % », 63 px à
+        l'écran)."""
+        volet = self._volet()
+        boutons = list(volet.knobs.values())
+        self.assertEqual(len({b.y() for b in boutons}), 1)
+        self.assertEqual([b.x() for b in boutons],
+                         sorted({b.x() for b in boutons}))
+        for bouton in boutons:
+            self.assertGreaterEqual(bouton.width(), 66)
+        couleurs = list(volet.colour_buttons.values())
+        self.assertEqual(len({b.y() for b in couleurs}), 1)
+        self.assertLess(couleurs[0].y(), boutons[0].y())
+        self.assertLessEqual(volet.sizeHint().height(), 110)
+        self.assertEqual(volet.width(), volet.LARGEUR)
+        self.assertLessEqual(
+            boutons[-1].mapTo(volet, boutons[-1].rect().bottomRight()).x(),
+            volet.width())
+
+    def test_chaque_bouton_regle_son_champ_et_dit_sa_valeur(self):
+        from delugeapp.core import mixer
+
+        volet = self._volet()
+        for cle, valeur, texte in (("tone", 0.05, "brillant 5 %"),
+                                   ("glue", 0.05, "5 %"),
+                                   ("width", 1.05, "105 %"),
+                                   ("drive", 0.5, "+0,5 dB")):
+            del self.vus[:]
+            _molette(volet.knobs[cle], 1)
+            self.assertEqual(self.vus, [(cle, valeur)], cle)
+            self.assertEqual(volet.knobs[cle].text(), texte, cle)
+            self.assertIn(texte, volet.knobs[cle].toolTip(), cle)
+        _molette(volet.knobs["tone"], -3)
+        self.assertEqual(self.vus[-1], ("tone", -0.1))
+        self.assertEqual(volet.knobs["tone"].text(), "sombre 10 %")
+        _molette(volet.knobs["tone"], -40)
+        self.assertEqual(self.vus[-1], ("tone", -1.0))
+        _molette(volet.knobs["width"], -40)
+        self.assertEqual(self.vus[-1], ("width", 0.0))
+        self.assertEqual(volet.knobs["width"].text(), "mono")
+        _molette(volet.knobs["width"], 60)
+        self.assertEqual(self.vus[-1], ("width", 1.5))
+        self.assertEqual(volet.knobs["width"].text(), "150 %")
+        _molette(volet.knobs["glue"], 40)
+        self.assertEqual(self.vus[-1], ("glue", 1.0))
+        # Le niveau va de la butée basse à la butée haute du moteur.
+        _molette(volet.knobs["drive"], 100)
+        self.assertEqual(self.vus[-1], ("drive", mixer.DRIVE_MAX))
+        self.assertEqual(volet.knobs["drive"].text(), "+18,0 dB")
+        _molette(volet.knobs["drive"], -100)
+        self.assertEqual(self.vus[-1], ("drive", mixer.DRIVE_MIN))
+        # Un double-clic rend à chaque bouton la valeur d'une sortie neuve.
+        neuve = mixer.Master()
+        for cle, bouton in volet.knobs.items():
+            _double_clic(bouton)
+            self.assertEqual(self.vus[-1], (cle, getattr(neuve, cle)), cle)
+
+    def test_la_couleur_se_choisit(self):
+        from delugeapp.core import mixer
+
+        volet = self._volet()
+        _clic_gauche(volet.colour_buttons[False])
+        self.assertEqual(self.vus, [("machine", False)])
+        # La page dira ce qui vaut : le bouton ne se coche pas seul.
+        self.assertTrue(volet.colour_buttons[True].isChecked())
+        self.assertFalse(volet.colour_buttons[False].isChecked())
+        volet.set_values(mixer.Master(machine=False))
+        self.assertTrue(volet.colour_buttons[False].isChecked())
+        self.assertFalse(volet.colour_buttons[True].isChecked())
+        # Cliquer celle qui vaut déjà ne demande rien, et la laisse cochée.
+        del self.vus[:]
+        _clic_gauche(volet.colour_buttons[False])
+        self.assertEqual(self.vus, [])
+        self.assertTrue(volet.colour_buttons[False].isChecked())
+        _clic_gauche(volet.colour_buttons[True])
+        self.assertEqual(self.vus, [("machine", True)])
+
+    def test_montrer_une_sortie_n_emet_rien(self):
+        from delugeapp.core import mixer
+
+        volet = self._volet()
+        volet.set_values(mixer.Master(tone=-0.4, glue=0.6, width=0.5,
+                                      drive=3.5, machine=False, gain=-7.0))
+        self.assertEqual(self.vus, [])
+        self.assertEqual({cle: b.text() for cle, b in volet.knobs.items()},
+                         {"tone": "sombre 40 %", "glue": "60 %",
+                          "width": "50 %", "drive": "+3,5 dB"})
+        self.assertEqual([volet.knobs[cle].value()
+                          for cle in ("tone", "glue", "width", "drive")],
+                         [-0.4, 0.6, 0.5, 3.5])
+        # Un niveau trouvé au dixième — « atteindre -14 LUFS » — se dit tel
+        # quel, même si le bouton, lui, avance par demi-décibels.
+        volet.set_values(mixer.Master(drive=2.3))
+        self.assertEqual(volet.knobs["drive"].text(), "+2,3 dB")
+        self.assertEqual(self.vus, [])
+
+    def test_le_volet_dit_quand_on_prend_un_bouton(self):
+        volet = self._volet()
+        gestes = []
+        volet.pressed.connect(lambda: gestes.append("pris"))
+        volet.released.connect(lambda: gestes.append("lâché"))
+        bouton = volet.knobs["glue"]
+        centre = bouton.rect().center()
+        _tirer(bouton, centre.x(), centre.y(), centre.y() - 35, pas=2)
+        self.assertEqual(gestes, ["pris", "lâché"])
+        self.assertEqual(self.vus[-1], ("glue", 0.25))
+
+
+class TestLaGrilleDuMorceau(WidgetCase):
+    """Le morceau, toujours visible : une rangée par piste, une colonne par
+    section, et dans chaque case les notes du clip en miniature."""
+
+    PISTES = [(1, "Batterie", "#3DD160", "Kit du morceau"),
+              (2, "Basse", "#3E86F5", "Synthé du morceau"),
+              (3, "Arpège", "#28C4E0", "47 · STRANGE TALE 4")]
+
+    def _grille(self, sections=3, largeur=760, hauteur=220, mesures=4):
+        from delugeapp.ui.widgets.atelierviews import SectionMatrix
+
+        m = SectionMatrix()
+        m.set_project(self.PISTES, [
+            ("Partie %d" % (i + 1), mesures,
+             {1: "A", 2: "A", 3: None if i == 1 else "A"})
+            for i in range(sections)], 0)
+        self.shown(m, largeur, hauteur)
+        self.vus = []
+        for nom in ("cellClicked", "cellOpened", "sectionClicked",
+                    "muteToggled", "soloToggled", "trackSelected"):
+            getattr(m, nom).connect(
+                lambda *a, n=nom: self.vus.append((n,) + tuple(a)))
+        m.suiteClicked.connect(lambda: self.vus.append(("suiteClicked",)))
+        return m
+
+    def _clic(self, m, point, bouton=Qt.MouseButton.LeftButton,
+              modif=Qt.KeyboardModifier.NoModifier):
+        from PyQt6.QtTest import QTest
+
+        QTest.mouseClick(m, bouton, modif, QPoint(int(point.x()),
+                                                  int(point.y())))
+        _APP.processEvents()
+
+    def _case(self, m, colonne, rangee):
+        return QPointF(m.LABEL_W + colonne * m.COL_W + m.COL_W / 2.0,
+                       m.HEAD_H + rangee * m.ROW_H + m.ROW_H / 2.0)
+
+    def test_le_nom_d_une_section_passe_avant_ses_mesures(self):
+        """Vu sur son brouillon, à 1 440 px : trois sections « Boucl… » qui
+        ne se distinguaient plus, leur durée prenant la place du chiffre
+        qui les nomme."""
+        from delugeapp.ui.widgets.atelierviews import SectionMatrix
+
+        # « Boucle 2 » (64 px) et « 16 mes. » (54 px) dans 127 px : le nom
+        # reste entier, la durée s'efface.
+        self.assertFalse(SectionMatrix.bars_fit(127, 64, 54))
+        # « Intro » (40 px) : les deux tiennent.
+        self.assertTrue(SectionMatrix.bars_fit(127, 40, 54))
+        # Une colonne serrée : jamais la durée seule.
+        self.assertFalse(SectionMatrix.bars_fit(80, 20, 54))
+        self.assertTrue(SectionMatrix.bars_fit(86, 20, 54))
+        # La grille applique la règle à ses colonnes : large, une section
+        # montre son nom et sa durée ; un nom qui remplit la colonne efface
+        # la durée.
+        large = self._grille(sections=1)
+        self.assertTrue(large.bars_shown(0))
+        large.set_project(self.PISTES, [
+            ("Une section au nom bien trop long pour sa colonne", 4,
+             {1: "A"})], 0)
+        self.assertFalse(large.bars_shown(0))
+        self.assertFalse(large.bars_shown(7), "une colonne qui n'existe pas")
+        # Toutes, ou aucune : « Intro 8 mes. » à côté d'une « Boucle A »
+        # sans durée se lisait comme un oubli.
+        large.set_project(self.PISTES, [
+            ("Intro", 8, {1: "A"}), ("Pont", 8, {1: "A"})], 0)
+        self.assertEqual([large.bars_shown(c) for c in range(2)],
+                         [True, True])
+        self.assertFalse(large.bars_shown(2), "une colonne qui n'existe pas")
+        large.set_project(self.PISTES, [
+            ("Intro", 8, {1: "A"}),
+            ("Une section au nom bien trop long pour sa colonne", 8,
+             {1: "A"})], 0)
+        self.assertEqual([large.bars_shown(c) for c in range(2)],
+                         [False, False])
+        # L'infobulle de l'en-tête dit le nom entier et la durée.
+        m = self._grille(mesures=16)
+        aide = m.tip_at(m.LABEL_W + m.COL_W * 1.5, m.HEAD_H / 2.0)
+        self.assertIn("Partie 2", aide)
+        self.assertIn("16", aide)
+        self.assertIn("choisit la section", aide)
+
+    def test_un_clic_sur_le_nom_choisit_la_piste(self):
+        m = self._grille()
+        self.assertIsNone(m.track())
+        self._clic(m, m.name_center(1))
+        self.assertEqual(self.vus, [("trackSelected", 2)])
+        # La page dit laquelle est choisie ; la grille ne décide pas seule.
+        self.assertIsNone(m.track())
+        m.set_track(2)
+        self.assertEqual(m.track(), 2)
+
+    def test_la_piste_choisie_se_voit(self):
+        m = self._grille()
+        m.set_track(2)
+        image = m.grab().toImage()
+        # Dans la bande de la rangée, au-dessus de la touche S : ni le
+        # coin arrondi de la bande, ni la touche.
+        x = m.LABEL_W - 12
+
+        def fond(rangee):
+            return image.pixelColor(
+                x, m.HEAD_H + rangee * m.ROW_H + 4).name()
+
+        self.assertNotEqual(fond(1), fond(0), "la rangée choisie se détache")
+        self.assertEqual(fond(0), fond(2))
+        # Le halo de la section choisie ne déteint pas sur les noms.
+        bord = [image.pixelColor(m.LABEL_W - 2,
+                                 m.HEAD_H + r * m.ROW_H + m.ROW_H // 2
+                                 ).name() for r in (0, 2)]
+        self.assertEqual(bord[0], bord[1])
+
+    def test_le_pad_fait_taire_et_le_clic_droit_isole(self):
+        m = self._grille()
+        self._clic(m, m.label_center(0))
+        self._clic(m, m.name_center(2), Qt.MouseButton.RightButton)
+        self._clic(m, m.name_center(1), modif=Qt.KeyboardModifier.ShiftModifier)
+        self.assertEqual(self.vus, [("muteToggled", 1), ("soloToggled", 3),
+                                    ("soloToggled", 2)])
+
+    def test_les_touches_m_et_s_de_chaque_piste(self):
+        m = self._grille()
+        self._clic(m, m.mute_center(2))
+        self._clic(m, m.solo_center(0))
+        self.assertEqual(self.vus, [("muteToggled", 3), ("soloToggled", 1)])
+        # Elles sont dans la colonne des noms, à droite du nom.
+        self.assertLess(m.name_center(0).x(), m.mute_center(0).x())
+        self.assertLess(m.mute_center(0).x(), m.solo_center(0).x())
+        self.assertLess(m.solo_center(0).x(), m.LABEL_W)
+
+    def test_la_touche_m_s_allume_quand_la_piste_se_tait(self):
+        m = self._grille()
+
+        def touche(point):
+            return m.grab().toImage().pixelColor(int(point.x()) - 7,
+                                                 int(point.y()) - 6)
+
+        eteinte = touche(m.mute_center(0))
+        m.set_listening({1}, None)
+        self.assertNotEqual(touche(m.mute_center(0)), eteinte)
+        self.assertEqual(touche(m.mute_center(1)), eteinte)
+        m.set_listening((), 2)
+        self.assertNotEqual(touche(m.solo_center(1)), eteinte)
+
+    def test_un_clic_sur_une_case_change_le_clip_ou_l_ouvre(self):
+        m = self._grille()
+        self.assertEqual(m.click_mode(), "cycle")
+        self._clic(m, self._case(m, 1, 0))
+        self.assertEqual(self.vus, [("cellClicked", 1, 1)])
+        m.set_click_mode("open")
+        self.assertEqual(m.click_mode(), "open")
+        del self.vus[:]
+        self._clic(m, self._case(m, 2, 1))
+        self.assertEqual(self.vus, [("cellOpened", 2, 2)])
+        # L'en-tête d'une section la choisit, dans les deux modes.
+        self._clic(m, QPointF(m.LABEL_W + m.COL_W * 1.5, m.HEAD_H / 2.0))
+        self.assertEqual(self.vus[-1], ("sectionClicked", 1))
+        m.set_click_mode("n'importe quoi")
+        self.assertEqual(m.click_mode(), "cycle")
+
+    def test_une_case_montre_les_notes_de_son_clip(self):
+        m = self._grille()
+        m.set_previews({(2, "A"): [(0.0, 0.0, 0.25), (0.5, 1.0, 0.25)]})
+        cases = m.preview_rects(0, 2)
+        self.assertEqual(len(cases), 2)
+        cellule = m.cell_rect(0, 1)
+        for rect in cases:
+            self.assertTrue(cellule.contains(rect), "la note sort de sa case")
+        basse, haute = cases
+        self.assertLess(basse.left(), haute.left())
+        self.assertGreater(basse.top(), haute.top(),
+                           "une note plus haute se dessine plus haut")
+        image = m.grab().toImage()
+        note = image.pixelColor(int(basse.center().x()),
+                                int(basse.center().y()))
+        fond = image.pixelColor(int(cellule.right() - 6),
+                                int(cellule.center().y()))
+        self.assertGreater(note.lightness(), fond.lightness() + 25,
+                           "%s sur %s" % (note.name(), fond.name()))
+        # Une case sans clip n'a rien à montrer.
+        self.assertEqual(m.preview_rects(1, 3), [])
+
+    def test_un_clip_vide_ou_d_une_note_sans_duree_se_trace(self):
+        m = self._grille()
+        m.set_previews({(1, "A"): [], (2, "A"): [(0.0, 0.5, 0.0)],
+                        (3, "A"): [(2.0, -1.0, 9.0), (-0.5, 2.0, 0.2)]})
+        self.assertEqual(m.preview_rects(0, 1), [])
+        (seule,) = m.preview_rects(0, 2)
+        self.assertGreaterEqual(seule.width(), 2.0)
+        hors = m.preview_rects(0, 3)
+        self.assertEqual(len(hors), 2)
+        for note in hors:
+            self.assertTrue(m.cell_rect(0, 2).contains(note),
+                            "une note hors des bornes reste dans sa "
+                            "case")
+        with self.assertNoLogs("delugeapp.ui", level="DEBUG"):
+            m.repaint()
+
+    def test_une_boucle_courte_se_repete_dans_sa_section(self):
+        m = self._grille(sections=1, largeur=900, mesures=4)
+        m.set_previews({(3, "A"): [(0.0, 0.5, 0.2)]}, bars={(3, "A"): 1})
+        rects = m.preview_rects(0, 3)
+        self.assertEqual(len(rects), 4, "une mesure, quatre fois")
+        gauches = [r.left() for r in rects]
+        self.assertEqual(gauches, sorted(gauches))
+        self.assertGreater(gauches[1] - gauches[0], 30)
+        # Serrée dans une colonne étroite, elle ne se dessine qu'une fois.
+        etroite = self._grille(sections=7, largeur=760, mesures=4)
+        etroite.set_previews({(3, "A"): [(0.0, 0.5, 0.2)]},
+                             bars={(3, "A"): 1})
+        self.assertEqual(len(etroite.preview_rects(0, 3)), 1)
+
+    def test_la_suite_s_offre_tant_qu_il_n_y_a_qu_une_section(self):
+        m = self._grille(sections=1, largeur=900)
+        suite = m.suite_rect()
+        self.assertGreater(suite.width(), 150)
+        self.assertGreater(suite.left(), m.LABEL_W + m.COL_W)
+        self._clic(m, suite.center())
+        self.assertEqual(self.vus, [("suiteClicked",)])
+        plusieurs = self._grille(sections=3, largeur=900)
+        self.assertTrue(plusieurs.suite_rect().isEmpty())
+
+    def test_les_colonnes_se_serrent_pour_tenir(self):
+        m = self._grille(sections=7, largeur=760)
+        self.assertLessEqual(m.LABEL_W + 7 * m.COL_W, 760)
+        self.assertGreaterEqual(m.COL_W, m.MIN_COL)
+        etroit = m.COL_W
+        m.resize(1500, 220)
+        _APP.processEvents()
+        self.assertGreater(m.COL_W, etroit)
+        self.assertLessEqual(m.COL_W, m.MAX_COL)
+        # La grille demande de quoi montrer chaque section, pas davantage
+        # — sa colonne des noms à sa largeur de base.
+        self.assertEqual(m.minimumSizeHint().width(),
+                         type(m).LABEL_W + 7 * m.MIN_COL + 12)
+
+    def test_la_colonne_des_noms_s_elargit_quand_la_place_le_permet(self):
+        """« 47 - STRANGE TALE 4 » se lisait « 47 - STRANGE … » dans une
+        fenêtre de 1 440 px, à côté de 400 px vides."""
+        m = self._grille(sections=3, largeur=592)
+        etroite = m.LABEL_W
+        self.assertEqual(etroite, type(m).LABEL_W)
+        self.assertEqual(m.COL_W, m.MAX_COL)
+        m.resize(1500, 220)
+        _APP.processEvents()
+        self.assertEqual(m.LABEL_W, m.MAX_LABEL)
+        m.resize(592 + 40, 220)
+        _APP.processEvents()
+        self.assertEqual(m.LABEL_W, etroite + 40)
+        m.resize(1500, 220)
+        _APP.processEvents()
+        # Les colonnes gardent leur largeur, les touches restent dans la
+        # colonne des noms, et les clics tombent toujours juste.
+        self.assertEqual(m.COL_W, m.MAX_COL)
+        self.assertLess(m.solo_center(0).x(), m.LABEL_W)
+        self._clic(m, m.name_center(1))
+        self._clic(m, m.mute_center(2))
+        self._clic(m, self._case(m, 1, 0))
+        self.assertEqual(self.vus, [("trackSelected", 2), ("muteToggled", 3),
+                                    ("cellClicked", 1, 1)])
+        # Sept sections dans 760 px : toute la place va aux colonnes.
+        serree = self._grille(sections=7, largeur=760)
+        self.assertEqual(serree.LABEL_W, type(serree).LABEL_W)
+        # Une boucle d'une section : les noms d'abord, la suite ensuite.
+        boucle = self._grille(sections=1, largeur=1200)
+        self.assertGreater(boucle.LABEL_W, type(boucle).LABEL_W)
+        self.assertGreater(boucle.suite_rect().width(), 150)
+
+    def test_une_fenetre_basse_serre_les_rangees(self):
+        m = self._grille()
+        haute = (m.ROW_H, m.sizeHint().height())
+        m.set_compact(True)
+        self.assertLess(m.ROW_H, haute[0])
+        self.assertLess(m.sizeHint().height(), haute[1])
+        self._clic(m, self._case(m, 0, 2))
+        self.assertEqual(self.vus, [("cellClicked", 0, 3)])
+        m.set_compact(False)
+        self.assertEqual(m.ROW_H, haute[0])
+
+    def test_la_tete_de_lecture_traverse_la_section(self):
+        m = self._grille()
+        m.set_playing(1, 0.5)
+        image = m.grab().toImage()
+        x = int(m.LABEL_W + m.COL_W + 4 + 0.5 * (m.COL_W - 8))
+        y = m.HEAD_H + m.ROW_H + m.ROW_H // 2
+        self.assertTrue(_de_la_teinte(image.pixelColor(x, y),
+                                      theme.PAD_WHITE, 30),
+                        image.pixelColor(x, y).name())
+        m.set_playing(None)
+        self.assertFalse(_de_la_teinte(m.grab().toImage().pixelColor(x, y),
+                                       theme.PAD_WHITE, 30))
+
+    def test_une_piste_sans_detail_se_trace_aussi(self):
+        from delugeapp.ui.widgets.atelierviews import SectionMatrix
+
+        m = SectionMatrix()
+        m.set_project([(1, "Batterie", "#3DD160")],
+                      [("Boucle", 1, {1: "A"})], 0)
+        self.shown(m, 500, 120)
+        with self.assertNoLogs("delugeapp.ui", level="DEBUG"):
+            m.repaint()
+
+
+class TestLeRouleau(WidgetCase):
+    """Le rouleau d'un clip : un vrai clavier, la tonique dorée, une autre
+    piste en fantôme, et ce que le guide désigne cerclé d'ambre."""
+
+    NOTES = [(0, 2, 57, 100), (4, 2, 60, 40), (8, 2, 64, 70)]
+
+    def _vue(self, notes=None, mesures=1, largeur=760, hauteur=320,
+             modifiable=True):
+        from delugeapp.core import atelier
+        from delugeapp.ui.widgets.atelierviews import ClipView
+
+        clip = atelier.AtelierClip(key="A", bars=mesures)
+        clip.events = aides_guide.notes(*(self.NOTES if notes is None
+                                          else notes))
+        vue = ClipView()
+        vue.set_clip(clip, "#3E86F5", editable=modifiable)
+        self.shown(vue, largeur, hauteur)
+        self.clip = clip
+        return vue
+
+    def _batterie(self):
+        from delugeapp.core import atelier, rhythm
+        from delugeapp.ui.widgets.atelierviews import ClipView
+
+        clip = atelier.AtelierClip(key="A", bars=1)
+        clip.pattern = rhythm.Pattern(name="", steps=16)
+        for pas in (0, 4, 8, 12):
+            clip.pattern.add("Kick", rhythm.Step(pos=pas))
+        clip.pattern.add("Snare", rhythm.Step(pos=4))
+        vue = ClipView()
+        vue.set_clip(clip, "#3DD160", ["Kick", "Snare"], editable=True)
+        self.shown(vue, 760, 240)
+        return vue
+
+    def _pixel(self, vue, x, y):
+        return vue.grab().toImage().pixelColor(int(x), int(y))
+
+    def test_un_clavier_borde_le_rouleau(self):
+        vue = self._vue()
+        do, do_diese = vue.key_rect(60), vue.key_rect(61)
+        # Chaque touche est en face de sa rangée, à gauche de la grille.
+        self.assertAlmostEqual(do.center().y(), vue.note_center(60, 0).y(),
+                               delta=0.6)
+        self.assertLess(do.right(), vue.note_center(60, 0).x())
+        self.assertGreater(do.width(), 30)
+        blanche = self._pixel(vue, do.left() + 6, do.center().y())
+        noire = self._pixel(vue, do_diese.left() + 6, do_diese.center().y())
+        self.assertGreater(blanche.lightness(), 150, blanche.name())
+        self.assertLess(noire.lightness(), 70, noire.name())
+        # Une note hors de ce que montre le rouleau n'a pas de touche.
+        self.assertTrue(vue.key_rect(127).isEmpty())
+
+    def test_la_tonique_est_doree(self):
+        vue = self._vue()
+        self.assertIsNone(vue.key())
+        vue.set_key(57, "mineur")
+        self.assertEqual(vue.key(), (9, "mineur"))
+        touche = vue.key_rect(57)
+        vu = self._pixel(vue, touche.left() + 6, touche.center().y())
+        self.assertTrue(_de_la_teinte(vu, theme.GOLD_HI, 60), vu.name())
+        # Dans la grille : la rangée de la tonique est dorée, celles de la
+        # gamme plus claires que celles qui n'en sont pas.
+        image = vue.grab().toImage()
+
+        def fond(note):
+            centre = vue.note_center(note, 13)
+            return image.pixelColor(int(centre.x()), int(centre.y()))
+
+        tonique, dans, hors = fond(69), fond(59), fond(58)
+        self.assertGreater(tonique.red() - tonique.blue(),
+                           dans.red() - dans.blue() + 12,
+                           "la rangée de la tonique tire sur l'or")
+        self.assertGreater(dans.lightness(), hors.lightness(),
+                           "une note de la gamme est plus claire")
+        # L'octave d'en dessous aussi est une tonique.
+        self.assertEqual(fond(57).name(), tonique.name())
+        vue.set_key(None)
+        self.assertIsNone(vue.key())
+
+    def test_une_gamme_inconnue_ne_casse_rien(self):
+        vue = self._vue()
+        vue.set_key(57, "gamme qui n'existe pas")
+        with self.assertNoLogs("delugeapp.ui", level="DEBUG"):
+            vue.repaint()
+
+    def test_une_autre_piste_se_montre_en_fantome(self):
+        vue = self._vue()
+        self.assertEqual(vue.ghost_rects(), [])
+        vue.set_ghost(aides_guide.notes((2, 4, 62)), "#28C4E0")
+        (rect,) = vue.ghost_rects()
+        self.assertAlmostEqual(rect.center().y(), vue.note_center(62, 0).y(),
+                               delta=1.0)
+        self.assertLess(rect.left(), vue.note_center(62, 2).x())
+        self.assertGreater(rect.right(), vue.note_center(62, 5).x())
+        image = vue.grab().toImage()
+        # Deux pixels de contour, tracés en dedans : le second est plein
+        # où que tombe le bord entre deux pixels.
+        bord = image.pixelColor(int(rect.left()) + 1,
+                                int(rect.center().y()))
+        dedans = image.pixelColor(int(rect.center().x()),
+                                  int(rect.center().y()))
+        self.assertTrue(_de_la_teinte(bord, "#28C4E0", 90), bord.name())
+        self.assertFalse(_de_la_teinte(dedans, "#28C4E0", 90),
+                         "un fantôme n'est qu'un contour : %s"
+                         % dedans.name())
+        vue.set_ghost(None)
+        self.assertEqual(vue.ghost_rects(), [])
+
+    def test_un_fantome_d_une_autre_octave_se_ramene_dans_le_rouleau(self):
+        vue = self._vue()
+        vue.set_ghost(aides_guide.notes((0, 4, 38)), "#28C4E0")
+        (rect,) = vue.ghost_rects()
+        vue_note = vue.note_at(rect.center().x(), rect.center().y())
+        self.assertIsNotNone(vue_note, "le fantôme est dans la grille")
+        self.assertEqual(vue_note[0] % 12, 38 % 12,
+                         "il garde son nom de note")
+
+    def test_un_fantome_plus_court_se_repete(self):
+        vue = self._vue(mesures=2)
+        vue.set_ghost(aides_guide.notes((4, 2, 62)), "#28C4E0", steps=16)
+        rects = vue.ghost_rects()
+        self.assertEqual(len(rects), 2)
+        self.assertAlmostEqual(rects[1].left() - rects[0].left(),
+                               vue.note_center(62, 16).x()
+                               - vue.note_center(62, 0).x(), delta=1.0)
+        # Un fantôme plus long que le clip s'arrête avec lui.
+        vue.set_ghost(aides_guide.notes((4, 2, 62), (40, 2, 62)), "#28C4E0",
+                      steps=64)
+        self.assertEqual(len(vue.ghost_rects()), 1)
+
+    def test_ce_que_le_guide_designe_est_cercle_d_ambre(self):
+        vue = self._vue()
+        self.assertEqual(vue.mark_rects(), [])
+        vue.set_marks([(60, 4.0)], "Do contre Do#")
+        self.assertEqual(vue.marks(), ([(60, 4.0)], "Do contre Do#"))
+        (rect,) = vue.mark_rects()
+        self.assertTrue(rect.contains(vue.note_center(60, 4)))
+        self.assertTrue(rect.contains(vue.note_center(60, 5)),
+                        "le cercle entoure la note entière")
+        haut = self._pixel(vue, rect.center().x(), int(rect.top()) + 1)
+        self.assertTrue(_de_la_teinte(haut, theme.PAD_AMBER, 70),
+                        haut.name())
+        vue.set_marks([])
+        self.assertEqual(vue.mark_rects(), [])
+
+    def test_une_note_designee_qui_n_existe_plus_ne_se_cercle_pas(self):
+        vue = self._vue()
+        vue.set_marks([(99, 0.0), (60, 9.0)], "partie")
+        self.assertEqual(vue.mark_rects(), [])
+        with self.assertNoLogs("delugeapp.ui", level="DEBUG"):
+            vue.repaint()
+
+    def test_un_coup_de_batterie_se_cercle_aussi(self):
+        vue = self._batterie()
+        vue.set_marks([("Snare", 4.0)], "double coup")
+        (rect,) = vue.mark_rects()
+        self.assertTrue(rect.contains(vue.cell_center("Snare", 4)))
+        self.assertFalse(rect.contains(vue.cell_center("Kick", 4)))
+        # Une rangée que le clip n'a pas : rien.
+        vue.set_marks([("Cloche", 0.0)], "x")
+        self.assertEqual(vue.mark_rects(), [])
+
+    def test_les_forces_se_lisent_sous_le_rouleau(self):
+        vue = self._vue()
+        barres = vue.force_rects()
+        self.assertEqual(len(barres), 3)
+        forte, douce, moyenne = barres
+        self.assertGreater(forte.height(), moyenne.height())
+        self.assertGreater(moyenne.height(), douce.height())
+        bas_de_grille = vue.note_center(min(vue.note_range()), 0).y()
+        for barre in barres:
+            self.assertGreater(barre.top(), bas_de_grille)
+            self.assertLessEqual(barre.bottom(), vue.height())
+        self.assertAlmostEqual(forte.left(), vue.note_center(57, 0).x(),
+                               delta=vue.note_center(57, 1).x()
+                               - vue.note_center(57, 0).x())
+        # Dans une vue basse, la place va aux notes.
+        basse = self._vue(hauteur=170)
+        self.assertEqual(basse.force_rects(), [])
+
+    def test_la_geometrie_d_essai_ne_bouge_pas(self):
+        from PyQt6.QtTest import QTest
+
+        vue = self._vue()
+        vus = []
+        vue.noteToggled.connect(lambda n, s: vus.append((n, s)))
+        centre = vue.note_center(62, 10)
+        self.assertEqual(vue.note_at(centre.x(), centre.y()), (62, 10))
+        QTest.mouseClick(vue, Qt.MouseButton.LeftButton,
+                         Qt.KeyboardModifier.NoModifier, centre.toPoint())
+        self.assertEqual(vus, [(62, 10)])
+        # Un clic sur le clavier ne pose pas de note.
+        touche = vue.key_rect(62).center()
+        QTest.mouseClick(vue, Qt.MouseButton.LeftButton,
+                         Qt.KeyboardModifier.NoModifier, touche.toPoint())
+        self.assertEqual(vus, [(62, 10)])
+
+    def test_un_clip_vide_et_un_clip_sans_duree_se_tracent(self):
+        vide = self._vue(notes=[])
+        vide.set_key(48, "majeur")
+        vide.set_ghost(aides_guide.notes((0, 0, 60)), "#28C4E0", steps=8)
+        vide.set_marks([(60, 0.0)], "rien")
+        with self.assertNoLogs("delugeapp.ui", level="DEBUG"):
+            vide.repaint()
+        self.assertEqual(vide.force_rects(), [])
+        breve = self._vue(notes=[(0, 0.0, 60), (3.5, 0.1, 61)])
+        with self.assertNoLogs("delugeapp.ui", level="DEBUG"):
+            breve.repaint()
+        self.assertEqual(len(breve.force_rects()), 2)
+
+
+# --------------------------------------------------------------------------- #
 # L'Atelier
 # --------------------------------------------------------------------------- #
+
+def _lacher_les_pistes(page) -> None:
+    """Après un essai : le moteur de la page lâche ses pistes, et celles du
+    morceau entier rendent leurs fichiers au dossier temporaire. (Sans Qt :
+    la page est peut-être déjà détruite.)"""
+    moteur = page._engine
+    if moteur is not None:
+        moteur.load({}, 0, False, 120.0)
+    page._song_tracks.close()
+
 
 class AtelierCase(PageCase):
     """La page Atelier, sur la carte jetable du test, **en cliquant**.
@@ -8898,6 +12100,7 @@ class AtelierCase(PageCase):
         from delugeapp.ui.pages.atelier import AtelierPage
 
         page = self.open(AtelierPage)
+        self.addCleanup(_lacher_les_pistes, page)
         self.messages = []
         self.ecrits = []
         page.status.connect(self.messages.append)
@@ -8910,9 +12113,22 @@ class AtelierCase(PageCase):
             bouton.click()
             _APP.processEvents()
 
-    def _onglet(self, page, index):
-        """Un clic sur l'étape ``index`` de la barre des étapes."""
-        self._clic(page._steps_bar.buttons[index])
+    def _onglet(self, page, vue):
+        """Montre la vue ``vue`` du plan de travail, en cliquant : l'étape
+        qui la contient, dans le ruban, puis — à l'étape Développer — son
+        volet, Notes ou Son.
+
+        Les vues gardent leurs numéros d'avant la refonte : 0 le style, 1
+        les sons, 2 les clips, 3 la structure, 4 le Deluge ; 5 et 6, le
+        mixage et le mastering."""
+        from delugeapp.ui.pages import atelier as module
+
+        self._clic(page._ribbon.buttons[module.stage_of(vue)])
+        if vue == module.SONS:
+            self._clic(page._sound_tab)
+        elif vue == module.CLIPS:
+            self._clic(page._notes_tab)
+        self.assertEqual(page.current_step(), vue)
 
     def _avance(self, page):
         """Le mode avancé, tel que l'interrupteur de la fenêtre le donne."""
@@ -8942,11 +12158,18 @@ class AtelierCase(PageCase):
                          QPoint(centre.x(), centre.y()))
         _APP.processEvents()
 
-    def _piste(self, page, partie, liste):
-        """Choisit dans ``liste`` la piste qui joue ``partie``."""
+    def _piste(self, page, partie):
+        """Choisit la piste qui joue ``partie`` : un clic sur son nom, dans
+        la grille du morceau."""
+        from PyQt6.QtTest import QTest
+
         rang = next(i for i, t in enumerate(page._project.tracks)
                     if t.part == partie)
-        self._choisir(liste, rang)
+        with self.assertNoLogs("delugeapp.ui", level="ERROR"):
+            QTest.mouseClick(page._matrix, Qt.MouseButton.LeftButton,
+                             Qt.KeyboardModifier.NoModifier,
+                             page._matrix.name_center(rang).toPoint())
+            _APP.processEvents()
         self.assertEqual(page._track().part, partie)
         return page._track()
 
@@ -8987,7 +12210,6 @@ class TestLAtelierCompose(AtelierCase):
     def test_composer_un_morceau(self):
         page = self._page()
         self.assertFalse(page._write_button.isEnabled())
-        self.assertFalse(page._complete_button.isEnabled())
         projet = self._composer(page)
         parties = [p for p, c in page._part_checks.items() if c.isChecked()]
         self.assertEqual([t.part for t in projet.tracks], parties)
@@ -8995,11 +12217,14 @@ class TestLAtelierCompose(AtelierCase):
         self.assertGreaterEqual(len(projet.sections), 4)
         self.assertEqual(projet.style.genre, "techno")
         self.assertTrue(page._write_button.isEnabled())
-        self.assertFalse(page._complete_button.isEnabled(),
-                         "un morceau neuf ne se complète pas")
-        # Composer mène à l'étape suivante : écouter les sons.
-        self.assertEqual(page._tabs.currentIndex(), 1)
-        self.assertEqual(page._steps_bar.current(), 1)
+        self.assertFalse(hasattr(page, "_complete_button"),
+                         "une seule commande écrit le morceau")
+        # Composer mène à l'étape Développer : le morceau en haut, les
+        # notes de la première piste dessous.
+        self.assertEqual(page.current_stage(), 1)
+        self.assertEqual(page._ribbon.current(), 1)
+        self.assertEqual(page._tabs.currentIndex(), 2)
+        self.assertTrue(page._notes_tab.isChecked())
         self.assertTrue(self.messages[-1].startswith("Morceau composé"))
 
     def test_sans_partie_cochee_rien_n_est_compose(self):
@@ -9018,7 +12243,7 @@ class TestLAtelierCompose(AtelierCase):
         basse = next(t for t in projet.tracks if t.part == "Basse")
         self.assertEqual((basse.kind, basse.channel), ("midi", 5))
         self._onglet(page, 1)
-        self._piste(page, "Basse", page._track_list)
+        self._piste(page, "Basse")
         self.assertTrue(page._channel.isVisibleTo(page))
         self.assertEqual(page._channel.value(), 5)
 
@@ -9026,7 +12251,7 @@ class TestLAtelierCompose(AtelierCase):
         page = self._page()
         self._composer(page)
         self._onglet(page, 1)
-        piste = self._piste(page, "Accords", page._track_list)
+        piste = self._piste(page, "Accords")
         avant = piste.preset.name
         self.assertFalse(page._adopt_button.isEnabled())
         self._clic(page._variants_button)
@@ -9053,6 +12278,11 @@ class TestLAtelierCompose(AtelierCase):
         self.assertEqual(neuve.kind, "cv")
         self.assertIn(neuve.channel, (1, 2))
         self.assertTrue(neuve.clips)
+        # Elle joue d'office dans la section choisie : sans cela, une piste
+        # ajoutée ne s'entendait nulle part.
+        self.assertEqual(projet.sections[page._section].cells.get(neuve.uid),
+                         neuve.clips[0].key)
+        self.assertEqual(page._track().uid, neuve.uid)
         self._clic(page._remove_track_button)
         self.assertEqual(len(projet.tracks), avant)
         self.assertFalse(any(neuve.uid in s.cells for s in projet.sections))
@@ -9067,7 +12297,7 @@ class TestLAtelierClips(AtelierCase):
         page = self._page()
         self._composer(page)
         self._onglet(page, 2)
-        piste = self._piste(page, "Basse", page._clip_tracks)
+        piste = self._piste(page, "Basse")
         self._choisir(page._clip_list, 0)
         original = piste.clips[0]
         notes = [(e.start, e.note) for e in original.events]
@@ -9085,7 +12315,7 @@ class TestLAtelierClips(AtelierCase):
         page = self._page()
         self._composer(page)
         self._onglet(page, 2)
-        piste = self._piste(page, "Batterie", page._clip_tracks)
+        piste = self._piste(page, "Batterie")
         self._choisir(page._clip_list, 0)
         self.assertIn("Kick", piste.clips[0].pattern.tracks)
         action = next(a for a in page._vary_menu.actions()
@@ -9098,7 +12328,7 @@ class TestLAtelierClips(AtelierCase):
         page = self._page()
         projet = self._composer(page)
         self._onglet(page, 2)
-        piste = self._piste(page, "Mélodie", page._clip_tracks)
+        piste = self._piste(page, "Mélodie")
         page._clip_bars.setCurrentIndex(page._clip_bars.findData(2))
         self._clic(page._new_clip_button)
         neuf = piste.clips[-1]
@@ -9114,7 +12344,7 @@ class TestLAtelierClips(AtelierCase):
         page = self._page()
         self._composer(page)
         self._onglet(page, 2)
-        self._piste(page, "Accords", page._clip_tracks)
+        self._piste(page, "Accords")
         self._choisir(page._clip_list, 0)
         self._clic(page._listen_clip_button)
         self.assertTrue(_attendre_les_fils(
@@ -9124,7 +12354,7 @@ class TestLAtelierClips(AtelierCase):
         page = self._page()
         self._composer(page)
         self._onglet(page, 2)
-        self._piste(page, "Basse", page._clip_tracks)
+        self._piste(page, "Basse")
         self._choisir(page._clip_list, 0)
         self._clic(page._live_button)
         self.assertFalse(page._live_button.isChecked())
@@ -9218,7 +12448,6 @@ class TestLAtelierMorceau(AtelierCase):
             self._clic(page._import_button)
         projet = page._project
         self.assertEqual(projet.song_rel, "SONGS/Essai.XML")
-        self.assertTrue(page._complete_button.isEnabled())
         self.assertTrue(all(t.existing is not None for t in projet.tracks))
 
         # Une piste neuve, jouée dans une section neuve.
@@ -9238,10 +12467,14 @@ class TestLAtelierMorceau(AtelierCase):
         self.assertEqual(projet.sections[colonne].cells.get(neuve.uid),
                          neuve.clips[0].key)
 
+        # Des pistes et des sections en plus : l'atelier complète, de
+        # lui-même, et le dit avant d'écrire.
+        self._onglet(page, 4)
+        self.assertIn("Compléter", page._write_hint.text())
         with mock.patch.object(QMessageBox, "question",
                                return_value=QMessageBox.StandardButton.Yes
                                ) as question:
-            self._clic(page._complete_button)
+            self._clic(page._write_button)
         self.assertIn("reste tel quel", question.call_args.args[2])
         neufs = self._morceaux() - avant
         self.assertEqual(len(neufs), 1, neufs)
@@ -9268,38 +12501,224 @@ class TestLAtelierMorceau(AtelierCase):
         with mock.patch.object(QInputDialog, "getItem",
                                return_value=("Essai", True)):
             self._clic(page._import_button)
+        # Une section de plus, après la dernière : de quoi compléter.
+        self._onglet(page, 3)
+        self._case(page, len(page._project.sections) - 1, -1)
         with mock.patch.object(QInputDialog, "getText",
                                return_value=("Pont", True)):
             self._clic(page._add_section_button)
         avant = self._morceaux()
         with mock.patch.object(QMessageBox, "question",
                                return_value=QMessageBox.StandardButton.No):
-            self._clic(page._complete_button)
+            self._clic(page._write_button)
         self.assertEqual(self._morceaux(), avant)
         self.assertEqual(self.messages[-1], "Rien n'a été écrit.")
 
-    def test_un_morceau_du_firmware_officiel_est_refuse(self):
-        """``M.XML`` vient du firmware 3.0.4 : l'atelier l'ouvre, mais ne
-        le complète pas — et le dit."""
+    def test_un_kit_sans_nom_ne_se_dit_pas_deux_fois(self):
+        """Vu sur SONG047 : « Kit du morceau · Kit du morceau » sous la
+        batterie — le kit d'un morceau du Deluge n'a souvent pas de nom, et
+        l'atelier l'appelle alors « Kit du morceau »."""
+        page = self._page()
+        projet = self._composer(page)
+        batterie = next(t for t in projet.tracks if t.is_drums)
+        self.assertIsNotNone(batterie.kit)
+        batterie.kit.name = "Kit du morceau"
+        batterie.existing = {"rows": ()}
+        page._fill_tracks()
+        details = {piste[0]: piste[3] for piste in page._matrix.tracks()}
+        self.assertEqual(details[batterie.uid], "Kit du morceau")
+        # Un kit qui a un nom le dit toujours.
+        batterie.kit.name = "TR-808"
+        page._fill_tracks()
+        details = {piste[0]: piste[3] for piste in page._matrix.tracks()}
+        self.assertEqual(details[batterie.uid], "Kit du morceau · TR-808")
+
+    def test_un_morceau_ouvert_sans_rien_changer_n_a_rien_a_ecrire(self):
         page = self._page()
         self.assertTrue(page.open_song("SONGS/M.XML"))
+        self._onglet(page, 4)
+        self.assertIn("Rien à écrire", page._write_hint.text())
         avant = self._morceaux()
-        self._clic(page._complete_button)
+        self._clic(page._write_button)
         self.assertEqual(self._morceaux(), avant)
-        self.assertTrue(self.messages[-1].startswith(
-            "Morceau impossible à compléter"), self.messages[-1])
+        self.assertIn("Rien à écrire", self.messages[-1])
+        self.assertEqual(self.ecrits, [])
+
+    def _une_note_de_plus(self, page):
+        """Compose « Essai », l'écrit, le rouvre et ajoute une note à sa
+        basse : de quoi le retoucher. Rend l'original et le nombre de notes
+        du clip avant le geste."""
+        from unittest import mock
+
+        from PyQt6.QtTest import QTest
+        from PyQt6.QtWidgets import QInputDialog
+
+        from delugeapp.core import atelier
+
+        self._composer(page)
+        original = self._ecrire(page).read_bytes()
+        with mock.patch.object(QInputDialog, "getItem",
+                               return_value=("Essai", True)):
+            self._clic(page._import_button)
+        self._piste(page, "Basse")
+        self._choisir(page._clip_list, 0)
+        vue, clip = page._clip_view, page._clip()
+        notes = clip.note_count
+        libre = next(n for n in range(*vue._note_range)
+                     if n not in {int(e.note) for e in clip.events})
+        QTest.mouseClick(vue, Qt.MouseButton.LeftButton,
+                         Qt.KeyboardModifier.NoModifier,
+                         vue.note_center(libre, 0).toPoint())
+        _APP.processEvents()
+        self.assertEqual(atelier.writing_mode(page._project), "patch")
+        return original, notes
+
+    def test_refuser_le_plan_n_ecrit_pas_la_copie(self):
+        from unittest import mock
+
+        from PyQt6.QtWidgets import QMessageBox
+
+        page = self._page()
+        self._une_note_de_plus(page)
+        avant, ecrits = self._morceaux(), list(self.ecrits)
+        with mock.patch.object(QMessageBox, "question",
+                               return_value=QMessageBox.StandardButton.No):
+            self._clic(page._write_button)
+        self.assertEqual(self._morceaux(), avant)
+        self.assertEqual(self.ecrits, ecrits)
+        self.assertEqual(self.messages[-1], "Rien n'a été écrit.")
+
+    def test_une_note_retouchee_s_ecrit_dans_une_copie(self):
+        """Le geste le plus courant sur une boucle du Deluge : une note
+        corrigée. La copie est le morceau d'origine, à cette note près."""
+        from unittest import mock
+
+        from PyQt6.QtWidgets import QMessageBox
+
+        from delugeapp.core import atelier
+
+        page = self._page()
+        original, notes = self._une_note_de_plus(page)
+        avant = self._morceaux()
+
+        self._onglet(page, 4)
+        self.assertIn("copie", page._write_hint.text())
+        self.assertIn("octet pour octet", page._write_hint.text())
+        with mock.patch.object(QMessageBox, "question",
+                               return_value=QMessageBox.StandardButton.Yes
+                               ) as question:
+            self._clic(page._write_button)
+        plan = question.call_args.args[2]
+        self.assertIn("reste tel quel", plan)
+        neufs = self._morceaux() - avant
+        self.assertEqual(len(neufs), 1, neufs)
+        copie = self.root / "SONGS" / neufs.pop()
+        self.assertEqual((self.root / "SONGS" / "Essai.XML").read_bytes(),
+                         original, "l'original a changé")
+        self.assertEqual(self.ecrits[-1], "SONGS/" + copie.name)
+        self.assertTrue(self.messages[-1].startswith("Copie retouchée "
+                                                     "écrite"),
+                        self.messages[-1])
+        # La copie est le morceau, plus cette note.
+        relu = atelier.from_song(Song.load(copie), self.sd)
+        basse = next(t for t in relu.tracks if t.part == "Basse"
+                     or (t.name and "asse" in t.name.lower()))
+        self.assertEqual(basse.clips[0].note_count, notes + 1)
+        self.assertTrue(self.lib.search_songs(copie.stem))
+        # Voir le morceau écrit, comme pour un morceau neuf.
+        self.assertTrue(page._show_song_button.isVisibleTo(page))
+
+    def test_un_morceau_du_firmware_officiel_se_recrit_quand_on_lui_ajoute(
+            self):
+        """``M.XML`` vient du firmware 3.0.4, que l'atelier ne sait pas
+        compléter : une section de plus, et il le rebâtit avec ses sons —
+        en le disant avant d'écrire."""
+        from unittest import mock
+
+        from PyQt6.QtWidgets import QInputDialog, QMessageBox
+
+        from delugeapp.core import atelier
+
+        page = self._page()
+        self.assertTrue(page.open_song("SONGS/M.XML"))
+        original = (self.root / "SONGS" / "M.XML").read_bytes()
+        with mock.patch.object(QInputDialog, "getText",
+                               return_value=("Pont", True)):
+            self._clic(page._add_section_button)
+        self.assertEqual(atelier.writing_mode(page._project), "rewrite")
+        self._onglet(page, 4)
+        annonce = page._write_hint.text()
+        self.assertIn("rebâti", annonce)
+        self.assertIn("3.0.4", annonce)
+        avant = self._morceaux()
+        with mock.patch.object(QInputDialog, "getText",
+                               return_value=("M REFAIT", True)), \
+                mock.patch.object(QMessageBox, "question",
+                                  return_value=QMessageBox.StandardButton.Yes
+                                  ) as question:
+            self._clic(page._write_button)
+        self.assertIn("rebâti", question.call_args.args[2])
+        self.assertEqual(self._morceaux() - avant, {"M REFAIT.XML"})
+        self.assertEqual((self.root / "SONGS" / "M.XML").read_bytes(),
+                         original)
+        refait = Song.load(self.root / "SONGS" / "M REFAIT.XML")
+        self.assertGreaterEqual(len({c.section for c in refait.clips}), 2)
+
+    def test_l_annonce_de_l_ecriture_suit_le_morceau(self):
+        from unittest import mock
+
+        from PyQt6.QtWidgets import QInputDialog
+
+        page = self._page()
+        self._composer(page)
+        self._onglet(page, 4)
+        self.assertIn("morceau neuf", page._write_hint.text())
+        self._ecrire(page)
+        with mock.patch.object(QInputDialog, "getItem",
+                               return_value=("Essai", True)):
+            self._clic(page._import_button)
+        self._onglet(page, 4)
+        self.assertIn("Rien à écrire", page._write_hint.text())
+        # Une section de plus au milieu du morceau : compléter ne sait pas
+        # la mettre à cette place — l'annonce dit qu'il sera rebâti, et
+        # pourquoi. Elle suit le geste, sans qu'on quitte l'étape.
+        with mock.patch.object(QInputDialog, "getText",
+                               return_value=("Pont", True)):
+            self._clic(page._add_section_button)
+        self.assertIn("rebâti", page._write_hint.text())
+        self.assertIn("précède celles du morceau", page._write_hint.text())
+        self._clic(page._undo_button)
+        self._onglet(page, 4)
+        self.assertIn("Rien à écrire", page._write_hint.text())
+        # La même section après la dernière : il se complète.
+        self._onglet(page, 3)
+        self._case(page, len(page._project.sections) - 1, -1)
+        with mock.patch.object(QInputDialog, "getText",
+                               return_value=("Pont", True)):
+            self._clic(page._add_section_button)
+        self._onglet(page, 4)
+        self.assertIn("Compléter", page._write_hint.text())
 
 
 class TestLAtelierEnEtapes(AtelierCase):
-    """Les cinq étapes, la barre qui les montre, et ce que le mode simple
+    """Les six étapes, le ruban qui les montre, et ce que le mode simple
     garde pour plus tard. Chaque test clique."""
+
+    def test_la_touche_d_ecoute_dit_ce_qu_elle_joue(self):
+        """La barre du morceau ne sait pas ce que joue sa touche ; la page,
+        si : la section choisie — et Espace, selon l'étape."""
+        page = self._page()
+        aide = page._listen_song_button.toolTip()
+        self.assertIn("section choisie", aide)
+        self.assertIn("Espace", aide)
+        self.assertIn("Développer", aide)
 
     def test_sans_morceau_chaque_etape_dit_comment_commencer(self):
         from PyQt6.QtWidgets import QStackedWidget
 
         page = self._page()
         self.assertTrue(page._compose_button.isVisibleTo(page))
-        self._clic(page._next_button)
+        self._onglet(page, 1)
         self.assertEqual(page.current_step(), 1)
         self.assertFalse(page._compose_button.isVisibleTo(page))
         pile = page._tabs.currentWidget()
@@ -9314,20 +12733,324 @@ class TestLAtelierEnEtapes(AtelierCase):
     def test_les_etapes_se_suivent_et_se_choisissent(self):
         page = self._page()
         self._composer(page)
-        self.assertEqual(page.current_step(), 1)
-        self._clic(page._next_button)
-        self.assertEqual(page.current_step(), 2)
-        self._clic(page._prev_button)
-        self.assertEqual(page.current_step(), 1)
+        self.assertEqual(page.current_stage(), 1)
+        self._onglet(page, 3)
+        self.assertEqual((page._ribbon.current(), page.current_stage()),
+                         (2, 2))
         self._onglet(page, 4)
-        self.assertEqual(page._steps_bar.current(), 4)
+        self.assertEqual(page._ribbon.current(), 5)
         self.assertTrue(page._write_button.isVisibleTo(page))
-        self.assertFalse(page._next_button.isEnabled())
         self._onglet(page, 0)
-        self.assertFalse(page._prev_button.isEnabled())
+        self.assertEqual(page._ribbon.current(), 0)
         self.assertTrue(page._compose_button.isVisibleTo(page))
         self.assertEqual(_libelle(page._compose_button),
                          "Recomposer le morceau")
+
+    def test_developper_a_deux_volets_et_retient_le_dernier(self):
+        page = self._page()
+        self._composer(page)
+        # Les volets ne paraissent qu'à l'étape Développer.
+        self.assertTrue(page._notes_tab.isVisibleTo(page))
+        self.assertTrue(page._notes_tab.isChecked())
+        self._clic(page._sound_tab)
+        self.assertEqual(page.current_step(), 1)
+        self.assertTrue(page._sound_tab.isChecked())
+        self.assertFalse(page._notes_tab.isChecked())
+        self.assertTrue(page._listen_sound_button.isVisibleTo(page))
+        self._clic(page._ribbon.buttons[2])
+        self.assertFalse(page._notes_tab.isVisibleTo(page))
+        self.assertFalse(page._sound_tab.isVisibleTo(page))
+        # Revenir à Développer rend le volet qu'on avait laissé.
+        self._clic(page._ribbon.buttons[1])
+        self.assertEqual(page.current_step(), 1)
+        self._clic(page._notes_tab)
+        self.assertEqual(page.current_step(), 2)
+        self.assertTrue(page._clip_view.isVisibleTo(page))
+
+    def test_les_six_etapes_ont_leur_vue(self):
+        from delugeapp.ui.pages import atelier as module
+
+        page = self._page()
+        self._composer(page)
+        self.assertEqual(len(page._ribbon.buttons), 6)
+        self.assertEqual([b.text() for b in page._ribbon.buttons],
+                         ["Idée", "Développer", "Structurer", "Mixer",
+                          "Masteriser", "Sortir"])
+        vues = []
+        for etape in range(6):
+            self._clic(page._ribbon.buttons[etape])
+            self.assertEqual(page.current_stage(), etape)
+            self.assertEqual(module.stage_of(page.current_step()), etape)
+            vues.append(page.current_step())
+        self.assertEqual(vues, [module.STYLE, module.CLIPS, module.STRUCTURE,
+                                module.MIX, module.MASTER, module.DELUGE])
+        # Le morceau reste visible à toutes les étapes.
+        self.assertTrue(page._matrix.isVisibleTo(page))
+
+    def test_le_clic_sur_une_case_ouvre_le_clip_sauf_a_structurer(self):
+        page = self._page()
+        projet = self._composer(page)
+        basse = next(t for t in projet.tracks if t.part == "Basse")
+        rangee = projet.index_of(basse.uid)
+        colonne = next(i for i, s in enumerate(projet.sections)
+                       if s.cells.get(basse.uid))
+        cle = projet.sections[colonne].cells[basse.uid]
+        avant = [dict(s.cells) for s in projet.sections]
+        # À Développer : le clic ouvre le clip, sans rien changer.
+        self._case(page, colonne, rangee)
+        self.assertEqual([dict(s.cells) for s in projet.sections], avant)
+        self.assertEqual((page._track().uid, page._clip().key),
+                         (basse.uid, cle))
+        self.assertEqual(page._section, colonne)
+        self.assertEqual(page.current_step(), 2)
+        self.assertIn("ouvre", page._grid_hint.text())
+        # À Mixer aussi, et il mène au volet Notes.
+        self._onglet(page, 5)
+        self._case(page, colonne, 0)
+        self.assertEqual(page.current_step(), 2)
+        self.assertEqual(page._track().uid, projet.tracks[0].uid)
+        # À Structurer : il change le clip joué.
+        self._onglet(page, 3)
+        self.assertIn("clip suivant", page._grid_hint.text())
+        self._case(page, colonne, rangee)
+        self.assertNotEqual(projet.sections[colonne].cells.get(basse.uid),
+                            cle)
+
+    def test_une_case_vide_ne_s_ouvre_pas(self):
+        page = self._page()
+        projet = self._composer(page)
+        piste = projet.tracks[0]
+        projet.sections[0].cells.pop(piste.uid, None)
+        page.refresh()
+        self._case(page, 0, 0)
+        self.assertIn("ne joue rien", self.messages[-1])
+
+    def test_la_suite_du_morceau_mene_a_structurer(self):
+        from PyQt6.QtTest import QTest
+
+        page = self._page()
+        projet = self._composer(page)
+        self._onglet(page, 3)
+        while len(projet.sections) > 1:
+            self._clic(page._remove_section_button)
+        self._onglet(page, 2)
+        page.resize(1300, 760)
+        _APP.processEvents()
+        suite = page._matrix.suite_rect()
+        self.assertFalse(suite.isEmpty())
+        QTest.mouseClick(page._matrix, Qt.MouseButton.LeftButton,
+                         Qt.KeyboardModifier.NoModifier,
+                         suite.center().toPoint())
+        _APP.processEvents()
+        self.assertEqual(page.current_stage(), 2)
+
+    def test_la_grille_montre_les_notes_de_chaque_clip(self):
+        page = self._page()
+        projet = self._composer(page)
+        m = page._matrix
+        for piste in projet.tracks:
+            colonne = next(i for i, s in enumerate(projet.sections)
+                           if s.cells.get(piste.uid))
+            self.assertTrue(m.preview_rects(colonne, piste.uid),
+                            "%s : rien dans sa case" % piste.part)
+        # Une note dessinée paraît dans la grille du morceau.
+        basse = self._piste(page, "Basse")
+        colonne = next(i for i, s in enumerate(projet.sections)
+                       if s.cells.get(basse.uid) == page._clip().key)
+        avant = len(m.preview_rects(colonne, basse.uid))
+        vue = page._clip_view
+        clip = page._clip()
+        libre = next(n for n in range(*vue._note_range)
+                     if n not in {int(e.note) for e in clip.events})
+        from PyQt6.QtTest import QTest
+
+        QTest.mouseClick(vue, Qt.MouseButton.LeftButton,
+                         Qt.KeyboardModifier.NoModifier,
+                         vue.note_center(libre, 0).toPoint())
+        _APP.processEvents()
+        self.assertGreater(len(m.preview_rects(colonne, basse.uid)), avant)
+
+    def test_la_grille_nomme_chaque_piste_et_son_son(self):
+        page = self._page()
+        projet = self._composer(page)
+        lignes = {uid: (nom, detail)
+                  for uid, nom, _couleur, detail in page._matrix.tracks()}
+        for piste in projet.tracks:
+            nom, detail = lignes[piste.uid]
+            self.assertEqual(nom, piste.part)
+            if piste.kind == "synth":
+                self.assertIn(piste.preset.name, detail)
+            self.assertNotIn(nom, detail, "le détail répète le nom")
+        # Une piste d'un morceau du Deluge qui porte le nom de son son ne le
+        # dit pas deux fois.
+        self.assertTrue(page.open_song("SONGS/M.XML"))
+        (ligne,) = page._matrix.tracks()
+        self.assertIn("du morceau", ligne[3])
+        self.assertNotIn(ligne[1], ligne[3])
+
+    def test_les_titres_de_panneau_suivent_la_couleur_de_l_etape(self):
+        """« Clips de la piste » restait à l'ambre de l'étape Idée sous une
+        étape Développer verte."""
+        page = self._page()
+        self._composer(page)
+        for vue in (2, 3, 4, 0):
+            self._onglet(page, vue)
+            couleurs = {t.color() for t in page.findChildren(
+                common.SectionTitle)}
+            self.assertEqual(couleurs, {page.color},
+                             "vue %d : %s" % (vue, couleurs))
+
+    def test_la_piste_choisie_se_voit_dans_la_grille_et_le_plan(self):
+        page = self._page()
+        projet = self._composer(page)
+        piste = self._piste(page, "Accords")
+        self.assertEqual(page._matrix.track(), piste.uid)
+        self.assertIn("Accords", page._work_zone.title())
+        self._onglet(page, 3)
+        self.assertNotIn("Accords", page._work_zone.title())
+        self.assertEqual(page._matrix.track(), piste.uid)
+        self.assertEqual(len(projet.tracks), 4)
+
+    def test_le_guide_pousse_le_plan_de_travail_dans_une_fenetre_large(self):
+        from delugeapp.ui.widgets.studio import GuidePanel
+
+        page = self._page()
+        self._composer(page)
+        page.resize(1320, 760)
+        _APP.processEvents()
+        guide = page._guide
+        self.assertFalse(guide.is_collapsed(), "ouvert d'office")
+        self.assertTrue(guide.isVisibleTo(page))
+        plan = page._work_zone.geometry()
+        self.assertLessEqual(plan.right(), guide.geometry().left(),
+                             "le guide recouvre le plan de travail")
+        self.assertLessEqual(guide.geometry().right(), page.width())
+        large = plan.width()
+        # Replié, il rend sa place au plan de travail.
+        self._clic(guide.collapse_button)
+        _APP.processEvents()
+        self.assertTrue(guide.is_collapsed())
+        self.assertEqual(page._work_zone.geometry().width(),
+                         large + GuidePanel.WIDTH - GuidePanel.TAB_WIDTH)
+        self._clic(guide.collapse_button)
+        _APP.processEvents()
+        self.assertEqual(page._work_zone.geometry().width(), large)
+
+    def test_le_guide_s_ouvre_par_dessus_dans_une_fenetre_etroite(self):
+        page = self._page()
+        self._composer(page)
+        _APP.processEvents()
+        self.assertLess(page.width(), 1100)
+        guide = page._guide
+        self.assertTrue(guide.is_collapsed(), "replié d'office")
+        # Sa languette est à droite du plan de travail — sans qu'il ait
+        # fallu redimensionner la fenêtre pour l'y mettre.
+        self.assertGreaterEqual(guide.geometry().left(),
+                                page._work_zone.geometry().right())
+        self.assertLessEqual(guide.geometry().right(), page.width())
+        large = page._work_zone.geometry().width()
+        self._clic(guide.collapse_button)
+        _APP.processEvents()
+        self.assertFalse(guide.is_collapsed())
+        # Il ne pousse rien : il passe par-dessus, calé à droite.
+        self.assertEqual(page._work_zone.geometry().width(), large)
+        self.assertLess(guide.geometry().left(),
+                        page._work_zone.geometry().right())
+        self.assertLessEqual(guide.geometry().right(), page.width())
+        self.assertGreaterEqual(guide.geometry().left(), 0)
+        self.assertLessEqual(guide.geometry().bottom(), page.height())
+        # Chaque largeur de fenêtre se souvient de son état.
+        page.resize(1320, 760)
+        _APP.processEvents()
+        self.assertFalse(guide.is_collapsed())
+        self._clic(guide.collapse_button)
+        page.resize(1000, 680)
+        _APP.processEvents()
+        self.assertFalse(guide.is_collapsed(),
+                         "ouvert dans la fenêtre étroite, il le reste")
+        page.resize(1320, 760)
+        _APP.processEvents()
+        self.assertTrue(guide.is_collapsed(),
+                        "replié dans la fenêtre large, il le reste")
+
+    def test_les_commandes_prennent_la_couleur_de_l_etape(self):
+        page = self._page()
+        self._composer(page)
+        self.assertEqual(page.color, theme.STAGE_COLORS[1])
+        self.assertIn(theme.STAGE_COLORS[1].upper(),
+                      page.styleSheet().upper())
+        self._onglet(page, 3)
+        self.assertEqual(page.color, theme.STAGE_COLORS[2])
+        self.assertIn(theme.STAGE_COLORS[2].upper(),
+                      page.styleSheet().upper())
+        self.assertNotIn(theme.STAGE_COLORS[1].upper(),
+                         page.styleSheet().upper())
+        # Le plan de travail aussi ; à Développer, il prend celle de la
+        # piste choisie.
+        self.assertEqual(page._work_zone.color(), theme.STAGE_COLORS[2])
+        self._onglet(page, 2)
+        from delugeapp.ui.widgets.atelierviews import part_color
+
+        # La basse, bleue : la batterie a le vert de l'étape, et n'aurait
+        # rien prouvé.
+        basse = self._piste(page, "Basse")
+        self.assertNotEqual(part_color(basse.part), theme.STAGE_COLORS[1])
+        self.assertEqual(page._work_zone.color(), part_color(basse.part))
+        # Le bouton principal de la vue rayonne de la couleur de l'étape.
+        effet = page._listen_clip_button.graphicsEffect()
+        self.assertEqual(effet.color().name().upper(),
+                         theme.STAGE_COLORS[1].upper())
+
+    def test_une_fenetre_basse_serre_la_grille_du_morceau(self):
+        page = self._page()
+        self._composer(page)
+        page.resize(1000, 760)
+        _APP.processEvents()
+        haute = page._matrix.ROW_H
+        self.assertTrue(page._grid_hint.isVisibleTo(page))
+        page.resize(1000, 560)
+        _APP.processEvents()
+        self.assertLess(page._matrix.ROW_H, haute)
+        # La ligne d'aide s'efface : l'infobulle de la grille la dit.
+        self.assertFalse(page._grid_hint.isVisibleTo(page))
+        self.assertTrue(page._matrix.tip_at(
+            page._matrix.LABEL_W + 10, page._matrix.HEAD_H + 10))
+        # Le plan de travail garde de quoi travailler.
+        self.assertGreaterEqual(page._work_zone.height(), 220)
+        self.assertLessEqual(page._work_zone.geometry().bottom(),
+                             page.height())
+        page.resize(1000, 760)
+        _APP.processEvents()
+        self.assertEqual(page._matrix.ROW_H, haute)
+
+    def test_un_brouillon_d_avant_la_refonte_se_rouvre_a_developper(self):
+        """Sa fiche dit « Clips » : l'étape d'alors mène au volet Notes de
+        l'étape Développer."""
+        import json
+
+        from delugeapp.ui.pages.atelier import AtelierPage, draft_paths
+
+        page = self._page()
+        projet = self._composer(page)
+        page.save_draft()
+        _donnees, fiche = draft_paths()
+        meta = json.loads(fiche.read_text(encoding="utf-8"))
+        meta["step"] = "Clips"
+        meta.pop("stage", None)
+        fiche.write_text(json.dumps(meta), encoding="utf-8")
+        from delugeapp.core import atelier as coeur
+
+        donnees = _donnees.read_bytes()
+        relu, ancienne = coeur.load_draft(donnees)
+        ancienne["step"] = "Clips"
+        ancienne.pop("stage", None)
+        _donnees.write_bytes(coeur.dump_draft(relu, ancienne))
+
+        seconde = self.open(AtelierPage)
+        self.assertEqual(len(seconde._project.tracks), len(projet.tracks))
+        self.assertEqual(seconde.current_stage(), 1)
+        self.assertEqual(seconde.current_step(), 2)
+        self.assertTrue(seconde._notes_tab.isChecked())
 
     def test_recomposer_demande_avant_de_remplacer(self):
         from unittest import mock
@@ -9352,10 +13075,13 @@ class TestLAtelierEnEtapes(AtelierCase):
         page = self._page()
         self.assertIsNone(getattr(self.ctx, "atelier_state", None))
         self._composer(page)
-        self.assertIn("Techno", page._hero.hint.text())
-        self.assertEqual(self.ctx.atelier_state["step"], "Sons")
+        origine, resume = page._song_bar.summary()
+        self.assertIn("Techno", origine)
+        self.assertIn("BPM", resume)
+        self.assertEqual(self.ctx.atelier_state["step"], "Développer")
+        self.assertIn("Techno", self.ctx.atelier_state["summary"])
         self._onglet(page, 3)
-        self.assertEqual(self.ctx.atelier_state["step"], "Structure")
+        self.assertEqual(self.ctx.atelier_state["step"], "Structurer")
 
     def test_le_mode_simple_garde_le_detail_pour_plus_tard(self):
         page = self._page()
@@ -9433,7 +13159,7 @@ class TestLAtelierDessineLesClips(AtelierCase):
     def _batterie(self, page):
         self._composer(page)
         self._onglet(page, 2)
-        piste = self._piste(page, "Batterie", page._clip_tracks)
+        piste = self._piste(page, "Batterie")
         self._choisir(page._clip_list, 0)
         return piste, piste.clips[0]
 
@@ -9491,7 +13217,7 @@ class TestLAtelierDessineLesClips(AtelierCase):
         self._avance(page)
         self._composer(page)
         self._onglet(page, 2)
-        piste = self._piste(page, "Accords", page._clip_tracks)
+        piste = self._piste(page, "Accords")
         self.assertTrue(page._feel_tools.isVisibleTo(page))
         self.assertFalse(page._drum_tools.isVisibleTo(page))
         avant = len(piste.clips)
@@ -9617,7 +13343,7 @@ class TestLAtelierSurLeDeluge(AtelierCase):
         self._composer(page)
         self._onglet(page, 2)
         # La batterie : sa grosse caisse part sur le premier temps.
-        self._piste(page, "Batterie", page._clip_tracks)
+        self._piste(page, "Batterie")
         self._choisir(page._clip_list, 0)
         sortie = self.machine.sorties[1]
         sortie.envoyes.clear()
@@ -9779,7 +13505,7 @@ class TestEditeurDansLesPages(AtelierCase):
         page = self._page()
         self._composer(page)
         self._onglet(page, 1)
-        piste = self._piste(page, "Accords", page._track_list)
+        piste = self._piste(page, "Accords")
         self.assertTrue(page._edit_sound_button.isEnabled())
         with mock.patch.object(SoundEditorDialog, "exec",
                                _exec_avec_retouche):
@@ -9809,7 +13535,7 @@ class TestEditeurDansLesPages(AtelierCase):
         page = self._page()
         self._composer(page)
         self._onglet(page, 1)
-        piste = self._piste(page, "Accords", page._track_list)
+        piste = self._piste(page, "Accords")
         self._clic(page._variants_button)
         self.assertEqual(len(page._variants), 8)
         with mock.patch.object(SoundEditorDialog, "exec",
@@ -9853,7 +13579,7 @@ class TestEditeurDansLesPages(AtelierCase):
         page = self._page()
         self._composer(page)
         self._onglet(page, 1)
-        piste = self._piste(page, "Accords", page._track_list)
+        piste = self._piste(page, "Accords")
         avant = piste.preset
         volume = avant.sound.display("volume")
         with mock.patch.object(SoundEditorDialog, "exec",
@@ -9867,7 +13593,7 @@ class TestEditeurDansLesPages(AtelierCase):
         page = self._page()
         self._composer(page, basse_midi=True)
         self._onglet(page, 1)
-        self._piste(page, "Basse", page._track_list)
+        self._piste(page, "Basse")
         self.assertFalse(page._edit_sound_button.isEnabled())
 
     def test_le_generateur_retouche_son_son(self):
@@ -9899,7 +13625,7 @@ class TestLAtelierGardeLeTravail(AtelierCase):
 
     def _synthe(self, page):
         self._onglet(page, 1)
-        return self._piste(page, "Basse", page._track_list)
+        return self._piste(page, "Basse")
 
     def test_defaire_et_refaire_un_autre_son(self):
         page = self._page()
@@ -9978,7 +13704,7 @@ class TestLAtelierGardeLeTravail(AtelierCase):
         page = self._page()
         self._composer(page)
         self._onglet(page, 2)
-        piste = self._piste(page, "Basse", page._track_list)
+        piste = self._piste(page, "Basse")
         clip = page._clip()
         self.assertIsNotNone(clip)
         vue = page._clip_view
@@ -10018,7 +13744,7 @@ class TestLAtelierGardeLeTravail(AtelierCase):
         page.save_draft()
         etat = draft_state()
         self.assertIsNotNone(etat)
-        self.assertEqual(etat["step"], "Structure")
+        self.assertEqual(etat["step"], "Structurer")
 
         seconde = self.open(AtelierPage)
         self.assertIsNotNone(seconde._project)
@@ -10303,9 +14029,34 @@ class EcouteCase(AtelierCase):
         self.lecteur = _FauxLecteur()
         self.ctx.player = self.lecteur
 
+    def _rendus_de_boucle(self):
+        """Note, le temps d'un ``with``, chaque rendu de boucle —
+        ``_render_tracks``, le fil qui calcule ce qu'on va entendre. La
+        mesure du mélange, que le guide refait après un geste de console,
+        relit les mêmes pistes (``raw_tracks``) sans rien rejouer : la
+        compter faisait dépendre l'essai du moment où sa minuterie sonne."""
+        import contextlib
+        from unittest import mock
+
+        from delugeapp.ui.pages import atelier as page_atelier
+
+        vrai, rendus = page_atelier._render_tracks, []
+
+        def note(passage, sd=None, loop_bars=0, cache=None,
+                 should_stop=None):
+            rendus.append(passage)
+            return vrai(passage, sd, loop_bars, cache, should_stop)
+
+        @contextlib.contextmanager
+        def le_temps():
+            with mock.patch.object(page_atelier, "_render_tracks", note):
+                yield rendus
+
+        return le_temps()
+
     def _clip_de(self, page, partie="Basse"):
         self._onglet(page, 2)
-        piste = self._piste(page, partie, page._clip_tracks)
+        piste = self._piste(page, partie)
         self._choisir(page._clip_list, 0)
         return piste, page._clip()
 
@@ -10346,6 +14097,60 @@ class TestLAtelierEcouteEnBoucle(EcouteCase):
         self._clic(page._stop_button)
         self.assertFalse(self.lecteur.is_playing)
         self.assertIsNone(page._clip_view._playhead)
+
+    def test_l_ecoute_passe_par_le_moteur(self):
+        """Ce qu'on entend est passé par la console du projet : une tranche
+        tout en bas fait taire sa piste, la marge baisse le tout."""
+        from delugeapp.core import mixer
+
+        page = self._page()
+        # Les accords seuls, avant tout morceau : le même chemin, console
+        # au neutre.
+        from unittest import mock
+
+        from delugeapp.ui.pages import atelier as page_atelier
+
+        vrai, recus = page_atelier._render_mix, []
+
+        def espion(passage, mix=None, sd=None, loop_bars=0, cache=None,
+                   should_stop=None):
+            recus.append(mix)
+            return vrai(passage, mix, sd, loop_bars, cache, should_stop)
+
+        with mock.patch.object(page_atelier, "_render_mix", espion):
+            self._clic(page._listen_chords_button)
+            accords, boucle = self._joue()
+        self.assertFalse(boucle)
+        self.assertGreater(float(np.max(np.abs(accords))), 0.01)
+        # Des accords composés ici : la marge d'un morceau composé ici.
+        self.assertEqual(recus, [atelier_core().starting_mix()])
+        self._clic(page._stop_button)
+        projet = self._composer(page)
+        piste, _clip = self._clip_de(page)
+        self._clic(page._listen_clip_button)
+        self.assertTrue(_attendre_les_fils(
+            lambda: len(self.lecteur.joues) == 2))
+        nu = self.lecteur.joues[-1][0]
+        self.assertGreater(float(np.max(np.abs(nu))), 0.01)
+        self._clic(page._stop_button)
+        # Un morceau composé ici part avec de la marge ; douze décibels de
+        # plus s'entendent.
+        self.assertEqual(projet.mix.master.gain,
+                         atelier_core().START_MARGIN_DB)
+        projet.mix.master.gain -= 12.0
+        self._clic(page._listen_clip_button)
+        self.assertTrue(_attendre_les_fils(
+            lambda: len(self.lecteur.joues) == 3))
+        bas = self.lecteur.joues[-1][0]
+        self.assertLess(float(np.max(np.abs(bas))),
+                        0.5 * float(np.max(np.abs(nu))))
+        self._clic(page._stop_button)
+        projet.mix.strip(piste.uid).gain = mixer.GAIN_FLOOR
+        self._clic(page._listen_clip_button)
+        self.assertTrue(_attendre_les_fils(
+            lambda: len(self.lecteur.joues) == 4))
+        self.assertLess(float(np.max(np.abs(self.lecteur.joues[-1][0]))),
+                        1e-9)
 
     def test_sans_boucle_le_clip_joue_une_fois_avec_sa_queue(self):
         page = self._page()
@@ -10395,7 +14200,7 @@ class TestLAtelierEcouteEnBoucle(EcouteCase):
         page = self._page()
         self._composer(page)
         self._onglet(page, 1)
-        self._piste(page, "Basse", page._track_list)
+        self._piste(page, "Basse")
         self._clic(page._listen_sound_button)
         self._clic(page._stop_button)
         self.assertTrue(_attendre_les_fils(lambda: True))
@@ -10466,6 +14271,876 @@ class TestLAtelierEcouteEnBoucle(EcouteCase):
                          "Ce clip est vide : dessinez-y des notes.")
         self.assertTrue(_attendre_les_fils(lambda: True))
         self.assertEqual(self.lecteur.joues, [])
+
+
+class _FauxLecteurDirect(_FauxLecteur):
+    """Un lecteur qui sait jouer une source — le moteur de mixage — : il la
+    garde, et la tire quand l'essai le demande, comme le ferait la sortie
+    audio."""
+
+    def __init__(self):
+        super().__init__()
+        self.sources = []           # chaque source jouée
+        self.refuse = False         # la sortie ne sait pas
+        self.sortis = 0             # trames tirées de la source en cours
+        self._source = None
+
+    def play_source(self, source, sample_rate=44100):
+        if self.refuse:
+            return False
+        self.sources.append(source)
+        self._source = source
+        self.sortis = 0
+        self.lu = 0.0
+        self.is_playing = True
+        return True
+
+    def tirer(self, trames=2048):
+        """La suite du son, ou ``None`` quand la source a fini."""
+        bloc = self._source.read(trames)
+        if bloc is None:
+            self.is_playing = False
+            return None
+        self.sortis += bloc.shape[0]
+        self.lu = self.sortis / 44100.0
+        return bloc
+
+    def source_position(self):
+        return self.sortis
+
+    def play_array(self, data, sample_rate, loop=False):
+        self._source = None
+        super().play_array(data, sample_rate, loop)
+
+    def stop(self):
+        super().stop()
+        self._source = None
+
+
+class TestLEcouteEnDirect(EcouteCase):
+    """Le moteur de mixage joue pendant qu'on règle : les pistes brutes se
+    calculent une fois, le lecteur tire le moteur, et ni une piste coupée
+    ni une piste isolée ne relancent de calcul."""
+
+    def setUp(self):
+        super().setUp()
+        from delugeapp.core import mixer
+
+        if not mixer.live():
+            self.skipTest("numba n'est pas installé : pas d'écoute en direct")
+        self.lecteur = _FauxLecteurDirect()
+        self.ctx.player = self.lecteur
+
+    def _en_direct(self, nombre=1):
+        self.assertTrue(_attendre_les_fils(
+            lambda: len(self.lecteur.sources) >= nombre),
+            "le moteur n'a pas été joué")
+        self.assertEqual(len(self.lecteur.sources), nombre)
+        return self.lecteur.sources[-1]
+
+    @staticmethod
+    def _crete(bloc) -> float:
+        return float(np.max(np.abs(bloc)))
+
+    def _section(self, page, projet):
+        """Lance l'écoute de la section la plus pleine."""
+        rang = atelier_core().fullest_section(projet)
+        self._onglet(page, 3)
+        self._case(page, rang, -1)
+        self._clic(page._listen_section_button)
+        return rang
+
+    def test_ecouter_charge_le_moteur_et_joue_la_source(self):
+        import copy
+        from unittest import mock
+
+        from delugeapp.core import mixer
+
+        page = self._page()
+        projet = self._composer(page)
+        piste, clip = self._clip_de(page)
+        self.assertTrue(page._can_live())
+        coeur = atelier_core()
+        vrai, recus = mixer.Engine.set_mix, []
+
+        def espion(moteur_, mix, audible=None, source=None):
+            recus.append((moteur_, copy.deepcopy(mix), audible))
+            return vrai(moteur_, mix, audible, source)
+
+        with mock.patch.object(coeur, "raw_tracks",
+                               wraps=coeur.raw_tracks) as rendus, \
+                mock.patch.object(mixer, "prepare",
+                                  wraps=mixer.prepare) as chauffe, \
+                mock.patch.object(mixer.Engine, "set_mix", espion):
+            self._clic(page._listen_clip_button)
+            moteur = self._en_direct()
+        # Ses boucles sont chargées dans le fil du rendu : c'est le fil de
+        # l'interface qui le tirera.
+        self.assertEqual(chauffe.call_count, 1)
+        # Le cache de la page suit les écoutes : un geste ne refait que ce
+        # qu'il change.
+        self.assertIs(rendus.call_args.kwargs["cache"], page._render_cache)
+        # Le moteur reçoit le mixage du projet avant de jouer ; un clip
+        # écouté seul s'entend, quoi qu'on ait coupé.
+        # (La préparation du moteur fait son propre mélange d'essai, par
+        # un autre moteur : il ne compte pas.)
+        self.assertIs(moteur, page._engine)
+        self.assertEqual([(mix, audible) for qui, mix, audible in recus
+                          if qui is moteur], [(projet.mix, None)])
+        self.assertEqual(self.lecteur.joues, [], "un son fini a été joué")
+        tempo = projet.style.tempo()
+        self.assertEqual(moteur.frames(),
+                         round(clip.bars * 4 * 60.0 / tempo * 44100))
+        bloc = self.lecteur.tirer(4096)
+        self.assertEqual(bloc.shape, (4096, 2))
+        self.assertGreater(self._crete(self.lecteur.tirer(44100)), 0.01)
+        self.assertEqual(page._heard[:3], ("clip", piste.uid, clip.key))
+        self.assertIn("Espace", self.messages[-1])
+        # La tête de lecture suit ce qui est sorti.
+        _pump(150)
+        pas = self.lecteur.lu / (60.0 / tempo / 4.0)
+        self.assertAlmostEqual(page._clip_view._playhead, pas % clip.steps,
+                               places=3)
+        # Une seconde écoute rejoue le même moteur.
+        self._clic(page._stop_button)
+        self._clic(page._listen_clip_button)
+        self.assertIs(self._en_direct(2), moteur)
+        # Une autre écoute — la section — efface la tête de lecture du
+        # clip : c'est la grille du morceau qui la porte à présent.
+        self.lecteur.tirer(8192)
+        _pump(150)
+        self.assertIsNotNone(page._clip_view._playhead)
+        self._section(page, projet)
+        self._en_direct(3)
+        self.assertIsNone(page._clip_view._playhead)
+        self.assertEqual(page._heard[0], "section")
+
+    def test_arreter_pendant_le_calcul_ne_joue_rien(self):
+        page = self._page()
+        self._composer(page)
+        self._clip_de(page)
+        self._clic(page._listen_clip_button)
+        self._clic(page._stop_button)
+        self.assertTrue(_attendre_les_fils(lambda: True))
+        _pump(100)
+        self.assertEqual(self.lecteur.sources, [])
+        self.assertFalse(page._live_playing())
+        # Arrêté, le calcul ne rend rien — et rien ne le commente.
+        self.assertNotIn("Rien à écouter ici.", self.messages)
+
+    def test_un_rendu_fini_apres_l_arret_ne_joue_pas(self):
+        """Le calcul des pistes va parfois au bout malgré l'arrêt — il
+        finissait quand on a cliqué : c'est son numéro d'écoute, dépassé,
+        qui l'empêche de jouer."""
+        from unittest import mock
+
+        from delugeapp.ui.pages import atelier as page_atelier
+
+        vrai = page_atelier._render_tracks
+
+        def sourd(passage, sd=None, loop_bars=0, cache=None,
+                  should_stop=None):
+            return vrai(passage, sd, loop_bars, cache)
+
+        page = self._page()
+        self._composer(page)
+        self._clip_de(page)
+        with mock.patch.object(page_atelier, "_render_tracks", sourd):
+            self._clic(page._listen_clip_button)
+            self._clic(page._stop_button)
+            self.assertTrue(_attendre_les_fils(lambda: True))
+            _pump(100)
+        self.assertEqual(self.lecteur.sources, [])
+        self.assertFalse(page._live_playing())
+        self.assertIsNone(page._heard)
+
+    def test_couper_et_isoler_ne_relancent_aucun_rendu(self):
+        from unittest import mock
+
+        from delugeapp.ui import tasks
+
+        page = self._page()
+        projet = self._composer(page)
+        self._section(page, projet)
+        self._en_direct()
+        self.assertGreater(self._crete(self.lecteur.tirer(44100)), 0.01)
+        coeur = atelier_core()
+        with mock.patch.object(coeur, "raw_tracks",
+                               wraps=coeur.raw_tracks) as rendus:
+            for piste in projet.tracks:
+                self._clic(page._strips[piste.uid].mute_button)
+            _pump(400)          # la minuterie de la boucle aurait sonné
+            self.assertEqual(rendus.call_count, 0)
+            self.assertEqual(tasks.active_count(), 0)
+            # Tout est coupé : la boucle tourne en silence.
+            self.lecteur.tirer(8192)
+            self.assertLess(self._crete(self.lecteur.tirer(8192)), 1e-6)
+            self.assertTrue(self.lecteur.is_playing)
+            self.assertIsNotNone(page._heard)
+            # Une piste rendue à l'écoute s'entend aussitôt.
+            self._clic(page._strips[projet.tracks[0].uid].mute_button)
+            self.lecteur.tirer(8192)
+            self.assertGreater(self._crete(self.lecteur.tirer(44100)), 1e-4)
+            # Isoler une piste coupée : elle seule s'entend.
+            basse = next(t for t in projet.tracks if t.part == "Basse")
+            vrai, recus = page._engine.set_mix, []
+            page._engine.set_mix = lambda mix, audible=None, source=None: (
+                recus.append(audible), vrai(mix, audible, source))[1]
+            self._clic(page._strips[basse.uid].solo_button)
+            self.assertEqual(recus, [{basse.uid}])
+            self._clic(page._strips[basse.uid].solo_button)
+            self.assertEqual(recus[-1], {projet.tracks[0].uid})
+            _pump(400)
+            self.assertEqual(rendus.call_count, 0)
+        self.assertEqual(len(self.lecteur.sources), 1)
+
+    def test_une_piste_coupee_avant_l_ecoute_revient_sans_rendu(self):
+        """En direct, tout est rendu — même ce qu'on a fait taire : la
+        piste rendue à l'écoute s'entend aussitôt."""
+        from unittest import mock
+
+        page = self._page()
+        projet = self._composer(page)
+        basse = next(t for t in projet.tracks if t.part == "Basse")
+        self._clic(page._strips[basse.uid].mute_button)
+        self._section(page, projet)
+        self._en_direct()
+        coeur = atelier_core()
+        with mock.patch.object(coeur, "raw_tracks",
+                               wraps=coeur.raw_tracks) as rendus:
+            # Elle seule, à présent : il faut qu'elle ait été rendue.
+            self._clic(page._strips[basse.uid].solo_button)
+            self.lecteur.tirer(8192)
+            self.assertGreater(self._crete(self.lecteur.tirer(44100)), 1e-4)
+            _pump(400)
+            self.assertEqual(rendus.call_count, 0)
+
+    def test_la_pompe_suit_la_batterie_du_passage(self):
+        from unittest import mock
+
+        from delugeapp.core import mixer
+
+        page = self._page()
+        projet = self._composer(page)
+        batterie = next(t for t in projet.tracks if t.is_drums)
+        vrai, recus = mixer.Engine.set_mix, []
+
+        def espion(moteur, mix, audible=None, source=None):
+            # La préparation du moteur fait son mélange d'essai par un
+            # autre : seul compte celui de la page.
+            if moteur is page._engine:
+                recus.append(source)
+            return vrai(moteur, mix, audible, source)
+
+        with mock.patch.object(mixer.Engine, "set_mix", espion):
+            self._section(page, projet)
+            self._en_direct()
+            self.assertEqual(recus, [batterie.uid])
+            # Un geste d'écoute le redit au moteur.
+            self._clic(page._strips[batterie.uid].mute_button)
+            self.assertEqual(recus, [batterie.uid] * 2)
+
+    def test_regler_la_console_pendant_l_ecoute_ne_relance_aucun_rendu(self):
+        """Mixer se fait en écoutant : un curseur qu'on tire s'entend à la
+        tranche de calcul suivante, sans que rien ne soit recalculé."""
+        from delugeapp.ui import tasks
+
+        page = self._page()
+        projet = self._composer(page)
+        self._section(page, projet)
+        self._en_direct()
+        self._onglet(page, 5)
+        self.assertTrue(self.lecteur.is_playing, "changer d'étape a coupé "
+                                                 "l'écoute")
+        self.lecteur.tirer(8192)
+        avant = self._crete(self.lecteur.tirer(44100))
+        self.assertGreater(avant, 0.01)
+        with self._rendus_de_boucle() as rendus:
+            # La marge de la sortie, vingt décibels plus bas.
+            _molette(page._output_strip.fader, -40)
+            self.assertEqual(projet.mix.master.gain, -32.0)
+            self.lecteur.tirer(8192)
+            apres = self._crete(self.lecteur.tirer(44100))
+            self.assertLess(apres, avant * 0.2)
+            self.assertGreater(apres, avant * 0.05)
+            # Toutes les tranches tout en bas : le silence.
+            for piste in projet.tracks:
+                _molette(page._strips[piste.uid].fader, -200)
+            self.lecteur.tirer(8192)
+            self.assertLess(self._crete(self.lecteur.tirer(8192)), 1e-6)
+            # L'une d'elles remise à 0 dB d'un double-clic, puis envoyée à
+            # la réverbération par son bouton du volet Tranche.
+            basse = next(t for t in projet.tracks if t.part == "Basse")
+            self._clic(page._strips[basse.uid].name_label)
+            _double_clic(page._strips[basse.uid].fader)
+            _molette(page._strip_knobs["reverb"], 10)
+            self.assertEqual(projet.mix.strips[basse.uid].reverb, 0.5)
+            self.lecteur.tirer(8192)
+            self.assertGreater(self._crete(self.lecteur.tirer(44100)), 1e-4)
+            _pump(400)          # la minuterie de la boucle aurait sonné
+            # Le guide, lui, remesure le mélange après un geste de console :
+            # son fil fini, aucune boucle n'a été rendue.
+            self.assertTrue(_attendre_les_fils(lambda: True))
+            self.assertEqual(rendus, [])
+            self.assertEqual(tasks.active_count(), 0)
+        self.assertFalse(page._relisten_timer.isActive())
+        self.assertEqual(len(self.lecteur.sources), 1)
+        self.assertTrue(self.lecteur.is_playing)
+
+    def test_defaire_un_geste_de_console_ne_coupe_pas_l_ecoute(self):
+        """Mixer, c'est comparer : [Défaire] et [Refaire] rendent un réglage
+        de console sans arrêter la boucle, et sans la recalculer."""
+        page = self._page()
+        projet = self._composer(page)
+        self._section(page, projet)
+        self._en_direct()
+        self._onglet(page, 5)
+        self.lecteur.tirer(8192)
+        avant = self._crete(self.lecteur.tirer(44100))
+        _molette(page._output_strip.fader, -40)
+        self.lecteur.tirer(8192)
+        self.assertLess(self._crete(self.lecteur.tirer(44100)), avant * 0.2)
+        with self._rendus_de_boucle() as rendus:
+            self._clic(page._undo_button)
+            self.assertTrue(self.lecteur.is_playing)
+            self.assertIsNotNone(page._heard)
+            self.assertEqual(page._output_strip.gain_text(), "-12,0 dB")
+            self.lecteur.tirer(8192)
+            self.assertGreater(self._crete(self.lecteur.tirer(44100)),
+                               avant * 0.5)
+            self._clic(page._redo_button)
+            self.assertTrue(self.lecteur.is_playing)
+            self.lecteur.tirer(8192)
+            self.assertLess(self._crete(self.lecteur.tirer(44100)),
+                            avant * 0.2)
+            _pump(400)          # la minuterie de la boucle aurait sonné
+            self.assertEqual(rendus, [])
+        self.assertEqual(len(self.lecteur.sources), 1)
+        # Défaire un autre geste — une piste ajoutée — arrête l'écoute,
+        # comme avant : le morceau n'est plus celui qui tourne.
+        self._clic(page._add_track_button)
+        self.assertTrue(_attendre_les_fils(lambda: True))
+        self.assertTrue(self.lecteur.is_playing)
+        self._clic(page._undo_button)
+        self.assertFalse(self.lecteur.is_playing)
+        self.assertIsNone(page._heard)
+        # [Refaire] de même : la piste revient, l'écoute relancée s'arrête.
+        self._clic(page._listen_song_button)
+        self._en_direct(2)
+        self._clic(page._redo_button)
+        self.assertFalse(self.lecteur.is_playing)
+
+    def test_les_vumetres_suivent_ce_qu_on_entend(self):
+        from delugeapp.core import mixer
+
+        page = self._page()
+        projet = self._composer(page)
+        sortie = page._output_strip
+        batterie = next(t for t in projet.tracks if t.is_drums)
+        tranche = page._strips[batterie.uid]
+        repos = (mixer.FLOOR, mixer.FLOOR)
+        self._section(page, projet)
+        self._en_direct()
+        self._onglet(page, 5)
+        self.assertEqual(sortie.meter.levels(), repos)
+
+        def ecouter(vumetres, tours=16):
+            """Tire le son par petites tranches, les vumètres suivant, et
+            rend la plus haute crête que chacun a montrée — entre deux
+            coups, celui d'une batterie est au repos."""
+            hauts = [mixer.FLOOR] * len(vumetres)
+            for _ in range(tours):
+                self.lecteur.tirer(4096)
+                _pump(40)
+                hauts = [max(haut, vumetre.levels()[0])
+                         for haut, vumetre in zip(hauts, vumetres)]
+            return hauts
+
+        crete, coups = ecouter([sortie.meter, tranche.meter])
+        self.assertGreater(crete, -40.0)
+        self.assertLessEqual(crete, 0.0)
+        self.assertGreater(coups, -40.0)
+        self.assertGreater(sortie.meter.levels()[1], -60.0)
+        self.assertNotEqual(sortie.loudness_text(), "— LUFS")
+        # Une piste coupée : son vumètre retombe, la sortie vit encore.
+        self._clic(tranche.mute_button)
+        self.lecteur.tirer(8192)
+        coups, crete = ecouter([tranche.meter, sortie.meter])
+        self.assertEqual(coups, mixer.FLOOR)
+        self.assertGreater(crete, -60.0)
+        # Un envoi : le retour de la réverbération se lit, pas celui de
+        # l'écho.
+        basse = next(t for t in projet.tracks if t.part == "Basse")
+        reverb = page._return_strips["reverb"].meter
+        echo = page._return_strips["echo"].meter
+        self.assertEqual(reverb.levels(), repos)
+        _molette(page._strips[basse.uid].send_knob, 10)
+        salle, repetitions = ecouter([reverb, echo], 24)
+        self.assertGreater(salle, -80.0)
+        self.assertEqual(repetitions, mixer.FLOOR)
+        # La marge rendue, et douze décibels de plus : le limiteur
+        # travaille, et la sortie le dit.
+        self.assertEqual(sortie.limiter_text(), "")
+        _molette(sortie.fader, 48)
+        retenues = set()
+        for _ in range(12):
+            self.lecteur.tirer(4096)
+            _pump(40)
+            retenues.add(sortie.limiter_text())
+        self.assertTrue(any(texte.startswith("limiteur -")
+                            for texte in retenues), retenues)
+        # Les vumètres datent de ce qu'on **entend** : la batterie rendue à
+        # l'écoute, puis coupée de nouveau — tant que le lecteur n'a pas
+        # sorti la coupure, son vumètre montre encore ses coups.
+        self._clic(tranche.mute_button)
+        (coups,) = ecouter([tranche.meter])
+        self.assertGreater(coups, -40.0)
+        entendu = self.lecteur.sortis
+        self._clic(tranche.mute_button)
+        self.lecteur.tirer(8192)
+        (coups,) = ecouter([tranche.meter])
+        self.assertEqual(coups, mixer.FLOOR)
+        tire = self.lecteur.sortis
+        retard = []
+        for blocs in range(1, 13):
+            self.lecteur.sortis = entendu - blocs * 2048
+            _pump(40)
+            retard.append(tranche.meter.levels()[0])
+        self.lecteur.sortis = tire
+        self.assertGreater(max(retard), -40.0)
+        self.assertTrue(page._meter_timer.isActive())
+        # À l'arrêt, tout retombe.
+        self._clic(page._stop_button)
+        _pump(120)
+        for vumetre in (sortie.meter, tranche.meter,
+                        page._strips[basse.uid].meter,
+                        page._return_strips["reverb"].meter):
+            self.assertEqual(vumetre.levels(), repos)
+        self.assertEqual(sortie.loudness_text(), "— LUFS")
+        self.assertEqual(sortie.limiter_text(), "")
+        self.assertFalse(page._meter_timer.isActive())
+
+    def test_le_morceau_entier_se_joue_depuis_la_section_choisie(self):
+        from unittest import mock
+
+        from delugeapp.core import render
+
+        page = self._page()
+        self._composer(page)
+        projet = _morceau_court(page)
+        coeur = atelier_core()
+        debut = coeur.section_frames(projet, 1)
+        fin = coeur.section_frames(projet, 2)
+        self._onglet(page, 3)
+        # Ailleurs qu'aux étapes Mixer et Masteriser, le bouton n'y est pas.
+        self.assertFalse(page._whole_button.isVisibleTo(page))
+        self._case(page, 1, -1)
+        self.assertEqual(page._section, 1)
+        self._onglet(page, 5)
+        self.assertTrue(page._whole_button.isVisibleTo(page))
+        self._clic(page._whole_button)
+        moteur = self._en_direct()
+        # Du début de la seconde section, sans boucle.
+        self.assertEqual(moteur.position(), debut)
+        self.assertEqual(page._heard[0], "song")
+        self.assertFalse(page._heard_loop)
+        self.assertIn("morceau entier", self.messages[-1])
+        # Ses pistes sont celles du morceau entier, lues sur le disque.
+        self.assertGreaterEqual(moteur.frames(), fin)
+        self.assertTrue(moteur._tracks)
+        self.assertTrue(all(isinstance(audio, np.memmap)
+                            for audio in moteur._tracks.values()))
+        self.assertGreater(self._crete(self.lecteur.tirer(22050)), 1e-3)
+        # La tête de lecture court dans la colonne de la section jouée.
+        _pump(150)
+        section, place = page._matrix.playing()
+        self.assertEqual(section, 1)
+        self.assertAlmostEqual(place, 22050 / (fin - debut), delta=0.02)
+        # Un réglage de console s'entend sans rien recalculer.
+        with mock.patch.object(render, "render_parts",
+                               wraps=render.render_parts) as rendus:
+            fort = self._crete(self.lecteur.tirer(22050))
+            _molette(page._output_strip.fader, -40)
+            self.lecteur.tirer(4096)
+            self.assertLess(self._crete(self.lecteur.tirer(22050)),
+                            fort * 0.3)
+            _pump(300)
+            self.assertEqual(rendus.call_count, 0)
+        # Jusqu'au bout : la lecture finit d'elle-même.
+        for _ in range(600):
+            if self.lecteur.tirer(8192) is None:
+                break
+        self.assertFalse(self.lecteur.is_playing)
+        _pump(150)
+        self.assertIsNone(page._heard)
+        self.assertIsNone(page._matrix.playing())
+        # Redemandé depuis la première section, à l'étape Masteriser : rien
+        # n'est recalculé, et la tête de lecture passe d'une section à
+        # l'autre.
+        self._onglet(page, 3)
+        self._case(page, 0, -1)
+        self._onglet(page, 6)
+        self.assertTrue(page._whole_button.isVisibleTo(page))
+        with mock.patch.object(render, "render_parts",
+                               wraps=render.render_parts) as rendus:
+            self._clic(page._whole_button)
+            moteur = self._en_direct(2)
+            self.assertEqual(rendus.call_count, 0)
+        self.assertEqual(moteur.position(), 0)
+        self.lecteur.tirer(4096)
+        _pump(150)
+        self.assertEqual(page._matrix.playing()[0], 0)
+        self.lecteur.tirer(debut)
+        _pump(150)
+        self.assertEqual(page._matrix.playing()[0], 1)
+        # En écoute, le niveau court du morceau se lit à côté de sa mesure.
+        self.assertIsNotNone(page._loudness.live())
+        self._clic(page._stop_button)
+        _pump(100)
+        self.assertIsNone(page._loudness.live())
+        self.assertFalse(self.lecteur.is_playing)
+
+    def test_le_morceau_entier_ne_part_pas_sans_rien_a_jouer(self):
+        page = self._page()
+        self._composer(page)
+        projet = _morceau_court(page)
+        self._onglet(page, 5)
+        for _ in list(projet.tracks):
+            self._clic(page._remove_track_button)
+        self._clic(page._whole_button)
+        self.assertTrue(_attendre_les_fils(lambda: True))
+        self.assertEqual(self.lecteur.sources, [])
+        self.assertIn("Rien ne sonne", self.messages[-1])
+
+    def test_arreter_pendant_le_calcul_du_morceau_entier(self):
+        page = self._page()
+        self._composer(page)
+        _morceau_court(page)
+        self._onglet(page, 5)
+        self._clic(page._whole_button)
+        self._clic(page._stop_button)
+        self.assertTrue(_attendre_les_fils(lambda: True))
+        _pump(100)
+        self.assertEqual(self.lecteur.sources, [])
+        self.assertIsNone(page._heard)
+
+    def test_les_vumetres_s_arretent_quand_l_application_se_ferme(self):
+        """La minuterie ne tire pas sur un contexte fermé."""
+        page = self._page()
+        projet = self._composer(page)
+        self._section(page, projet)
+        self._en_direct()
+        self.assertTrue(page._meter_timer.isActive())
+        self.ctx.closed = True
+        try:
+            _pump(120)
+            self.assertFalse(page._meter_timer.isActive())
+        finally:
+            self.ctx.closed = False
+
+    def test_tout_coupe_un_geste_ne_coupe_pas_la_boucle(self):
+        """Tout couper laisse la boucle tourner en silence ; retoucher le
+        morceau à ce moment ne l'arrête pas davantage."""
+        page = self._page()
+        projet = self._composer(page)
+        self._section(page, projet)
+        self._en_direct()
+        from unittest import mock
+
+        for piste in projet.tracks:
+            self._clic(page._strips[piste.uid].mute_button)
+        self._onglet(page, 1)
+        with mock.patch.object(page, "_play_tracks",
+                               wraps=page._play_tracks) as charges:
+            page._volume.setValue(page._volume.value() - 3)
+            self.assertTrue(page._relisten_timer.isActive())
+            # Les pistes sont refaites et rechargées : rendue à l'écoute,
+            # la piste retouchée jouera son nouveau son.
+            self.assertTrue(_attendre_les_fils(
+                lambda: charges.call_count == 1),
+                "la boucle coupée n'a pas suivi le geste")
+        self.assertTrue(self.lecteur.is_playing)
+        self.assertEqual(len(self.lecteur.sources), 1)
+        self.assertIsNotNone(page._heard)
+        self.assertNotIn("muettes", self.messages[-1])
+        self.lecteur.tirer(8192)
+        self.assertLess(self._crete(self.lecteur.tirer(8192)), 1e-6)
+        self._clic(page._strips[projet.tracks[0].uid].mute_button)
+        self.lecteur.tirer(8192)
+        self.assertGreater(self._crete(self.lecteur.tirer(44100)), 1e-4)
+
+    def test_tout_coupe_reecouter_dit_pourquoi_rien_ne_sonne(self):
+        """La boucle tourne en silence, tout coupé : la redemander ne la
+        relance pas — la page dit pourquoi l'on n'entend rien."""
+        page = self._page()
+        projet = self._composer(page)
+        self._section(page, projet)
+        self._en_direct()
+        for piste in projet.tracks:
+            self._clic(page._strips[piste.uid].mute_button)
+        self._clic(page._listen_section_button)
+        self.assertTrue(_attendre_les_fils(lambda: True))
+        _pump(100)
+        self.assertIn("muettes", self.messages[-1])
+        self.assertEqual(len(self.lecteur.sources), 1)
+        self.assertTrue(self.lecteur.is_playing)
+
+    def test_une_section_videe_pendant_la_boucle_s_arrete(self):
+        """Plus rien à faire tourner : la boucle s'arrête et le dit, au lieu
+        de jouer sans fin ce qui n'est plus dans le morceau."""
+        page = self._page()
+        projet = self._composer(page)
+        self._section(page, projet)
+        self._en_direct()
+        for _ in list(projet.tracks):
+            self._clic(page._remove_track_button)
+        self.assertEqual(projet.tracks, [])
+        self.assertTrue(_attendre_les_fils(
+            lambda: not self.lecteur.is_playing),
+            "la boucle tourne encore sur des pistes retirées")
+        self.assertIn("aucun clip", self.messages[-1])
+        self.assertIsNone(page._heard)
+        self.assertFalse(page._live_playing())
+
+    def test_dessiner_pendant_la_boucle_remplace_la_piste(self):
+        from unittest import mock
+
+        from PyQt6.QtTest import QTest
+
+        page = self._page()
+        self._composer(page)
+        _piste, clip = self._clip_de(page, "Batterie")
+        self._clic(page._listen_clip_button)
+        moteur = self._en_direct()
+        trames = moteur.frames()
+        for _ in range(10):
+            self.lecteur.tirer(2048)
+        place = moteur.position()
+        self.assertEqual(place, 20480 % trames)
+        avant = self.lecteur.tirer(trames)          # un tour, de cette place
+        self.assertEqual(moteur.position(), place)
+        vue = page._clip_view
+        libre = next(s for s in range(clip.steps)
+                     if s not in {rhythm.cell(c) for c in
+                                  clip.pattern.tracks.get("Kick", [])})
+        with mock.patch.object(page, "_play_tracks",
+                               wraps=page._play_tracks) as charges:
+            QTest.mouseClick(vue, Qt.MouseButton.LeftButton,
+                             Qt.KeyboardModifier.NoModifier,
+                             vue.cell_center("Kick", libre).toPoint())
+            _APP.processEvents()
+            self.assertTrue(_attendre_les_fils(
+                lambda: charges.call_count == 1),
+                "la boucle n'a pas été rafraîchie")
+        # Ni relance ni retour au début : la boucle garde sa mesure.
+        self.assertEqual(len(self.lecteur.sources), 1)
+        self.assertEqual(moteur.position(), place)
+        self.assertTrue(self.lecteur.is_playing)
+        apres = self.lecteur.tirer(trames)
+        self.assertFalse(np.allclose(apres, avant, atol=1e-4),
+                         "le coup dessiné ne s'entend pas")
+
+    def test_une_boucle_d_une_autre_longueur_repart(self):
+        page = self._page()
+        self._composer(page)
+        _piste, clip = self._clip_de(page, "Basse")
+        self._clic(page._listen_clip_button)
+        moteur = self._en_direct()
+        trames = moteur.frames()
+        self.lecteur.tirer(8192)
+        self._clic(page._double_clip_button)
+        self.assertIs(self._en_direct(2), moteur)
+        self.assertEqual(clip.bars, 8)
+        self.assertAlmostEqual(moteur.frames(), 2 * trames, delta=1)
+        self.assertEqual(moteur.position(), 0)
+        self.assertEqual(self.lecteur.sortis, 0)
+
+    def test_arreter_arrete_la_source(self):
+        page = self._page()
+        self._composer(page)
+        self._clip_de(page)
+        self._clic(page._listen_clip_button)
+        self._en_direct()
+        self.assertTrue(page._live_playing())
+        arrets = self.lecteur.arrets
+        self._clic(page._stop_button)
+        self.assertFalse(self.lecteur.is_playing)
+        self.assertEqual(self.lecteur.arrets, arrets + 1)
+        self.assertIsNone(page._heard)
+        self.assertIsNone(page._clip_view._playhead)
+        self.assertFalse(page._live_playing())
+
+    def test_sans_boucle_l_ecoute_finit_d_elle_meme(self):
+        page = self._page()
+        projet = self._composer(page)
+        _piste, clip = self._clip_de(page)
+        self._clic(page._loop_button)
+        self._clic(page._listen_clip_button)
+        moteur = self._en_direct()
+        mesure = round(clip.bars * 4 * 60.0 / projet.style.tempo() * 44100)
+        self.assertGreater(moteur.frames(), mesure,
+                           "la queue du son a été coupée")
+        total = 0
+        for _ in range(4000):
+            bloc = self.lecteur.tirer(4096)
+            if bloc is None:
+                break
+            total += bloc.shape[0]
+        self.assertFalse(self.lecteur.is_playing, "la lecture ne finit pas")
+        self.assertGreaterEqual(total, moteur.frames())
+        _pump(150)
+        self.assertIsNone(page._heard)
+        self.assertFalse(page._live_playing(),
+                         "la page croit que le moteur joue encore")
+
+    def test_le_clip_ecoute_sonne_meme_si_sa_piste_est_coupee(self):
+        page = self._page()
+        projet = self._composer(page)
+        piste, _clip = self._clip_de(page)
+        from unittest import mock
+
+        from delugeapp.core import mixer
+
+        for autre in projet.tracks:
+            self._clic(page._strips[autre.uid].mute_button)
+        self._clic(page._context_button)
+        vrai, recus = mixer.Engine.set_mix, []
+
+        def espion(moteur, mix, audible=None, source=None):
+            if moteur is page._engine:
+                recus.append(audible)
+            return vrai(moteur, mix, audible, source)
+
+        with mock.patch.object(mixer.Engine, "set_mix", espion):
+            self._clic(page._listen_clip_button)
+            self._en_direct()
+        # Dès le chargement : lui seul, les autres pistes restent coupées.
+        self.assertEqual(recus, [{piste.uid}])
+        self.lecteur.tirer(8192)
+        self.assertGreater(self._crete(self.lecteur.tirer(44100)), 1e-4)
+        # Seul, aussi.
+        self._clic(page._stop_button)
+        self._clic(page._context_button)
+        self._clic(page._listen_clip_button)
+        self._en_direct(2)
+        self.lecteur.tirer(8192)
+        self.assertGreater(self._crete(self.lecteur.tirer(44100)), 1e-4)
+        self.assertEqual(page._heard[1], piste.uid)
+
+    def test_une_section_toute_coupee_ne_part_pas(self):
+        page = self._page()
+        projet = self._composer(page)
+        for piste in projet.tracks:
+            self._clic(page._strips[piste.uid].mute_button)
+        self._section(page, projet)
+        self.assertTrue(_attendre_les_fils(lambda: True))
+        self.assertEqual(self.lecteur.sources, [])
+        self.assertIn("muettes", self.messages[-1])
+
+    def test_une_sortie_qui_ne_sait_pas_le_passage_se_calcule(self):
+        """PortAudio refuse, ou la sortie joue un fichier entier : le même
+        son, calculé avant d'être joué."""
+        from delugeapp.core import mixdsp
+
+        page = self._page()
+        self._composer(page)
+        self._clip_de(page)
+        self._clic(page._listen_clip_button)
+        moteur = self._en_direct()
+        trames = moteur.frames()
+        retard = mixdsp.Limiter.LOOKAHEAD
+        direct = np.concatenate([self.lecteur.tirer(4096) for _ in range(
+            (retard + 2 * trames) // 4096 + 1)])[
+                retard + trames:retard + 2 * trames]
+        self._clic(page._stop_button)
+        self.lecteur.refuse = True
+        self._clic(page._listen_clip_button)
+        calcule, boucle = self._joue()
+        self.assertTrue(boucle)
+        self.assertEqual(len(self.lecteur.sources), 1)
+        self.assertEqual(calcule.shape, direct.shape)
+        self.assertLess(float(np.max(np.abs(calcule - direct))), 1e-6)
+        self.assertFalse(page._live_playing())
+        # On ne le lui redemande pas : l'écoute suivante se calcule
+        # d'emblée, sans passer par les pistes brutes seules.
+        self.assertFalse(page._can_live())
+        self.lecteur.refuse = False
+        self._clic(page._stop_button)
+        self._clic(page._listen_clip_button)
+        self.assertTrue(_attendre_les_fils(
+            lambda: len(self.lecteur.joues) == 2))
+        self.assertEqual(len(self.lecteur.sources), 1)
+
+    def test_le_morceau_entier_refuse_par_la_sortie_part_de_la_section(self):
+        """La sortie refuse la source au moment de jouer le morceau entier :
+        il se calcule — depuis la section choisie, pas depuis le début."""
+        from unittest import mock
+
+        from delugeapp.core import mixer
+
+        page = self._page()
+        self._composer(page)
+        projet = _morceau_court(page)
+        debut = atelier_core().section_frames(projet, 1)
+        self._onglet(page, 3)
+        self._case(page, 1, -1)
+        self._onglet(page, 5)
+        self.lecteur.refuse = True
+        with mock.patch.object(mixer, "bounce", wraps=mixer.bounce) as mixes:
+            self._clic(page._whole_button)
+            audio, boucle = self._joue()
+        self.assertFalse(boucle)
+        self.assertEqual(self.lecteur.sources, [])
+        # Le mixage n'a reçu que la suite des pistes, à sa longueur.
+        (appel,) = mixes.call_args_list
+        entier = max(a.shape[0] for a in page._engine._tracks.values())
+        self.assertEqual(max(a.shape[0] for a in appel.args[0].values()),
+                         entier - debut)
+        self.assertEqual(appel.kwargs["frames"], entier - debut)
+        # L'espion lâche les pistes qu'il a vues passer : la page doit
+        # pouvoir rendre leurs fichiers.
+        del appel
+        mixes.reset_mock()
+        self.assertGreater(float(np.abs(audio[:22050]).max()), 1e-3)
+        # La tête de lecture part de la section choisie.
+        self.assertEqual(page._heard[0], "song")
+        self.lecteur.lu = 0.2
+        _pump(150)
+        self.assertEqual(page._matrix.playing()[0], 1)
+
+    def test_le_repli_respecte_les_pistes_coupees(self):
+        page = self._page()
+        projet = self._composer(page)
+        batterie = next(t for t in projet.tracks if t.is_drums)
+        self._clic(page._strips[batterie.uid].mute_button)
+        self.lecteur.refuse = True
+        self._section(page, projet)
+        sans, _boucle = self._joue()
+        self.assertEqual(self.lecteur.sources, [])
+        self._clic(page._stop_button)
+        self._clic(page._strips[batterie.uid].mute_button)
+        self._clic(page._listen_section_button)
+        self.assertTrue(_attendre_les_fils(
+            lambda: len(self.lecteur.joues) == 2))
+        avec = self.lecteur.joues[-1][0]
+        self.assertEqual(sans.shape, avec.shape)
+        self.assertFalse(np.allclose(sans, avec, atol=1e-4),
+                         "la batterie coupée s'entend au repli")
+
+    def test_sans_numba_le_passage_se_calcule(self):
+        from unittest import mock
+
+        from delugeapp.core import mixer
+
+        page = self._page()
+        self._composer(page)
+        self._clip_de(page)
+        with mock.patch.object(mixer, "live", return_value=False):
+            self.assertFalse(page._can_live())
+            self._clic(page._listen_clip_button)
+            self._joue()
+        self.assertEqual(self.lecteur.sources, [])
+        self.assertEqual(len(self.lecteur.joues), 1)
 
 
 class TestLaBoucleSuitCeQuOnChange(EcouteCase):
@@ -10557,6 +15232,85 @@ class TestLaBoucleSuitCeQuOnChange(EcouteCase):
                         float(np.abs(avant).max()) * 0.6)
         self.assertEqual(len(self.lecteur.joues), 1)
 
+    def test_sans_direct_le_morceau_entier_se_calcule(self):
+        """Une sortie qui ne joue que des sons finis : le morceau est mixé
+        d'avance, depuis la section choisie, et joué une fois."""
+        from unittest import mock
+
+        from delugeapp.core import mixer
+
+        espion = mock.patch.object(mixer, "bounce", wraps=mixer.bounce)
+        mixes = espion.start()
+        self.addCleanup(espion.stop)
+        page = self._page()
+        self._composer(page)
+        projet = _morceau_court(page)
+        coeur = atelier_core()
+        debut = coeur.section_frames(projet, 1)
+        fin = coeur.section_frames(projet, 2)
+        self._onglet(page, 3)
+        self._case(page, 1, -1)
+        self._onglet(page, 5)
+        self._clic(page._whole_button)
+        audio, boucle = self._joue()
+        self.assertFalse(boucle)
+        self.assertGreaterEqual(audio.shape[0], fin - debut)
+        self.assertLess(audio.shape[0], fin - debut + 12 * 44100)
+        self.assertGreater(float(np.abs(audio[:22050]).max()), 1e-3)
+        self.assertEqual(page._heard[0], "song")
+        # La tête de lecture part de la section choisie, pas du début.
+        self.lecteur.lu = 0.2
+        _pump(150)
+        self.assertEqual(page._matrix.playing()[0], 1)
+        # Depuis la première section : tout le morceau.
+        self._onglet(page, 3)
+        self._case(page, 0, -1)
+        self._onglet(page, 5)
+        self._clic(page._whole_button)
+        self.assertTrue(_attendre_les_fils(
+            lambda: len(self.lecteur.joues) == 2))
+        entier = self.lecteur.joues[-1][0]
+        self.assertGreaterEqual(entier.shape[0], fin)
+        self.lecteur.lu = 0.2
+        _pump(150)
+        self.assertEqual(page._matrix.playing()[0], 0)
+        # Depuis la seconde section, le mixage n'avait reçu que la suite des
+        # pistes : il y manquait exactement la première.
+        longueurs = [max(a.shape[0] for a in appel.args[0].values())
+                     for appel in mixes.call_args_list]
+        self.assertEqual(len(longueurs), 2)
+        self.assertEqual(longueurs[1] - longueurs[0], debut)
+        # L'espion lâche les pistes qu'il a vues passer : la page doit
+        # pouvoir rendre leurs fichiers.
+        mixes.reset_mock()
+
+    def test_un_geste_de_console_refait_la_boucle(self):
+        """Sans écoute en direct — une sortie qui ne joue que des sons
+        finis —, un curseur de la console refait le rendu de la boucle, qui
+        garde sa mesure."""
+        page = self._page()
+        projet = self._composer(page)
+        self._clip_de(page, "Basse")
+        self._clic(page._listen_clip_button)
+        avant, _boucle = self._joue()
+        self._onglet(page, 5)
+        basse = next(t for t in projet.tracks if t.part == "Basse")
+        _molette(page._strips[basse.uid].fader, -24)
+        self.assertEqual(projet.mix.strips[basse.uid].gain, -12.0)
+        apres = self._remplace()
+        self.assertEqual(apres.shape, avant.shape)
+        self.assertLess(float(np.abs(apres).max()),
+                        float(np.abs(avant).max()) * 0.5)
+        self.assertEqual(len(self.lecteur.joues), 1)
+        # [Défaire] refait la boucle au niveau d'avant, sans l'arrêter.
+        arrets = self.lecteur.arrets
+        self._clic(page._undo_button)
+        rendue = self._remplace(2)
+        self.assertTrue(np.allclose(rendue, avant, atol=1e-6))
+        self.assertTrue(self.lecteur.is_playing)
+        self.assertEqual(len(self.lecteur.joues), 1)
+        self.assertEqual(self.lecteur.arrets, arrets)
+
     def test_doubler_le_clip_relance_la_boucle_a_sa_nouvelle_longueur(self):
         page = self._page()
         self._composer(page)
@@ -10599,6 +15353,38 @@ class TestLaBoucleSuitCeQuOnChange(EcouteCase):
         self.assertFalse(self.lecteur.is_playing)
         self.assertIsNone(page._heard)
 
+    def test_la_boucle_n_a_qu_un_reglage_sous_ses_trois_boutons(self):
+        """Dans la barre du morceau, au volet Notes, à l'étape Structurer."""
+        page = self._page()
+        self._composer(page)
+        boutons = (page._loop_song_button, page._loop_button,
+                   page._loop_section_button)
+        self.assertEqual([b.isChecked() for b in boutons], [True] * 3)
+        self._clic(page._loop_song_button)
+        self.assertEqual([b.isChecked() for b in boutons], [False] * 3)
+        self.assertFalse(page._loop_on)
+        self.assertIn("une fois", self.messages[-1])
+        self._clic(page._loop_section_button)
+        self.assertEqual([b.isChecked() for b in boutons], [True] * 3)
+        self._clic(page._loop_button)
+        self.assertEqual([b.isChecked() for b in boutons], [False] * 3)
+
+    def test_la_barre_du_morceau_fait_ecouter_la_section_choisie(self):
+        page = self._page()
+        projet = self._composer(page)
+        colonne = next(i for i, s in enumerate(projet.sections) if i > 0
+                       and any(s.cells.values()))
+        self._onglet(page, 3)
+        self._case(page, colonne, -1)
+        self._onglet(page, 5)
+        self._clic(page._listen_song_button)
+        self._joue()
+        self.assertEqual(page._heard[:2], ("section", colonne))
+        self.assertIn(projet.sections[colonne].name, self.messages[-1])
+        # Le carré de la barre l'arrête.
+        self._clic(page._stop_button)
+        self.assertFalse(self.lecteur.is_playing)
+
     def test_quitter_l_atelier_arrete_sa_boucle(self):
         page = self._page()
         self._composer(page)
@@ -10638,9 +15424,2979 @@ class TestLaBoucleSuitCeQuOnChange(EcouteCase):
         self.assertFalse(self.lecteur.is_playing)
 
 
+class TestLeGuideDansLAtelier(EcouteCase):
+    """Le guide lit le morceau ouvert, fait entendre ses corrections sur une
+    copie, les garde d'un geste que [Défaire] rend, apprend ce qui est
+    voulu, et montre dans le rouleau ce qu'il désigne — tout en cliquant
+    dans son panneau."""
+
+    def _ouvrir(self, page, projet, vue=2, largeur=1320):
+        """Pose un projet d'essai dans l'atelier, comme le ferait l'ouverture
+        d'un morceau — dans une fenêtre large, guide ouvert."""
+        page.resize(largeur, 780)
+        _APP.processEvents()
+        page._set_project(projet)
+        page.show_step(vue)
+        _APP.processEvents()
+        self.assertFalse(page._guide.is_collapsed())
+        return page._guide
+
+    def _constat(self, page, verdict):
+        return next(f for f in page._bilan.findings if f.verdict == verdict)
+
+    @staticmethod
+    def _notes(projet):
+        return [(t.part, c.key, sorted((e.start, e.length, e.note)
+                                       for e in c.events))
+                for t in projet.tracks for c in t.clips]
+
+    def test_sans_morceau_le_guide_attend(self):
+        page = self._page()
+        self.assertIsNone(page._bilan)
+        self.assertIn("attend", page._guide.status_text())
+        self.assertEqual(page._guide.cards(), [])
+        self.assertEqual(page._ribbon.buttons[0].status(), "à commencer")
+        self.assertFalse(page._ribbon.buttons[0].is_done())
+        self.assertFalse(page._next_button.isEnabled())
+
+    def test_le_guide_montre_d_abord_ce_qui_regarde_l_etape(self):
+        page = self._page()
+        panneau = self._ouvrir(page, aides_guide.basse_contre_arpege())
+
+        def premiere():
+            cartes = panneau.cards() + panneau.advice_cards()
+            return min(cartes,
+                       key=lambda c: c.mapTo(panneau, QPoint(0, 0)).y())
+
+        # À l'étape Développer, ce qui accroche dans les notes.
+        self.assertIn(premiere(), panneau.cards())
+        # À l'étape Structurer, ce qu'elle propose : la structure.
+        self._onglet(page, 3)
+        _APP.processEvents()
+        self.assertIn(premiere(), panneau.advice_cards())
+
+    def test_le_guide_se_refait_sans_ouvrir_de_fenetre(self):
+        """Cf. ``_fenetres_montrees`` : la page garde la main, et Ctrl+Z."""
+        page = self._page()
+        self._ouvrir(page, aides_guide.figure_transposee())
+        fenetre = [page.window()]
+        for montage in (aides_guide.basse_contre_arpege,
+                        aides_guide.gamme_d_usine,
+                        aides_guide.figure_transposee):
+            self.assertEqual(_fenetres_montrees(
+                lambda m=montage: page._set_project(m()), fenetre), [],
+                montage.__name__)
+            for vue in (3, 5, 2):
+                self.assertEqual(_fenetres_montrees(
+                    lambda v=vue: self._onglet(page, v), fenetre), [],
+                    "%s, vue %d" % (montage.__name__, vue))
+
+    def test_le_guide_lit_le_morceau_des_qu_il_est_la(self):
+        from delugeapp.core import guide
+
+        page = self._page()
+        panneau = self._ouvrir(page, aides_guide.basse_contre_arpege())
+        self.assertIsNotNone(page._bilan)
+        constat = self._constat(page, guide.LISTEN)
+        self.assertEqual([c.ident for c in panneau.cards()],
+                         [f.ident for f in page._bilan.findings])
+        self.assertEqual(panneau.card(constat.ident).title_label.text(),
+                         "Sib contre Si")
+        self.assertEqual(panneau.facts(),
+                         ["ton La mineur", "72 BPM", "jeu calé", "3 pistes"])
+        # Le ruban dit où en est chaque étape.
+        etapes = page._ribbon.buttons
+        self.assertTrue(etapes[0].is_done())
+        self.assertEqual(etapes[1].status(), "1 point à voir")
+        self.assertFalse(etapes[1].is_done())
+        self.assertEqual(etapes[2].status(), "une seule section")
+        # Le rouleau dore la tonique du ton entendu, pas celle de la gamme
+        # d'usine que le morceau déclare.
+        self.assertEqual(page._clip_view.key(), (9, "mineur"))
+        self.assertIn("Structurer", panneau.next_label.text())
+
+    def test_un_morceau_compose_a_son_guide_aussi(self):
+        page = self._page()
+        self._composer(page)
+        self.assertIsNotNone(page._bilan)
+        self.assertNotIn("attend", page._guide.status_text())
+        etapes = page._ribbon.buttons
+        self.assertTrue(etapes[0].is_done())
+        self.assertTrue(etapes[2].is_done(), "un morceau composé a ses "
+                                             "sections")
+        self.assertIn("sections", etapes[2].status())
+        self.assertEqual(page._clip_view.key(),
+                         (page._project.style.root % 12,
+                          page._project.style.scale))
+
+    def test_un_geste_refait_le_bilan_un_instant_apres(self):
+        """Le guide ne recalcule pas à chaque clic : un instant après le
+        dernier geste, une fois."""
+        from unittest import mock
+
+        from delugeapp.core import guide
+
+        page = self._page()
+        self._ouvrir(page, aides_guide.basse_contre_arpege())
+        self._piste(page, "Basse")
+        self.assertFalse(any(f.kind == "registre"
+                             for f in page._bilan.findings))
+        with mock.patch.object(guide, "analyse",
+                               wraps=guide.analyse) as analyse:
+            self._clic(page._octave_up_button)
+            self._clic(page._octave_up_button)
+            self.assertTrue(page._guide_timer.isActive())
+            self.assertEqual(analyse.call_count, 0,
+                             "le bilan n'attend pas la fin des gestes")
+            _pump(page._guide_timer.interval() + 150)
+            self.assertEqual(analyse.call_count, 1)
+        self.assertFalse(page._guide_timer.isActive())
+        # Deux octaves plus haut, la basse n'est plus dans le grave : le
+        # guide le relève.
+        self.assertTrue(any(f.kind == "registre"
+                            for f in page._bilan.findings),
+                        [f.kind for f in page._bilan.findings])
+        self.assertTrue(any(c.finding.kind == "registre"
+                            for c in page._guide.cards()))
+
+    def test_ecouter_une_correction_ne_change_pas_le_projet(self):
+        from delugeapp.core import guide
+
+        page = self._page()
+        projet = aides_guide.basse_contre_arpege()
+        # Une section de huit mesures : le passage du constat n'en est que
+        # deux.
+        projet.sections[0].bars = 8
+        panneau = self._ouvrir(page, projet)
+        constat = self._constat(page, guide.LISTEN)
+        carte = panneau.card(constat.ident)
+        avant = self._notes(projet)
+        gestes = len(page._undo_stack)
+
+        self._clic(carte.listen_buttons[""])
+        tel_quel, _boucle = self._joue()
+        self.assertIn("Tel quel", self.messages[-1])
+        self.assertIn("mesures 1 à 2", self.messages[-1])
+        del self.lecteur.joues[:]
+        self._clic(carte.listen_buttons["ton"])
+        corrige, _boucle = self._joue()
+        self.assertIn("Jouer Si", self.messages[-1])
+        self.assertIn("rien n'est changé", self.messages[-1])
+
+        self.assertEqual(tel_quel.shape, corrige.shape)
+        self.assertFalse(np.array_equal(tel_quel, corrige),
+                         "la correction ne s'entend pas")
+        self.assertEqual(self._notes(projet), avant, "le projet a bougé")
+        self.assertIs(page._project, projet)
+        self.assertEqual(len(page._undo_stack), gestes)
+        self.assertEqual(int(projet.edits), 0)
+        # Le passage écouté est celui du constat : deux mesures, pas huit.
+        tempo = projet.style.tempo()
+        self.assertLessEqual(len(tel_quel) / 44100.0,
+                             2 * 4 * 60.0 / tempo + 3.0)
+
+    def test_le_passage_ecoute_commence_ou_le_constat_le_dit(self):
+        from unittest import mock
+
+        from delugeapp.core import atelier, guide
+
+        page = self._page()
+        projet = aides_guide.basse_contre_arpege()
+        projet.sections[0].bars = 8
+        panneau = self._ouvrir(page, projet)
+        constat = self._constat(page, guide.LISTEN)
+        carte = panneau.card(constat.ident)
+        with mock.patch.object(guide, "listen_span",
+                               return_value=(0, 3, 2)), \
+                mock.patch.object(atelier, "section_parts",
+                                  wraps=atelier.section_parts) as parties:
+            self._clic(carte.listen_buttons["ton"])
+        self._joue()
+        self.assertIn("mesures 4 à 5", self.messages[-1])
+        appel = parties.call_args
+        self.assertEqual((appel.kwargs["first"], appel.kwargs["max_bars"]),
+                         (3, 2))
+        # Les notes entendues sont celles de la copie corrigée.
+        self.assertIsNot(appel.args[0], projet)
+
+    def test_garder_une_correction_change_le_projet_et_defaire_le_rend(self):
+        from delugeapp.core import guide
+
+        page = self._page()
+        projet = aides_guide.basse_contre_arpege()
+        panneau = self._ouvrir(page, projet)
+        constat = self._constat(page, guide.LISTEN)
+        avant = self._notes(projet)
+        self._clic(panneau.card(constat.ident).keep_button)
+        self.assertNotEqual(self._notes(page._project), avant)
+        self.assertIsNone(panneau.card(constat.ident),
+                          "le constat corrigé est encore là")
+        self.assertFalse(any(f.ident == constat.ident
+                             for f in page._bilan.findings))
+        self.assertIn("Jouer Si", self.messages[-1])
+        self.assertIn("correction du guide", page._undo_button.toolTip())
+        # Un geste comme un autre : [Défaire] le rend, et le constat avec.
+        self._clic(page._undo_button)
+        self.assertEqual(self._notes(page._project), avant)
+        self.assertIsNotNone(page._guide.card(constat.ident))
+        self._clic(page._redo_button)
+        self.assertNotEqual(self._notes(page._project), avant)
+
+    def test_c_est_voulu_retire_la_carte_et_l_ecrit_en_memoire(self):
+        import json
+
+        from delugeapp.core import guide
+        from delugeapp.ui.pages.atelier import guide_path
+
+        page = self._page()
+        projet = aides_guide.basse_contre_arpege()
+        panneau = self._ouvrir(page, projet)
+        constat = self._constat(page, guide.LISTEN)
+        self.assertFalse(guide_path().exists())
+        self._clic(panneau.card(constat.ident).meant_button)
+        self.assertIsNone(panneau.card(constat.ident))
+        self.assertIn(constat.ident, page._project.guide_ok)
+        self.assertIn("voulu", self.messages[-1])
+        # La mémoire du guide est dans le dossier de configuration — celui
+        # du test, pas celui de l'utilisateur.
+        self.assertEqual(guide_path().parent,
+                         Path(self._config_mod.CONFIG_DIR))
+        memoire = json.loads(guide_path().read_text(encoding="utf-8"))
+        self.assertEqual(memoire["voulus"], {constat.kind: 1})
+        # Il ne revient pas au bilan suivant.
+        self._piste(page, "Basse")
+        self._clic(page._copy_clip_button)
+        _pump(page._guide_timer.interval() + 150)
+        self.assertIsNone(page._guide.card(constat.ident))
+        self.assertFalse(any(f.ident == constat.ident
+                             for f in page._bilan.findings))
+
+    def test_choisir_un_constat_le_montre_dans_le_rouleau(self):
+        from delugeapp.core import guide
+
+        page = self._page()
+        projet = aides_guide.basse_contre_arpege()
+        panneau = self._ouvrir(page, projet, vue=3)
+        constat = self._constat(page, guide.LISTEN)
+        self.assertEqual(page._clip_view.marks(), ([], ""))
+        self._clic_carte(panneau.card(constat.ident))
+        # Sa piste, son clip, au volet Notes.
+        self.assertEqual(page.current_step(), 2)
+        self.assertEqual((page._track().uid, page._clip().key),
+                         (constat.uid, constat.clip))
+        self.assertEqual(page._matrix.track(), constat.uid)
+        marques, mot = page._clip_view.marks()
+        self.assertEqual(sorted(marques), sorted(constat.notes))
+        self.assertEqual(mot, constat.title)
+        self.assertEqual(len(page._clip_view.mark_rects()),
+                         len(constat.notes))
+        # L'autre piste en cause paraît en fantôme.
+        self.assertIsNotNone(constat.other)
+        self.assertTrue(page._clip_view.ghost_rects())
+        # Un geste dans le clip ne les efface pas.
+        self._clic(page._copy_clip_button)
+        self._choisir(page._clip_list, 0)
+        self.assertTrue(page._clip_view.mark_rects())
+        # Un second clic sur la carte les retire.
+        self._clic_carte(page._guide.card(constat.ident))
+        self.assertEqual(page._clip_view.marks(), ([], ""))
+        self.assertEqual(page._clip_view.ghost_rects(), [])
+
+    def _clic_carte(self, carte):
+        with self.assertNoLogs("delugeapp.ui", level="ERROR"):
+            _clic_gauche(carte.title_label)
+
+    def test_un_autre_clip_ne_porte_pas_les_marques(self):
+        from delugeapp.core import guide
+
+        page = self._page()
+        panneau = self._ouvrir(page, aides_guide.basse_contre_arpege())
+        constat = self._constat(page, guide.LISTEN)
+        self._clic_carte(panneau.card(constat.ident))
+        self.assertTrue(page._clip_view.mark_rects())
+        autre = next(t for t in page._project.tracks
+                     if t.uid != constat.uid and not t.is_drums)
+        self._piste(page, autre.part)
+        self.assertEqual(page._clip_view.marks(), ([], ""))
+        self._piste(page, page._project.track(constat.uid).part)
+        self._choisir(page._clip_list, 0)
+        self.assertTrue(page._clip_view.mark_rects(),
+                        "revenu au clip du constat, ses marques aussi")
+
+    def test_un_conseil_s_ecoute_sur_une_copie_puis_se_garde(self):
+        page = self._page()
+        projet = aides_guide.figure_transposee()
+        panneau = self._ouvrir(page, projet)
+        carte = panneau.advice_card("partie:Basse")
+        self.assertIsNotNone(carte)
+        pistes = len(projet.tracks)
+        self._clic(carte.listen_buttons["option2"])
+        seconde, _boucle = self._joue()
+        self.assertEqual(len(page._project.tracks), pistes,
+                         "écouter une proposition a changé le morceau")
+        # La basse proposée s'entend, avec son son : deux propositions ne
+        # sonnent pas pareil, ni comme le morceau sans elles.
+        del self.lecteur.joues[:]
+        self._clic(carte.listen_buttons["option1"])
+        premiere, _boucle = self._joue()
+        self.assertEqual(premiere.shape, seconde.shape)
+        self.assertFalse(np.array_equal(premiere, seconde))
+        del self.lecteur.joues[:]
+        self._clic(page._listen_song_button)
+        sans, _boucle = self._joue()
+        self.assertFalse(sans.shape == seconde.shape
+                         and np.array_equal(sans, seconde))
+        self._clic(carte.listen_buttons["option2"])
+        self.assertEqual(len(page._undo_stack), 0)
+        self.assertIn("rien n'est changé", self.messages[-1])
+        self._clic(carte.keep_button)
+        self.assertEqual(len(page._project.tracks), pistes + 1)
+        neuve = page._project.tracks[-1]
+        self.assertEqual(neuve.part, "Basse")
+        self.assertEqual(page._track().uid, neuve.uid,
+                         "la piste proposée est choisie")
+        self.assertTrue(all(s.cells.get(neuve.uid)
+                            for s in page._project.sections))
+        self.assertIsNone(page._guide.advice_card("partie:Basse"))
+        self.assertIn("proposition du guide", page._undo_button.toolTip())
+        self._clic(page._undo_button)
+        self.assertEqual(len(page._project.tracks), pistes)
+        self.assertIsNotNone(page._guide.advice_card("partie:Basse"))
+
+    def test_regler_la_gamme_se_garde_et_l_etape_idee_suit(self):
+        from delugeapp.core import guide
+
+        page = self._page()
+        projet = aides_guide.gamme_d_usine()
+        panneau = self._ouvrir(page, projet)
+        constat = self._constat(page, guide.SETTING)
+        avant = self._notes(projet)
+        self._clic(panneau.card(constat.ident).keep_button)
+        self.assertEqual((page._project.style.root % 12,
+                          page._project.style.scale), (5, "mineur"))
+        self.assertEqual(self._notes(page._project), avant,
+                         "régler la gamme a touché une note")
+        self.assertEqual(page._root.currentData() % 12, 5)
+        self.assertEqual(page._scale.currentData(), "mineur")
+        self.assertIsNone(page._guide.card(constat.ident))
+        self.assertIn("Fa mineur", " ".join(page._song_bar.summary()))
+        self._clic(page._undo_button)
+        self.assertEqual((page._project.style.root % 12,
+                          page._project.style.scale), (0, "majeur"))
+        self.assertEqual(page._scale.currentData(), "majeur")
+
+    def test_quand_rien_n_accroche_le_guide_le_dit_et_mene_a_la_suite(self):
+        page = self._page()
+        projet = aides_guide.projet(
+            [("Batterie", 1, {"KICK": [0, 4, 8, 12]}),
+             ("Basse", 1, aides_guide.notes(*[(p, 2, 36) for p in
+                                              range(0, 16, 4)])),
+             ("Accords", 1, aides_guide.notes((0, 16, 60), (0, 16, 64),
+                                              (0, 16, 67))),
+             ("Mélodie", 1, aides_guide.notes((0, 4, 72), (4, 4, 74),
+                                              (8, 8, 76)))])
+        panneau = self._ouvrir(page, projet, vue=5)
+        self.assertEqual(panneau.cards(), [])
+        self.assertEqual(panneau.advice_cards(), [])
+        # À l'étape Mixer, le mélange se mesure : tant que ses points
+        # attendent, le guide ne dit pas que tout tient debout.
+        self.assertIsNotNone(page._mix_worker)
+        self.assertFalse(panneau.calm_label.isVisibleTo(page))
+        self.assertIn("pas encore mesuré", panneau.status_text())
+        self.assertIn("Masteriser", panneau.next_label.text())
+        self._clic(page._next_button)
+        self.assertEqual(page.current_stage(), 4)
+        # À la dernière étape, plus de suite — et rien à mesurer : rien
+        # n'accroche, le guide le dit.
+        self._onglet(page, 4)
+        self.assertFalse(page._next_button.isEnabled())
+        self.assertEqual(panneau.cards(), [])
+        self.assertTrue(panneau.calm_label.isVisibleTo(page))
+        self.assertIn("Rien n'accroche", panneau.calm_label.text())
+
+    def test_les_conseils_suivent_l_etape(self):
+        page = self._page()
+        panneau = self._ouvrir(page, aides_guide.figure_transposee())
+        self.assertIn("partie:Basse",
+                      [c.ident for c in panneau.advice_cards()])
+        self._onglet(page, 3)
+        self.assertEqual([c.ident for c in panneau.advice_cards()],
+                         ["structure"])
+        self._onglet(page, 5)
+        self.assertEqual(panneau.advice_cards(), [])
+
+    def test_garder_la_structure_proposee(self):
+        page = self._page()
+        projet = aides_guide.figure_transposee()
+        panneau = self._ouvrir(page, projet, vue=3)
+        carte = panneau.advice_card("structure")
+        self.assertEqual(len(projet.sections), 1)
+        self._clic(carte.listen_buttons["courte"])
+        self._joue()
+        self.assertEqual(len(page._project.sections), 1)
+        self._clic(carte.keep_button)
+        self.assertGreater(len(page._project.sections), 3)
+        self.assertTrue(page._ribbon.buttons[2].is_done())
+        self.assertIsNone(page._guide.advice_card("structure"))
+        self._clic(page._undo_button)
+        self.assertEqual(len(page._project.sections), 1)
+
+    def test_une_demande_perimee_ne_casse_rien(self):
+        """Le bilan a changé entre l'affichage et le clic : le constat
+        n'existe plus."""
+        page = self._page()
+        panneau = self._ouvrir(page, aides_guide.basse_contre_arpege())
+        gestes = len(page._undo_stack)
+        with self.assertNoLogs("delugeapp.ui", level="ERROR"):
+            panneau.applyRequested.emit("constat disparu", "ton")
+            panneau.listenRequested.emit("constat disparu", "")
+            panneau.meantRequested.emit("constat disparu")
+            panneau.adviceRequested.emit("conseil disparu", "option1")
+            panneau.selected.emit("constat disparu")
+            _APP.processEvents()
+        self.assertEqual(len(page._undo_stack), gestes)
+        self.assertEqual(self.lecteur.joues, [])
+
+    def test_ecouter_sans_section_le_dit(self):
+        """Une basse seule, jouée deux octaves trop haut, dans un projet
+        qui n'a pas encore de section : le guide le relève, mais n'a nulle
+        part où le faire entendre."""
+        page = self._page()
+        projet = aides_guide.projet(
+            [("Basse", 1, aides_guide.notes(
+                *[(p, 2, (72, 74, 76, 77)[p // 4])
+                  for p in range(0, 16, 4)]))])
+        projet.sections = []
+        panneau = self._ouvrir(page, projet)
+        carte = next(c for c in panneau.cards()
+                     if c.finding.kind == "registre")
+        self.assertIn("", carte.listen_buttons)
+        self._clic(carte.listen_buttons[""])
+        self.assertEqual(self.lecteur.joues, [])
+        self.assertIn("section", self.messages[-1])
+        # La garder, elle, ne demande aucune section.
+        self._clic(carte.keep_button)
+        self.assertLess(max(e.note for e in page._project.tracks[0]
+                            .clips[0].events), 72)
+
+
+class TestLesPortesDeLIdee(AtelierCase):
+    """L'étape Idée : une boucle du Deluge, ou un modèle selon un genre."""
+
+    def test_la_premiere_porte_propose_les_morceaux_de_la_carte(self):
+        page = self._page()
+        liste = page._recent_list
+        self.assertTrue(liste.isVisibleTo(page))
+        noms = [liste.item(i).text() for i in range(liste.count())]
+        self.assertEqual(len(noms), 1)
+        self.assertTrue(noms[0].startswith("M"), noms)
+        self.assertFalse(page._open_recent_button.isEnabled(),
+                         "aucun morceau n'est encore choisi")
+        self._choisir(liste, 0)
+        self._clic(page._open_recent_button)
+        self.assertEqual(page._project.song_rel, "SONGS/M.XML")
+        self.assertEqual(page.current_stage(), 1)
+        self.assertIn("est dans l'atelier", self.messages[-1])
+
+    def test_un_double_clic_ouvre_le_morceau(self):
+        page = self._page()
+        liste = page._recent_list
+        self._choisir(liste, 0)
+        # QTest.mouseDClick n'arrive pas à la liste sous la plateforme
+        # « offscreen » : le signal du double-clic est émis tel quel.
+        with self.assertNoLogs("delugeapp.ui", level="ERROR"):
+            liste.itemDoubleClicked.emit(liste.item(0))
+            _APP.processEvents()
+        self.assertEqual(page._project.song_rel, "SONGS/M.XML")
+
+    def _noms(self, page):
+        liste = page._recent_list
+        return [liste.item(i).text() for i in range(liste.count())]
+
+    def test_les_derniers_recus_du_deluge_viennent_en_tete(self):
+        import os
+        from unittest import mock
+
+        from delugeapp.core import cardsync
+
+        ancien = self.root / "SONGS" / "M.XML"
+        neuf = self.root / "SONGS" / "ZZ DERNIER.XML"
+        neuf.write_bytes(ancien.read_bytes())
+        plus_tard = ancien.stat().st_mtime + 600
+        os.utime(neuf, (plus_tard, plus_tard))
+        scan.scan_card(self.sd, self.lib, compute_hash=True)
+        # Sans rien de reçu : le plus récent des fichiers d'abord.
+        page = self._page()
+        noms = self._noms(page)
+        self.assertEqual(len(noms), 2)
+        self.assertTrue(noms[0].startswith("ZZ DERNIER"), noms)
+        self.assertFalse(any("reçu du Deluge" in nom for nom in noms), noms)
+        # Reçu du Deluge, le plus ancien passe devant — et le dit.
+        with mock.patch.object(cardsync, "recent_arrivals",
+                               return_value=[(1700000000.0,
+                                              "SONGS/M.XML")]):
+            self._onglet(page, 3)
+            self._onglet(page, 0)
+            noms = self._noms(page)
+        self.assertTrue(noms[0].startswith("M "), noms)
+        self.assertIn("reçu du Deluge", noms[0])
+        self.assertTrue(noms[1].startswith("ZZ DERNIER"), noms)
+        self.assertNotIn("reçu du Deluge", noms[1])
+
+    def test_la_liste_s_arrete_aux_huit_plus_recents(self):
+        modele = (self.root / "SONGS" / "M.XML").read_bytes()
+        for rang in range(9):
+            (self.root / "SONGS" / ("N%d.XML" % rang)).write_bytes(modele)
+        scan.scan_card(self.sd, self.lib, compute_hash=True)
+        page = self._page()
+        self.assertEqual(page._recent_list.count(), 8)
+        self.assertTrue(page._recent_hint.isVisibleTo(page))
+        self.assertIn("8 plus récents", page._recent_hint.text())
+        self.assertIn("les 10 de la carte", page._recent_hint.text())
+
+    def test_sans_carte_la_porte_dit_ou_la_trouver(self):
+        from delugeapp.config import AppContext, Settings
+        from delugeapp.ui.pages.atelier import AtelierPage
+
+        reglages = Settings()
+        reglages.language = "fr"
+        self.ctx = AppContext(settings=reglages, sd=None, lib=self.lib,
+                              player=None)
+        page = self.open(AtelierPage)
+        self.assertEqual(page._recent_list.count(), 0)
+        self.assertFalse(page._recent_list.isVisibleTo(page))
+        self.assertFalse(page._open_recent_button.isEnabled())
+        self.assertTrue(page._recent_hint.isVisibleTo(page))
+        self.assertIn("Indiquez la carte dans les réglages",
+                      page._recent_hint.text())
+        # La seconde porte, elle, reste ouverte : on compose sans carte.
+        self.assertTrue(page._compose_button.isEnabled())
+
+    def test_la_liste_suit_la_carte(self):
+        page = self._page()
+        self.assertEqual(page._recent_list.count(), 1)
+        self._composer(page)
+        self._ecrire(page)
+        self._onglet(page, 0)
+        noms = [page._recent_list.item(i).text()
+                for i in range(page._recent_list.count())]
+        self.assertEqual(len(noms), 2)
+        self.assertTrue(any(n.startswith("Essai") for n in noms), noms)
+
+
+class _AuMixage:
+    """De quoi mener une page jusqu'à l'étape Mixer ou Masteriser, mélange
+    mesuré — sans essais à elle : les classes d'essais la prennent à côté de
+    leur classe de base."""
+
+    def _compose_court(self, page):
+        """Un morceau composé, raccourci à deux sections de deux mesures,
+        dans une fenêtre large — le guide y reste ouvert."""
+        page.resize(1320, 780)
+        _APP.processEvents()
+        self._composer(page)
+        projet = _morceau_court(page)
+        self.assertFalse(page._guide.is_collapsed())
+        return projet
+
+    def _mixer(self, page):
+        """À l'étape Mixer, le mélange mesuré."""
+        projet = self._compose_court(page)
+        self._onglet(page, 5)
+        self._melange_mesure(page)
+        return projet
+
+    def _melange_mesure(self, page, avant=None):
+        """Attend la mesure du mélange — une autre que ``avant``."""
+        self.assertTrue(_attendre_les_fils(
+            lambda: page._mix_measure is not None
+            and page._mix_measure is not avant
+            and not page._mix_timer.isActive()),
+            "le mélange n'a pas été mesuré")
+        _APP.processEvents()
+        return page._mix_measure
+
+    def _morceau_mesure(self, page, avant=None):
+        """Attend la mesure du morceau entier — une autre que ``avant``."""
+        self.assertTrue(_attendre_les_fils(
+            lambda: page._song_measure is not None
+            and page._song_measure is not avant
+            and not page._measure_stale
+            and not page._measure_timer.isActive()),
+            "le morceau n'a pas été mesuré")
+        _APP.processEvents()
+        return page._song_measure
+
+    @staticmethod
+    def _point(page, cle):
+        return page._guide.point_row(cle)
+
+    def _carte(self, page, cle):
+        """La carte du point ``cle``, qui doit être à voir."""
+        rangee = self._point(page, cle)
+        self.assertEqual(rangee.state(), "voir", cle)
+        carte = page._guide.card(rangee.ident)
+        self.assertIsNotNone(carte, cle)
+        return carte
+
+    @staticmethod
+    def _places(projet) -> dict:
+        return {numero: bande.pan
+                for numero, bande in projet.mix.strips.items() if bande.pan}
+
+
+class TestLeGuideAuxEtapesMixerEtMasteriser(EcouteCase, _AuMixage):
+    """Aux étapes Mixer et Masteriser, le guide mesure — le mélange de la
+    section la plus pleine, puis le morceau entier —, montre ses points en
+    tête de son panneau, et ses propositions règlent la console : tout en
+    cliquant."""
+
+    def test_entrer_a_l_etape_mixer_mesure_le_melange(self):
+        from delugeapp.core import mixanalysis
+        from delugeapp.core.guide import mixing
+
+        page = self._page()
+        projet = self._compose_court(page)
+        # Ailleurs, rien ne se mesure : le ruban dit que c'est à faire.
+        self.assertTrue(_attendre_les_fils(lambda: True))
+        self.assertIsNone(page._mix_measure)
+        self.assertEqual(page._guide.point_rows(), [])
+        self.assertEqual(page._ribbon.buttons[3].status(), "à mesurer")
+        self.assertFalse(page._ribbon.buttons[3].is_done())
+        self._onglet(page, 5)
+        # Les cinq points attendent, et le guide dit ce qu'il fait.
+        rangees = page._guide.point_rows()
+        self.assertEqual([r.key for r in rangees], list(mixing.MIX_POINTS))
+        self.assertEqual({r.state() for r in rangees}, {"attente"})
+        self.assertIn("mesure", page._guide.points_note())
+        vu = self._melange_mesure(page)
+        self.assertIsInstance(vu, mixanalysis.MixMeasure)
+        coeur = atelier_core()
+        pleine = coeur.fullest_section(projet)
+        parties, _batterie, mesures = coeur.section_parts(projet, pleine)
+        self.assertEqual((vu.section, vu.bars), (pleine, mesures))
+        self.assertEqual(sorted(vu.tracks),
+                         sorted(coeur.sounding_tracks(parties)))
+        # Les points sont jugés. Au moins quatre pistes, toutes au centre :
+        # « la place » est à voir.
+        rangees = page._guide.point_rows()
+        self.assertNotIn("attente", {r.state() for r in rangees})
+        self.assertEqual(self._point(page, "place").state(), "voir")
+        self.assertEqual(page._guide.points_note(), "")
+        regles = sum(1 for r in rangees if r.state() == "ok")
+        self.assertEqual(page._ribbon.buttons[3].status(),
+                         "%d point%s sur 5" % (regles,
+                                               "s" if regles > 1 else ""))
+        # Le spectre de la console montre chaque piste mesurée.
+        self.assertEqual(sorted(page._spectrum.tracks()), sorted(vu.tracks))
+        # C'est la mesure de ce qu'on entendrait : mêmes pistes, même
+        # console, et ce que les sons envoient déjà à la réverbération.
+        passage = coeur.passage(projet, parties, mesures)
+        envois = mixing.sound_wets(projet)
+        attendu = mixanalysis.measure(
+            coeur.raw_tracks(passage, sd=self.sd), projet.mix, passage.bpm,
+            {t.uid: "Batterie" if t.is_drums else t.part
+             for t in projet.tracks}, source=passage.source, wet=envois)
+        self.assertEqual(vu.source, passage.source)
+        for numero, piste in vu.tracks.items():
+            self.assertAlmostEqual(piste.level, attendu.tracks[numero].level,
+                                   places=3)
+            self.assertEqual(piste.wet, envois[numero])
+
+    def test_un_geste_de_console_remesure_un_instant_apres(self):
+        page = self._page()
+        projet = self._mixer(page)
+        avant = page._mix_measure
+        basse = next(t for t in projet.tracks if t.part == "Basse")
+        curseur = page._strips[basse.uid].fader
+        depart, course = curseur.y_of(0.0), curseur.travel()
+        _tirer(curseur, 13, depart, depart + 0.10 * course)
+        self.assertEqual(projet.mix.strips[basse.uid].gain, -4.0)
+        # La mesure repart d'elle-même six dixièmes de seconde après le
+        # geste ; d'ici là, les points gardent ce qu'ils disaient.
+        self.assertTrue(page._mix_timer.isActive())
+        self.assertEqual(page._mix_timer.interval(), 600)
+        self.assertTrue(page._mix_timer.isSingleShot())
+        self.assertIs(page._mix_measure, avant)
+        self.assertNotIn("attente",
+                         {r.state() for r in page._guide.point_rows()})
+        apres = self._melange_mesure(page, avant)
+        self.assertAlmostEqual(apres.tracks[basse.uid].level,
+                               avant.tracks[basse.uid].level - 4.0, delta=0.2)
+
+    def test_une_piste_muette_n_est_pas_du_melange_mesure(self):
+        page = self._page()
+        projet = self._mixer(page)
+        avant = page._mix_measure
+        basse = next(t for t in projet.tracks if t.part == "Basse")
+        self.assertIn(basse.uid, avant.tracks)
+        self._clic(page._strips[basse.uid].mute_button)
+        apres = self._melange_mesure(page, avant)
+        self.assertNotIn(basse.uid, apres.tracks)
+        # Le solo, lui, n'est que pour l'oreille : rien ne se remesure.
+        autre = next(t for t in projet.tracks if t.part != "Basse")
+        self._clic(page._strips[autre.uid].solo_button)
+        self.assertFalse(page._mix_timer.isActive())
+        self.assertIs(page._mix_measure, apres)
+
+    def test_ailleurs_un_geste_perime_la_mesure_sans_la_refaire(self):
+        from unittest import mock
+
+        from delugeapp.core import mixanalysis
+        from delugeapp.core.guide import mixing
+
+        page = self._page()
+        projet = self._mixer(page)
+        avant = page._mix_measure
+        basse = next(t for t in projet.tracks if t.part == "Basse")
+        with mock.patch.object(mixanalysis, "measure",
+                               wraps=mixanalysis.measure) as mesures:
+            # Un geste de console, et l'on quitte l'étape avant que la
+            # mesure reparte : elle ne part pas.
+            curseur = page._strips[basse.uid].fader
+            depart, course = curseur.y_of(0.0), curseur.travel()
+            _tirer(curseur, 13, depart, depart + 0.10 * course)
+            self.assertTrue(page._mix_timer.isActive())
+            self._onglet(page, 2)
+            _pump(800)
+            self.assertTrue(_attendre_les_fils(lambda: True))
+            self.assertEqual(mesures.call_count, 0,
+                             "le mélange se mesure loin de l'étape Mixer")
+            # Un geste fait ailleurs ne lance pas même la minuterie.
+            self._piste(page, "Basse")
+            self._clic(page._octave_up_button)
+            self.assertFalse(page._mix_timer.isActive())
+            _pump(800)
+            self.assertTrue(_attendre_les_fils(lambda: True))
+            self.assertEqual(mesures.call_count, 0,
+                             "le mélange se mesure loin de l'étape Mixer")
+            # De retour à l'étape Mixer : il se remesure, une fois…
+            self._onglet(page, 5)
+            vu = self._melange_mesure(page, avant)
+            self.assertEqual(mesures.call_count, 1)
+            # … avec ce que la page sait du morceau : la partie de chaque
+            # piste, ce que les sons envoient à la réverbération, la section.
+            appel = mesures.call_args
+            self.assertEqual(appel.args[3],
+                             {t.uid: "Batterie" if t.is_drums else t.part
+                              for t in projet.tracks})
+            self.assertIsNone(appel.kwargs["audible"])
+            self.assertEqual(appel.kwargs["wet"], mixing.sound_wets(projet))
+            self.assertEqual((appel.kwargs["section"], appel.kwargs["bars"]),
+                             (vu.section, vu.bars))
+            # Y revenir sans rien avoir changé ne mesure pas de nouveau.
+            self._onglet(page, 3)
+            self._onglet(page, 5)
+            self.assertTrue(_attendre_les_fils(lambda: True))
+            self.assertEqual(mesures.call_count, 1)
+
+    def test_une_mesure_depassee_par_un_geste_est_jetee(self):
+        """Le mélange se mesurait ; on quitte l'étape et l'on change le
+        morceau : ce qui revient mesurait le morceau d'avant, et ne compte
+        pas."""
+        import threading
+        from unittest import mock
+
+        from delugeapp.core import mixanalysis
+
+        page = self._page()
+        self._compose_court(page)
+        feu, vraie = threading.Event(), mixanalysis.measure
+        entree, arrets = threading.Event(), []
+
+        def lente(*arguments, **options):
+            entree.set()
+            feu.wait(20.0)
+            arrets.append(options["should_stop"]())
+            return vraie(*arguments, **options)
+
+        with mock.patch.object(mixanalysis, "measure", lente):
+            self._onglet(page, 5)
+            premier = page._mix_worker
+            self.assertIsNotNone(premier)
+            # Les pistes rendues, le fil en est à mesurer.
+            self.assertTrue(entree.wait(20.0), "la mesure n'a pas commencé")
+            # Quitter l'étape et y revenir pendant la mesure n'en lance pas
+            # une seconde.
+            self._onglet(page, 3)
+            self._onglet(page, 5)
+            self.assertIs(page._mix_worker, premier)
+            self._onglet(page, 2)
+            self._piste(page, "Basse")
+            self._clic(page._octave_up_button)
+            self.assertIsNone(page._mix_worker)
+            feu.set()
+            self.assertTrue(_attendre_les_fils(lambda: True))
+            _APP.processEvents()
+        self.assertIsNone(page._mix_measure)
+        self.assertTrue(page._mix_stale)
+        # Elle n'a pas seulement été ignorée : son fil a été arrêté.
+        self.assertEqual(arrets, [True])
+        # De retour à l'étape Mixer, il se mesure.
+        self._onglet(page, 5)
+        self._melange_mesure(page)
+
+    def test_un_morceau_sans_clip_place_n_a_rien_a_mesurer(self):
+        page = self._page()
+        projet = self._compose_court(page)
+        for section in projet.sections:
+            section.cells.clear()
+        page._refresh()
+        self._onglet(page, 5)
+        # Aucun fil : il n'y a rien à rendre.
+        self.assertIsNone(page._mix_worker)
+        self.assertIsNone(page._mix_measure)
+        self.assertFalse(page._mix_stale)
+        self.assertEqual({r.state() for r in page._guide.point_rows()},
+                         {"attente"})
+        self.assertIn("Rien ne sonne", page._guide.points_note())
+        self.assertEqual(page._spectrum.tracks(), [])
+        self.assertTrue(_attendre_les_fils(lambda: True))
+        self.assertNotIn("impossible", " ".join(self.messages))
+
+    def test_quand_rien_ne_sonne_le_guide_le_dit(self):
+        import time
+
+        page = self._page()
+        projet = self._mixer(page)
+        for piste in projet.tracks:
+            self._clic(page._strips[piste.uid].mute_button)
+        self.assertTrue(_attendre_les_fils(
+            lambda: page._mix_measure is None and page._mix_worker is None
+            and not page._mix_timer.isActive()),
+            "la mesure d'avant est restée")
+        _APP.processEvents()
+        self.assertEqual({r.state() for r in page._guide.point_rows()},
+                         {"attente"})
+        mot = page._guide.points_note()
+        self.assertIn("Rien ne sonne", mot)
+        self.assertIn("rendez une piste à l'écoute", mot)
+        self.assertEqual(page._spectrum.tracks(), [])
+        # Une piste rendue à l'écoute : le guide dit qu'il mesure, puis
+        # juge.
+        self._clic(page._strips[projet.tracks[0].uid].mute_button)
+        fin = time.monotonic() + 10.0
+        while time.monotonic() < fin and page._mix_worker is None:
+            _APP.processEvents()
+            time.sleep(0.01)
+        self.assertIn("Je mesure", page._guide.points_note())
+        self._melange_mesure(page)
+        self.assertNotIn("attente",
+                         {r.state() for r in page._guide.point_rows()})
+
+    def test_sans_moteur_compile_le_melange_se_remesure_en_revenant(self):
+        """Sans numba, mesurer une section prend une minute de calcul : la
+        mesure part en entrant à l'étape, pas après chaque geste."""
+        from unittest import mock
+
+        from delugeapp.core import mixanalysis, mixer
+
+        page = self._page()
+        projet = self._compose_court(page)
+        with mock.patch.object(mixer, "live", return_value=False), \
+                mock.patch.object(mixanalysis, "measure",
+                                  wraps=mixanalysis.measure) as mesures:
+            self._onglet(page, 5)
+            self._melange_mesure(page)
+            self.assertEqual(mesures.call_count, 1)
+            self.assertNotIn("attente",
+                             {r.state() for r in page._guide.point_rows()})
+            # Un geste de console : aucune minuterie. La mesure d'avant ne
+            # vaut plus — les points attendent, et le guide dit quand il
+            # remesurera.
+            basse = next(t for t in projet.tracks if t.part == "Basse")
+            curseur = page._strips[basse.uid].fader
+            depart, course = curseur.y_of(0.0), curseur.travel()
+            _tirer(curseur, 13, depart, depart + 0.10 * course)
+            self.assertFalse(page._mix_timer.isActive())
+            self.assertIsNone(page._mix_measure)
+            self.assertEqual(page._spectrum.tracks(), [])
+            _pump(900)
+            self.assertTrue(_attendre_les_fils(lambda: True))
+            self.assertEqual(mesures.call_count, 1)
+            self.assertEqual({r.state() for r in page._guide.point_rows()},
+                             {"attente"})
+            mot = page._guide.points_note()
+            self.assertIn("sans moteur compilé", mot)
+            self.assertIn("en revenant", mot)
+            # Revenir à l'étape le remesure.
+            self._onglet(page, 3)
+            self._onglet(page, 5)
+            apres = self._melange_mesure(page)
+            self.assertEqual(mesures.call_count, 2)
+            self.assertNotIn("attente",
+                             {r.state() for r in page._guide.point_rows()})
+            # Une piste rendue muette change le mélange elle aussi : les
+            # points attendent — sans qu'aucun point de retour n'ait relancé
+            # le guide.
+            self._clic(page._strips[basse.uid].mute_button)
+            self.assertIsNone(page._mix_measure)
+            _pump(500)
+            self.assertEqual({r.state() for r in page._guide.point_rows()},
+                             {"attente"})
+            self._clic(page._strips[basse.uid].mute_button)
+            self._onglet(page, 3)
+            self._onglet(page, 5)
+            apres = self._melange_mesure(page)
+            self.assertEqual(mesures.call_count, 3)
+            # Garder une proposition remesure aussi : on l'a demandé.
+            self._clic(self._carte(page, "place").keep_button)
+            self._melange_mesure(page, apres)
+            self.assertEqual(mesures.call_count, 4)
+
+    def test_garder_une_proposition_regle_la_console_et_defaire_la_rend(self):
+        page = self._page()
+        projet = self._mixer(page)
+        carte = self._carte(page, "place")
+        self.assertIn("répartition légère", carte.keep_button.text())
+        avant = page._mix_measure
+        self._clic(carte.keep_button)
+        # La mesure repart aussitôt, sans attendre la minuterie.
+        self.assertIsNotNone(page._mix_worker)
+        self.assertFalse(page._mix_timer.isActive())
+        # Deux pistes s'écartent, à part égale des deux côtés.
+        places = self._places(projet)
+        self.assertEqual(len(places), 2)
+        self.assertEqual(sum(places.values()), 0.0)
+        # La console le montre.
+        for numero, place in places.items():
+            self.assertEqual(page._strips[numero].pan_knob.value(), place)
+        self.assertIn("Gardé", self.messages[-1])
+        self.assertIn("répartition légère", self.messages[-1])
+        self.assertIn("proposition de mixage", page._undo_button.toolTip())
+        # Le constat réglé ne reste pas sous les yeux : les points attendent
+        # la mesure, qui repart aussitôt…
+        self.assertEqual(self._point(page, "place").state(), "attente")
+        self.assertIn("mesure", page._guide.points_note())
+        mesure = self._melange_mesure(page, avant)
+        # … et le point est réglé.
+        self.assertEqual(self._point(page, "place").state(), "ok")
+        self.assertEqual(self._point(page, "place").ident, "")
+        # [Défaire] rend la console, et le point.
+        self._clic(page._undo_button)
+        self.assertEqual(self._places(page._project), {})
+        for tranche in page._strips.values():
+            self.assertEqual(tranche.pan_knob.value(), 0.0)
+        self._melange_mesure(page, mesure)
+        self.assertEqual(self._point(page, "place").state(), "voir")
+        self._clic(page._redo_button)
+        self.assertEqual(self._places(page._project), places)
+
+    def test_c_est_voulu_regle_le_point(self):
+        page = self._page()
+        projet = self._mixer(page)
+        ident = self._point(page, "place").ident
+        regles = sum(1 for r in page._guide.point_rows()
+                     if r.state() == "ok")
+        vu = page._mix_measure
+        self._clic(page._guide.card(ident).meant_button)
+        self.assertIn(ident, projet.guide_ok)
+        self.assertEqual(self._point(page, "place").state(), "ok")
+        self.assertIsNone(page._guide.card(ident))
+        self.assertEqual(page._memory().count("mix_place"), 1)
+        # Rien ne s'entend autrement : rien ne se remesure.
+        self.assertFalse(page._mix_timer.isActive())
+        self.assertFalse(page._mix_stale)
+        self.assertIs(page._mix_measure, vu)
+        self.assertEqual(page._ribbon.buttons[3].status(),
+                         "%d points sur 5" % (regles + 1))
+        # Il ne revient pas à la mesure suivante.
+        avant = page._mix_measure
+        page._measure_mix()
+        self._melange_mesure(page, avant)
+        self.assertEqual(self._point(page, "place").state(), "ok")
+
+    def test_le_grave_dispute_se_montre_sur_le_spectre(self):
+        page = self._page()
+        projet = self._mixer(page)
+        batterie = next(t for t in projet.tracks if t.is_drums)
+        basse = next(t for t in projet.tracks if t.part == "Basse")
+        # Sur la mesure du mélange : la batterie et la basse se disputent
+        # 44 à 88 Hz.
+        vu = page._mix_measure
+        vu.overlap = (batterie.uid, basse.uid, 44.2, 88.4, 2.0)
+        vu.overlap_need, vu.source = 5.0, batterie.uid
+        page._guide_now()
+        _APP.processEvents()
+        self.assertIsNone(page._spectrum.overlap())
+        rangee = self._point(page, "grave")
+        self.assertEqual(rangee.state(), "voir")
+        # Le volet montrait la tranche d'une piste : le spectre est caché.
+        self._clic(page._strips[batterie.uid].name_label)
+        self.assertFalse(page._spectrum.isVisibleTo(page))
+        self._clic(rangee)
+        # La bande disputée se trace, la piste à traiter devient celle de
+        # la console, et le spectre se montre.
+        self.assertEqual(page._spectrum.overlap(), (44.2, 88.4))
+        self.assertEqual(page._track().uid, basse.uid)
+        self.assertTrue(page._strips[basse.uid].chosen())
+        self.assertTrue(page._spectrum.isVisibleTo(page))
+        self.assertEqual(page._guide.selected_ident(), rangee.ident)
+        # Un autre constat choisi : la bande s'efface.
+        self._clic(self._point(page, "place"))
+        self.assertIsNone(page._spectrum.overlap())
+        # Le constat du grave, puis plus aucun.
+        self._clic(self._point(page, "grave"))
+        self.assertEqual(page._spectrum.overlap(), (44.2, 88.4))
+        constat = rangee.ident
+        _clic_gauche(page._guide.card(constat).title_label)
+        self.assertEqual(page._guide.selected_ident(), "")
+        self.assertIsNone(page._spectrum.overlap())
+        # Choisi, puis déclaré voulu : le constat s'en va, sa bande aussi.
+        self._clic(self._point(page, "grave"))
+        self.assertEqual(page._spectrum.overlap(), (44.2, 88.4))
+        self._clic(page._guide.card(constat).meant_button)
+        self.assertIsNone(page._guide.card(constat))
+        self.assertIsNone(page._spectrum.overlap())
+
+    def test_ecouter_une_proposition_la_fait_entendre_sur_une_copie(self):
+        page = self._page()
+        projet = self._mixer(page)
+        carte = self._carte(page, "place")
+        gestes = len(page._undo_stack)
+        self._clic(carte.listen_buttons[""])
+        tel_quel, boucle = self._joue()
+        self.assertTrue(boucle)
+        self.assertIn("Tel quel", self.messages[-1])
+        # C'est la section la plus pleine qu'on entend : celle que le guide
+        # a mesurée.
+        self.assertEqual(page._heard[:2],
+                         ("section", atelier_core().fullest_section(projet)))
+        del self.lecteur.joues[:]
+        self._clic(carte.listen_buttons["legere"])
+        avec, _boucle = self._joue()
+        self.assertIn("répartition légère", self.messages[-1])
+        self.assertIn("rien n'est changé", self.messages[-1])
+        self.assertEqual(tel_quel.shape, avec.shape)
+        self.assertFalse(np.array_equal(tel_quel, avec),
+                         "la proposition ne s'entend pas")
+        # Le projet n'a pas bougé, et rien n'est à défaire.
+        self.assertEqual(self._places(projet), {})
+        self.assertEqual(len(page._undo_stack), gestes)
+        self.assertEqual(int(projet.edits), 0)
+
+    def test_changer_de_morceau_oublie_la_mesure(self):
+        page = self._page()
+        self._mixer(page)
+        self.assertIsNotNone(page._mix_measure)
+        page._spectrum.set_overlap((44.2, 88.4))
+        page._set_project(aides_guide.basse_contre_arpege())
+        self.assertIsNone(page._mix_measure)
+        self.assertTrue(page._mix_stale)
+        self.assertEqual(page._spectrum.tracks(), [])
+        self.assertIsNone(page._spectrum.overlap())
+
+    def test_changer_de_morceau_jette_la_mesure_en_cours(self):
+        """Le mélange se mesurait quand un autre morceau arrive : ce qui
+        revient mesurait l'ancien."""
+        import threading
+        from unittest import mock
+
+        from delugeapp.core import mixanalysis
+
+        page = self._page()
+        self._compose_court(page)
+        feu, vraie = threading.Event(), mixanalysis.measure
+        entree, arrets = threading.Event(), []
+
+        def lente(*arguments, **options):
+            entree.set()
+            feu.wait(20.0)
+            arrets.append(options["should_stop"]())
+            return vraie(*arguments, **options)
+
+        with mock.patch.object(mixanalysis, "measure", lente):
+            self._onglet(page, 5)
+            ancien = page._mix_worker
+            self.assertIsNotNone(ancien)
+            self.assertTrue(entree.wait(20.0), "la mesure n'a pas commencé")
+            page._set_project(aides_guide.basse_contre_arpege())
+            # À l'étape Mixer, le nouveau morceau part se mesurer à son
+            # tour : le fil en cours n'est plus celui de l'ancien.
+            self.assertIsNot(page._mix_worker, ancien)
+            feu.set()
+            self.assertTrue(_attendre_les_fils(lambda: True))
+            _APP.processEvents()
+        # La mesure de l'ancien morceau a été arrêtée, pas gardée.
+        self.assertIn(True, arrets)
+
+    # -- l'étape Masteriser --------------------------------------------------- #
+
+    def _masteriser(self, page):
+        projet = self._compose_court(page)
+        self._onglet(page, 6)
+        return projet
+
+    def test_a_l_etape_masteriser_les_points_attendent_la_mesure(self):
+        from delugeapp import i18n
+        from delugeapp.core.guide import mixing
+
+        page = self._page()
+        self._masteriser(page)
+        rangees = page._guide.point_rows()
+        self.assertEqual([r.key for r in rangees], list(mixing.MASTER_POINTS))
+        self.assertEqual({r.state() for r in rangees}, {"attente"})
+        # Le guide dit quoi faire : le bouton, par son nom.
+        self.assertIn("Mesurer le morceau", page._guide.points_note())
+        self.assertEqual(page._ribbon.buttons[4].status(), "à mesurer")
+        self._clic(page._measure_button)
+        # Le guide dit ce qu'il fait.
+        self.assertIn("Je mesure le morceau", page._guide.points_note())
+        mesure = self._morceau_mesure(page)
+        rangees = page._guide.point_rows()
+        self.assertNotIn("attente", {r.state() for r in rangees})
+        # Un morceau composé part à sa marge : loin sous −14 LUFS.
+        self.assertLess(mesure.integrated, -15.0)
+        self.assertEqual(self._point(page, "niveau").state(), "voir")
+        carte = self._carte(page, "niveau")
+        self.assertIn("Atteindre -14 LUFS", carte.keep_button.text())
+        self.assertEqual(page._guide.points_note(), "")
+        etat = page._ribbon.buttons[4].status()
+        self.assertTrue(etat.startswith(
+            "%s LUFS · " % i18n.decimal(mesure.integrated, 1)), etat)
+        self.assertTrue(etat.endswith("à voir"), etat)
+        self.assertFalse(page._ribbon.buttons[4].is_done())
+
+    def test_c_est_voulu_a_l_etape_masteriser_ne_perime_pas_la_mesure(self):
+        """Déclarer un point voulu ne change pas le son : les deux autres
+        gardent leur jugement, sans nouvelle mesure du morceau entier."""
+        page = self._page()
+        projet = self._masteriser(page)
+        self._clic(page._measure_button)
+        mesure = self._morceau_mesure(page)
+        self.assertTrue(_attendre_les_fils(lambda: True))
+        ident = self._point(page, "niveau").ident
+        avant = {r.key: r.state() for r in page._guide.point_rows()}
+        self.assertEqual(avant["niveau"], "voir")
+        self._clic(page._guide.card(ident).meant_button)
+        self.assertIn(ident, projet.guide_ok)
+        self.assertFalse(page._measure_stale)
+        self.assertFalse(page._measure_timer.isActive())
+        self.assertIs(page._song_measure, mesure)
+        self.assertEqual({r.key: r.state() for r in page._guide.point_rows()},
+                         dict(avant, niveau="ok"))
+        # [Défaire] rend le constat.
+        self._clic(page._undo_button)
+        self.assertNotIn(ident, page._project.guide_ok)
+
+    def test_atteindre_la_cible_regle_le_niveau(self):
+        from unittest import mock
+
+        from delugeapp.core import mixer
+
+        page = self._page()
+        projet = self._masteriser(page)
+        cibles = []
+
+        def calcul(pistes, mix, bpm, cible, **_reste):
+            # Ne garde rien des pistes : ce sont des fichiers ouverts.
+            cibles.append(cible)
+            return 5.5
+
+        with mock.patch.object(mixer, "reach_target", calcul):
+            self._clic(page._measure_button)
+            avant = self._morceau_mesure(page)
+            # Le niveau à pousser se calcule à la suite, dans un fil : c'est
+            # lui que la carte gardera.
+            self.assertTrue(_attendre_les_fils(
+                lambda: page._reach_drive == 5.5),
+                "le niveau à pousser n'a pas été calculé")
+            self.assertEqual(cibles, [-14.0])
+            carte = self._carte(page, "niveau")
+            self._clic(carte.keep_button)
+            self.assertEqual(projet.mix.master.drive, 5.5)
+            self.assertEqual(page._master_knobs["drive"].text(), "+5,5 dB")
+            self.assertIn("Atteindre -14 LUFS", self.messages[-1])
+            # La mesure d'avant ne vaut plus : les points attendent, le
+            # guide dit qu'il remesure, et la mesure repart d'elle-même.
+            self.assertEqual({r.state() for r in page._guide.point_rows()},
+                             {"attente"})
+            self.assertIn("remesure", page._guide.points_note())
+            self.assertIsNone(page._reach_drive)
+            apres = self._morceau_mesure(page, avant)
+        self.assertAlmostEqual(apres.integrated, avant.integrated + 5.5,
+                               delta=0.6)
+        # [Défaire] rend le niveau poussé.
+        self._clic(page._undo_button)
+        self.assertEqual(page._project.mix.master.drive, 0.0)
+        self.assertEqual(page._master_knobs["drive"].text(), "0,0 dB")
+
+    def test_le_niveau_calcule_est_celui_qui_atteint_la_cible(self):
+        """Sans rien remplacer : mesuré, calculé, gardé, remesuré — le
+        morceau est à sa cible, et le point réglé."""
+        from unittest import mock
+
+        from delugeapp.core import mixer
+
+        page = self._page()
+        self._masteriser(page)
+        vraie, calculs = mixer.reach_target, []
+
+        def comptee(*arguments, **options):
+            calculs.append(1)       # rien des pistes : des fichiers ouverts
+            return vraie(*arguments, **options)
+
+        with mock.patch.object(mixer, "reach_target", comptee):
+            self._clic(page._measure_button)
+            avant = self._morceau_mesure(page)
+            self.assertTrue(_attendre_les_fils(
+                lambda: page._reach_drive is not None),
+                "le niveau à pousser n'a pas été calculé")
+            self._clic(self._carte(page, "niveau").keep_button)
+            apres = self._morceau_mesure(page, avant)
+            self.assertTrue(_attendre_les_fils(lambda: True))
+        self.assertAlmostEqual(apres.integrated, -14.0, delta=1.0)
+        self.assertEqual(self._point(page, "niveau").state(), "ok")
+        # À sa cible, le morceau ne fait plus rien calculer.
+        self.assertEqual(len(calculs), 1)
+
+    def test_un_niveau_calcule_pour_une_mesure_depassee_est_jete(self):
+        """Le niveau à pousser se calculait ; le morceau change : ce qui
+        revient valait pour le morceau d'avant."""
+        import threading
+        import time
+        from unittest import mock
+
+        from delugeapp.core import mixer
+
+        page = self._page()
+        self._masteriser(page)
+        feu, entree, arrets = threading.Event(), threading.Event(), []
+
+        def lent(pistes, mix, bpm, cible, should_stop=None, **_reste):
+            entree.set()
+            feu.wait(30.0)
+            arrets.append(should_stop())
+            return 5.5
+
+        with mock.patch.object(mixer, "reach_target", lent):
+            self._clic(page._measure_button)
+            fin = time.monotonic() + 30.0
+            while time.monotonic() < fin and (
+                    page._song_measure is None
+                    or page._measure_worker is not None):
+                _APP.processEvents()
+                time.sleep(0.01)
+            self.assertIsNotNone(page._reach_worker)
+            self.assertTrue(entree.wait(20.0), "le calcul n'a pas commencé")
+            self._onglet(page, 2)
+            self._piste(page, "Basse")
+            self._clic(page._octave_up_button)
+            self.assertIsNone(page._reach_worker)
+            feu.set()
+            self.assertTrue(_attendre_les_fils(lambda: True))
+            _APP.processEvents()
+        self.assertIsNone(page._reach_drive)
+        # Le calcul n'a pas seulement été ignoré : son fil a été arrêté.
+        self.assertEqual(arrets, [True])
+
+    def test_un_morceau_change_ailleurs_attend_qu_on_le_remesure(self):
+        """Mesuré, puis changé à une autre étape : rien ne le remesure tout
+        seul — le guide ne dit pas qu'il le fait, il nomme le bouton."""
+        page = self._page()
+        self._masteriser(page)
+        self._clic(page._measure_button)
+        self._morceau_mesure(page)
+        self._onglet(page, 2)
+        self._piste(page, "Basse")
+        self._clic(page._octave_up_button)
+        self._onglet(page, 6)
+        self.assertTrue(_attendre_les_fils(lambda: True))
+        self.assertTrue(page._measure_stale)
+        self.assertFalse(page._measure_timer.isActive())
+        self.assertEqual({r.state() for r in page._guide.point_rows()},
+                         {"attente"})
+        mot = page._guide.points_note()
+        self.assertIn("a changé", mot)
+        self.assertIn("[Mesurer le morceau]", mot)
+        self.assertNotIn("Je ", mot)
+        # Le bouton la refait, et le guide juge de nouveau.
+        self._clic(page._measure_button)
+        self.assertIn("Je remesure", page._guide.points_note())
+        self.assertTrue(_attendre_les_fils(
+            lambda: not page._measure_stale))
+        self.assertNotIn("attente",
+                         {r.state() for r in page._guide.point_rows()})
+
+    def test_le_niveau_a_pousser_se_calcule_a_l_etape_masteriser(self):
+        """Une mesure qui finit ailleurs — celle qu'un export demande — ne
+        lance pas le calcul : il part en entrant à l'étape Masteriser, une
+        fois."""
+        from unittest import mock
+
+        from delugeapp.core import mixer
+
+        page = self._page()
+        self._masteriser(page)
+        cibles = []
+
+        def calcul(pistes, mix, bpm, cible, **_reste):
+            cibles.append(cible)
+            return 5.5
+
+        with mock.patch.object(mixer, "reach_target", calcul):
+            self._clic(page._measure_button)
+            self._onglet(page, 3)
+            self._morceau_mesure(page)
+            self.assertTrue(_attendre_les_fils(lambda: True))
+            self.assertEqual(cibles, [])
+            self.assertIsNone(page._reach_drive)
+            self._onglet(page, 6)
+            self.assertTrue(_attendre_les_fils(
+                lambda: page._reach_drive == 5.5),
+                "le niveau à pousser n'a pas été calculé")
+            self.assertEqual(cibles, [-14.0])
+            # Y revenir ne le recalcule pas.
+            self._onglet(page, 3)
+            self._onglet(page, 6)
+            self.assertTrue(_attendre_les_fils(lambda: True))
+            self.assertEqual(cibles, [-14.0])
+
+    def test_une_reference_mesuree_apres_le_morceau_rejuge_sa_couleur(self):
+        """La référence d'un projet rouvert se mesure en entrant à l'étape ;
+        si le morceau est mesuré avant elle, le guide rejuge sa couleur
+        quand elle arrive — contre elle."""
+        import threading
+        import time
+        from unittest import mock
+
+        from delugeapp.core import wav
+        from delugeapp.ui.pages import atelier as module
+
+        page = self._page()
+        projet = self._compose_court(page)
+        # Un bruit blanc : bien plus brillant qu'un morceau.
+        chemin = Path(self._tmp.name) / "reference.wav"
+        wav.write(chemin, (np.random.default_rng(4).standard_normal(
+            (2 * 44100, 2)) * 0.1).astype(np.float32), 44100, 16)
+        projet.mix.master.reference = str(chemin)
+        feu, vraie = threading.Event(), module._measure_reference
+
+        def lente(fichier):
+            feu.wait(30.0)
+            return vraie(fichier)
+
+        with mock.patch.object(module, "_measure_reference", lente):
+            self._onglet(page, 6)       # la référence part se mesurer
+            self._clic(page._measure_button)
+            # Le morceau mesuré, puis le niveau à pousser calculé : plus
+            # rien d'autre ne relancera le guide.
+            fin = time.monotonic() + 30.0
+            while time.monotonic() < fin and (
+                    page._song_measure is None
+                    or page._measure_worker is not None
+                    or page._reach_drive is None):
+                _APP.processEvents()
+                time.sleep(0.01)
+            self.assertIsNotNone(page._song_measure)
+            self.assertIsNotNone(page._reach_drive)
+            self.assertIsNone(page._reference)
+            seul = page._finding(self._point(page, "couleur").ident)
+            self.assertNotIn("référence", seul.text if seul else "")
+            feu.set()
+            self.assertTrue(_attendre_les_fils(
+                lambda: page._reference is not None))
+            _APP.processEvents()
+        rangee = self._point(page, "couleur")
+        self.assertEqual(rangee.state(), "voir")
+        constat = page._finding(rangee.ident)
+        self.assertEqual(constat.title, "Le morceau sonne sourd")
+        self.assertIn("votre référence", constat.text)
+
+    def test_sans_moteur_compile_le_niveau_garde_son_estimation(self):
+        """Le niveau à pousser demande trois mesures du morceau entier :
+        sans numba, il ne se calcule pas — la proposition pose son
+        estimation."""
+        from unittest import mock
+
+        from delugeapp.core import mixer
+
+        page = self._page()
+        projet = self._masteriser(page)
+        cibles = []
+
+        def calcul(pistes, mix, bpm, cible, **_reste):
+            cibles.append(cible)
+            return 5.5
+
+        with mock.patch.object(mixer, "live", return_value=False), \
+                mock.patch.object(mixer, "reach_target", calcul):
+            self._clic(page._measure_button)
+            mesure = self._morceau_mesure(page)
+            self.assertTrue(_attendre_les_fils(lambda: True))
+            self.assertEqual(cibles, [])
+            self.assertIsNone(page._reach_drive)
+            # La proposition est là, avec son estimation : ce qui manque
+            # pour atteindre la cible.
+            self._clic(self._carte(page, "niveau").keep_button)
+            self.assertAlmostEqual(projet.mix.master.drive,
+                                   -14.0 - mesure.integrated, delta=1.0)
+
+    def test_une_destination_libre_n_attend_pas_de_niveau(self):
+        from unittest import mock
+
+        from delugeapp.core import mixer
+
+        page = self._page()
+        self._masteriser(page)
+        self._clic(page._target_buttons["libre"])
+        with mock.patch.object(mixer, "reach_target",
+                               return_value=5.5) as calcul:
+            self._clic(page._measure_button)
+            self._morceau_mesure(page)
+            self.assertTrue(_attendre_les_fils(lambda: True))
+            # Rien à atteindre : rien à calculer.
+            self.assertEqual(calcul.call_count, 0)
+        self.assertEqual(self._point(page, "niveau").state(), "ok")
+        self.assertIsNone(page._reach_drive)
+
+
+class TestLeGuideCompareEnDirect(EcouteCase, _AuMixage):
+    """Pendant l'écoute en direct, une proposition de mixage s'entend sans
+    rien recalculer : le moteur prend ses réglages à la place de ceux du
+    projet, et les rend."""
+
+    def setUp(self):
+        super().setUp()
+        from delugeapp.core import mixer
+
+        if not mixer.live():
+            self.skipTest("numba n'est pas installé : pas d'écoute en direct")
+        self.lecteur = _FauxLecteurDirect()
+        self.ctx.player = self.lecteur
+
+    def _ecoute(self, page):
+        """Lance l'écoute de la section choisie, et attend le moteur."""
+        self._clic(page._listen_song_button)
+        self.assertTrue(_attendre_les_fils(
+            lambda: len(self.lecteur.sources) >= 1),
+            "le moteur n'a pas été joué")
+        self.assertTrue(page._live_playing())
+        return page._engine
+
+    def _espion(self, moteur, recus):
+        """Remplace ``Engine.set_mix`` par un espion qui note, en copie, ce
+        que ``moteur`` reçoit."""
+        import copy
+        from unittest import mock
+
+        from delugeapp.core import mixer
+
+        vrai = mixer.Engine.set_mix
+
+        def espion(celui, mix, audible=None, source=None):
+            if celui is moteur:
+                recus.append(copy.deepcopy(mix))
+            return vrai(celui, mix, audible, source)
+
+        return mock.patch.object(mixer.Engine, "set_mix", espion)
+
+    def test_avec_et_tel_quel_ne_recalculent_rien(self):
+        page = self._page()
+        projet = self._mixer(page)
+        carte = self._carte(page, "place")
+        moteur = self._ecoute(page)
+        recus = []
+        with self._rendus_de_boucle() as rendus, \
+                self._espion(moteur, recus):
+            self._clic(carte.listen_buttons["legere"])
+            self.assertTrue(_attendre_les_fils(lambda: True))
+            # Aucun rendu, aucune autre lecture : le moteur qui joue a reçu
+            # les réglages de la proposition.
+            self.assertEqual(rendus, [])
+            self.assertEqual(len(self.lecteur.sources), 1)
+            self.assertEqual(self.lecteur.joues, [])
+            self.assertEqual(len(recus), 1)
+            self.assertEqual(len(self._places_de(recus[-1])), 2)
+            self.assertIn("répartition légère", self.messages[-1])
+            self.assertIn("rien n'est changé", self.messages[-1])
+            # Le projet n'a pas bougé.
+            self.assertEqual(self._places(projet), {})
+            # « Tel quel » rend ceux du projet.
+            self._clic(carte.listen_buttons[""])
+            self.assertEqual(recus[-1], projet.mix)
+            self.assertIn("Tel quel", self.messages[-1])
+            # « Avec… » de nouveau, puis un geste de console : c'est le
+            # mixage du projet qui joue, le geste compris — la proposition
+            # qu'on écoutait est lâchée.
+            self._clic(carte.listen_buttons["large"])
+            self.assertEqual(len(self._places_de(recus[-1])), 2)
+            basse = next(t for t in projet.tracks if t.part == "Basse")
+            curseur = page._strips[basse.uid].fader
+            depart, course = curseur.y_of(0.0), curseur.travel()
+            _tirer(curseur, 13, depart, depart + 0.10 * course)
+            self.assertEqual(recus[-1], projet.mix)
+            self.assertEqual(recus[-1].strips[basse.uid].gain, -4.0)
+            self.assertEqual(rendus, [])
+        self.assertTrue(self.lecteur.is_playing)
+
+    @staticmethod
+    def _places_de(mix) -> dict:
+        return {numero: bande.pan for numero, bande in mix.strips.items()
+                if bande.pan}
+
+    def test_le_son_tire_change_avec_la_proposition(self):
+        page = self._page()
+        self._mixer(page)
+        carte = self._carte(page, "place")
+        self._ecoute(page)
+
+        def ecart():
+            """Ce qui distingue la gauche de la droite, sur une seconde."""
+            self.lecteur.tirer(8192)        # le temps que le réglage glisse
+            bloc = self.lecteur.tirer(44100).astype(np.float64)
+            return float(np.sqrt(np.mean(np.square(bloc[:, 0] - bloc[:, 1]))))
+
+        centre = ecart()
+        self._clic(carte.listen_buttons["large"])
+        self.assertGreater(ecart(), centre + 0.002)
+        self._clic(carte.listen_buttons[""])
+        self.assertAlmostEqual(ecart(), centre, delta=0.002)
+
+    def test_garder_pendant_l_ecoute_ne_l_arrete_pas(self):
+        page = self._page()
+        projet = self._mixer(page)
+        carte = self._carte(page, "place")
+        moteur = self._ecoute(page)
+        arrets = self.lecteur.arrets
+        recus = []
+        with self._espion(moteur, recus):
+            self._clic(carte.keep_button)
+        # La boucle ne se refait pas : le moteur a pris les réglages.
+        self.assertFalse(page._relisten_timer.isActive())
+        self.assertTrue(self.lecteur.is_playing)
+        self.assertTrue(page._live_playing())
+        self.assertEqual(len(self.lecteur.sources), 1)
+        self.assertEqual(self.lecteur.arrets, arrets)
+        # Le moteur joue le mixage du projet, proposition gardée.
+        self.assertEqual(len(self._places(projet)), 2)
+        self.assertEqual(recus[-1], projet.mix)
+        # [Défaire] non plus n'arrête rien : mixer, c'est comparer.
+        with self._espion(moteur, recus):
+            self._clic(page._undo_button)
+        self.assertTrue(self.lecteur.is_playing)
+        self.assertEqual(self.lecteur.arrets, arrets)
+        self.assertEqual(self._places_de(recus[-1]), {})
+
+    def test_l_arret_rend_le_mixage_du_projet(self):
+        page = self._page()
+        projet = self._mixer(page)
+        carte = self._carte(page, "place")
+        moteur = self._ecoute(page)
+        self._clic(carte.listen_buttons["legere"])
+        self.assertIsNotNone(page._preview_mix)
+        self._clic(page._stop_button)
+        self.assertIsNone(page._preview_mix)
+        # L'écoute suivante joue le mixage du projet.
+        recus = []
+        with self._espion(moteur, recus):
+            self._clic(page._listen_song_button)
+            self.assertTrue(_attendre_les_fils(
+                lambda: len(self.lecteur.sources) >= 2))
+        self.assertEqual(recus[-1], projet.mix)
+
+    def test_une_autre_ecoute_lache_la_proposition(self):
+        """« Avec… », puis une autre écoute — la section, le morceau
+        entier — : c'est le mixage du projet qu'elle joue."""
+        page = self._page()
+        projet = self._mixer(page)
+        carte = self._carte(page, "place")
+        moteur = self._ecoute(page)
+        recus = []
+        with self._espion(moteur, recus):
+            for bouton in (page._listen_song_button, page._whole_button):
+                self._clic(carte.listen_buttons["large"])
+                self.assertEqual(len(self._places_de(page._preview_mix)), 2)
+                jouees = len(self.lecteur.sources)
+                self._clic(bouton)
+                self.assertIsNone(page._preview_mix)
+                self.assertTrue(_attendre_les_fils(
+                    lambda: len(self.lecteur.sources) > jouees),
+                    "l'écoute n'est pas repartie")
+                self.assertEqual(recus[-1], projet.mix)
+
+    def test_c_est_voulu_lache_la_proposition_ecoutee(self):
+        """« Avec… », puis « C'est voulu » : la carte s'en va, et le
+        moteur rejoue le mixage du projet — pas la proposition écartée."""
+        page = self._page()
+        projet = self._mixer(page)
+        carte = self._carte(page, "place")
+        moteur = self._ecoute(page)
+        arrets = self.lecteur.arrets
+        recus = []
+        with self._espion(moteur, recus):
+            self._clic(carte.listen_buttons["large"])
+            self.assertEqual(len(self._places_de(recus[-1])), 2)
+            self._clic(carte.meant_button)
+        self.assertIsNone(page._preview_mix)
+        self.assertEqual(recus[-1], projet.mix)
+        self.assertEqual(self._places_de(recus[-1]), {})
+        # L'écoute continue : rien ne s'entend autrement que le projet.
+        self.assertTrue(self.lecteur.is_playing)
+        self.assertEqual(self.lecteur.arrets, arrets)
+
+    def test_ecouter_une_proposition_quand_rien_ne_joue(self):
+        """Rien ne joue : « Avec… » lance la section la plus pleine, les
+        réglages de la proposition dans le moteur."""
+        page = self._page()
+        projet = self._mixer(page)
+        carte = self._carte(page, "place")
+        self._clic(carte.listen_buttons["legere"])
+        self.assertTrue(_attendre_les_fils(
+            lambda: len(self.lecteur.sources) >= 1),
+            "le moteur n'a pas été joué")
+        self.assertTrue(page._live_playing())
+        self.assertEqual(page._heard[:2],
+                         ("section", atelier_core().fullest_section(projet)))
+        self.assertEqual(len(self._places_de(page._preview_mix)), 2)
+        self.assertEqual(self._places(projet), {})
+        # Le moteur joue bien la proposition : un geste d'écoute — une
+        # piste isolée — la lui redonne, pas le mixage du projet.
+        recus = []
+        autre = next(t for t in projet.tracks if t.part == "Basse")
+        with self._espion(page._engine, recus):
+            self._clic(page._strips[autre.uid].solo_button)
+        self.assertEqual(len(self._places_de(recus[-1])), 2)
+
+
+class TestLaConsoleDeLAtelier(AtelierCase):
+    """L'étape Mixer : la console — une tranche par piste, les deux retours,
+    la sortie ; à gauche, le spectre du mélange ou les boutons de la tranche
+    choisie. Chaque geste règle le mixage du projet, et se défait."""
+
+    def _console(self, page, **options):
+        projet = self._composer(page, **options)
+        self._onglet(page, 5)
+        return projet
+
+    @staticmethod
+    def _partie(projet, partie):
+        return next(t for t in projet.tracks if t.part == partie)
+
+    def test_une_tranche_par_piste_deux_retours_et_la_sortie(self):
+        from PyQt6.QtCore import QPoint
+
+        from delugeapp.core import atelier
+        from delugeapp.ui.widgets import console
+
+        page = self._page()
+        projet = self._console(page)
+        self.assertEqual(list(page._strips), [t.uid for t in projet.tracks])
+        for piste in projet.tracks:
+            tranche = page._strips[piste.uid]
+            self.assertIsInstance(tranche, console.ConsoleStrip)
+            self.assertTrue(tranche.isVisibleTo(page))
+            self.assertEqual(tranche.name(), atelier.track_label(piste))
+            # Au neutre : 0 dB, au centre, rien vers la réverbération.
+            self.assertEqual(tranche.fader.value(), 0.0)
+            self.assertEqual(tranche.gain_text(), "0,0 dB")
+            self.assertEqual(tranche.pan_knob.value(), 0.0)
+            self.assertEqual(tranche.send_knob.value(), 0.0)
+            self.assertTrue(tranche.fader.isEnabled())
+        self.assertEqual(list(page._return_strips), ["reverb", "echo"])
+        self.assertEqual([t.name() for t in page._return_strips.values()],
+                         ["Réverb.", "Écho"])
+        for retour in page._return_strips.values():
+            self.assertTrue(retour.isVisibleTo(page))
+            self.assertEqual(retour.level_text(), "0,0 dB")
+        sortie = page._output_strip
+        self.assertTrue(sortie.isVisibleTo(page))
+        # Un morceau composé ici part avec douze décibels de marge.
+        self.assertEqual(sortie.fader.value(), atelier.START_MARGIN_DB)
+        self.assertEqual(sortie.gain_text(), "-12,0 dB")
+        # Rien ne joue : aucun chiffre de niveau.
+        self.assertEqual(sortie.loudness_text(), "— LUFS")
+        self.assertFalse(page._mix_empty.isVisibleTo(page))
+        # De gauche à droite : le volet, les pistes, les retours, la sortie.
+        pieces = [page._mix_panes, *page._strips.values(),
+                  *page._return_strips.values(), sortie]
+        places = [p.mapTo(page, QPoint(0, 0)).x() for p in pieces]
+        self.assertEqual(places, sorted(places))
+        self.assertEqual(len(set(places)), len(places))
+        # À gauche, le spectre d'abord ; ses deux volets ne paraissent qu'à
+        # l'étape Mixer.
+        self.assertTrue(page._spectrum_tab.isVisibleTo(page))
+        self.assertTrue(page._strip_tab.isVisibleTo(page))
+        self.assertTrue(page._spectrum_tab.isChecked())
+        self.assertFalse(page._strip_tab.isChecked())
+        self.assertTrue(page._spectrum.isVisibleTo(page))
+        self.assertFalse(page._strip_pane.isVisibleTo(page))
+        self._onglet(page, 3)
+        self.assertFalse(page._spectrum_tab.isVisibleTo(page))
+        self.assertFalse(page._strip_tab.isVisibleTo(page))
+
+    def test_tirer_un_curseur_regle_le_mixage_et_se_defait_d_un_pas(self):
+        from unittest import mock
+
+        from delugeapp.core import mixer
+        from delugeapp.ui.pages import atelier as module
+        from delugeapp.ui.widgets import console
+
+        page = self._page()
+        projet = self._console(page)
+        basse = self._partie(projet, "Basse")
+        tranche = page._strips[basse.uid]
+        curseur = tranche.fader
+        depart, course = curseur.y_of(0.0), curseur.travel()
+        self.assertGreater(course, 20)
+        # Un dixième de la course vers le bas, en deux mouvements — et trois
+        # secondes de pause entre eux, la main sur le curseur : un geste.
+        heure = [1000.0]
+        with mock.patch.object(module.time, "monotonic", lambda: heure[0]):
+            _souris(curseur, QEvent.Type.MouseButtonPress, 13, depart)
+            _souris(curseur, QEvent.Type.MouseMove, 13,
+                    depart + 0.05 * course)
+            self.assertEqual(projet.mix.strips[basse.uid].gain, -2.0)
+            heure[0] += 3.0
+            _souris(curseur, QEvent.Type.MouseMove, 13,
+                    depart + 0.10 * course)
+            _souris(curseur, QEvent.Type.MouseButtonRelease, 13,
+                    depart + 0.10 * course)
+        self.assertEqual(round(console.fader_db(0.65), 1), -4.0)
+        self.assertEqual(projet.mix.strips[basse.uid].gain, -4.0)
+        self.assertEqual(tranche.gain_text(), "-4,0 dB")
+        self.assertIn("niveau de la piste", page._undo_button.toolTip())
+        self._clic(page._undo_button)
+        # Un seul pas : la tranche est au neutre, pas à mi-chemin.
+        self.assertEqual(
+            page._project.mix.strips.get(basse.uid, mixer.Strip()),
+            mixer.Strip())
+        self.assertEqual(tranche.fader.value(), 0.0)
+        self.assertEqual(tranche.gain_text(), "0,0 dB")
+        # Les pistes n'ont pas changé : la tranche est restée la même.
+        self.assertIs(page._strips[basse.uid], tranche)
+        self._clic(page._redo_button)
+        self.assertEqual(page._project.mix.strips[basse.uid].gain, -4.0)
+        self.assertEqual(tranche.fader.value(), -4.0)
+        # Le curseur repris après l'avoir lâché : un autre geste, même dans
+        # la seconde.
+        depart = curseur.y_of(-4.0)
+        _tirer(curseur, 13, depart, depart + 0.05 * course)
+        self.assertEqual(page._project.mix.strips[basse.uid].gain, -6.0)
+        self._clic(page._undo_button)
+        self.assertEqual(page._project.mix.strips[basse.uid].gain, -4.0)
+
+    def test_tenir_un_reglage_n_est_qu_un_geste(self):
+        """Tant que la souris tient un curseur ou un bouton — d'une tranche,
+        du volet, d'un retour, de la sortie —, ce qu'elle en fait n'est
+        qu'un geste, quelle que soit sa durée ; lâché, le temps sépare de
+        nouveau les gestes."""
+        from unittest import mock
+
+        from delugeapp.ui.pages import atelier as module
+
+        page = self._page()
+        projet = self._console(page)
+        basse = self._partie(projet, "Basse")
+        tranche = page._strips[basse.uid]
+        self._clic(tranche.name_label)
+        pieces = (tranche.fader, tranche.pan_knob, tranche.send_knob,
+                  page._strip_knobs["low"],
+                  page._return_strips["reverb"].fader,
+                  page._return_strips["echo"].fader,
+                  page._output_strip.fader)
+        heure = [1000.0]
+        with mock.patch.object(module.time, "monotonic", lambda: heure[0]):
+            for rang, piece in enumerate(pieces):
+                avant, valeur = len(page._undo_stack), piece.value()
+                centre = piece.rect().center()
+                x, y = centre.x(), centre.y()
+                _souris(piece, QEvent.Type.MouseButtonPress, x, y)
+                for pas in (6, 12, 18):
+                    heure[0] += 3.0
+                    _souris(piece, QEvent.Type.MouseMove, x, y - pas)
+                _souris(piece, QEvent.Type.MouseButtonRelease, x, y - 18)
+                self.assertGreater(piece.value(), valeur, "pièce %d" % rang)
+                self.assertEqual(len(page._undo_stack), avant + 1,
+                                 "pièce %d" % rang)
+                # Reprise aussitôt : un autre geste, même dans la seconde.
+                heure[0] += 0.2
+                _souris(piece, QEvent.Type.MouseButtonPress, x, y)
+                _souris(piece, QEvent.Type.MouseMove, x, y + 6)
+                _souris(piece, QEvent.Type.MouseButtonRelease, x, y + 6)
+                self.assertEqual(len(page._undo_stack), avant + 2,
+                                 "pièce %d reprise" % rang)
+                # Lâchée, le temps sépare de nouveau les gestes : deux crans
+                # de molette, sur une autre pièce, à trois secondes l'un de
+                # l'autre.
+                temoin = page._output_strip.fader \
+                    if piece is not page._output_strip.fader \
+                    else tranche.fader
+                _molette(temoin, -1)
+                heure[0] += 3.0
+                _molette(temoin, -1)
+                self.assertEqual(len(page._undo_stack), avant + 4,
+                                 "pièce %d lâchée" % rang)
+                heure[0] += 3.0
+            reglee = projet.mix.strips[basse.uid]
+            self.assertEqual((reglee.pan, reglee.reverb, reglee.low),
+                             (0.15, 0.1, 2.0))
+            # Trois crans coup sur coup : un seul.
+            avant = len(page._undo_stack)
+            for _ in range(3):
+                heure[0] += 0.2
+                _molette(page._output_strip.fader, -1)
+            self.assertEqual(len(page._undo_stack), avant + 1)
+
+    def test_une_console_refaite_ne_garde_pas_la_main(self):
+        """Une tranche qu'on tenait quand ses pistes ont changé — un
+        [Défaire] au clavier, la souris enfoncée — n'est plus là pour dire
+        qu'on la lâche : les gestes suivants restent des gestes."""
+        from unittest import mock
+
+        from delugeapp.ui.pages import atelier as module
+
+        page = self._page()
+        projet = self._console(page)
+        curseur = page._strips[projet.tracks[0].uid].fader
+        centre = curseur.rect().center()
+        _souris(curseur, QEvent.Type.MouseButtonPress, centre.x(),
+                centre.y())
+        self._clic(page._add_track_button)
+        heure = [2000.0]
+        with mock.patch.object(module.time, "monotonic", lambda: heure[0]):
+            avant = len(page._undo_stack)
+            _molette(page._output_strip.fader, -1)
+            heure[0] += 3.0
+            _molette(page._output_strip.fader, -1)
+            self.assertEqual(len(page._undo_stack), avant + 2)
+
+    def test_chaque_reglage_est_un_geste_a_defaire(self):
+        from delugeapp.core import mixer
+
+        page = self._page()
+        projet = self._console(page)
+        basse = self._partie(projet, "Basse")
+        accords = self._partie(projet, "Accords")
+        _molette(page._strips[basse.uid].fader, -2)       # -1,0 dB
+        _molette(page._strips[basse.uid].fader, -2)       # le même geste
+        _molette(page._strips[basse.uid].fader, -2)       # toujours
+        _molette(page._strips[accords.uid].fader, -4)     # un autre
+        _molette(page._strips[accords.uid].pan_knob, 4)   # un autre encore
+        mix = projet.mix
+        self.assertEqual((mix.strips[basse.uid].gain,
+                          mix.strips[accords.uid].gain,
+                          mix.strips[accords.uid].pan), (-3.0, -2.0, 0.2))
+        self.assertIn("place de la piste", page._undo_button.toolTip())
+        self._clic(page._undo_button)
+        mix = page._project.mix
+        self.assertEqual((mix.strips[accords.uid].gain,
+                          mix.strips[accords.uid].pan), (-2.0, 0.0))
+        self.assertEqual(page._strips[accords.uid].pan_knob.value(), 0.0)
+        self.assertIn("niveau de la piste", page._undo_button.toolTip())
+        self._clic(page._undo_button)
+        mix = page._project.mix
+        self.assertEqual(mix.strips.get(accords.uid, mixer.Strip()),
+                         mixer.Strip())
+        self.assertEqual(mix.strips[basse.uid].gain, -3.0)
+        # Les trois crans de la basse, d'un coup.
+        self._clic(page._undo_button)
+        self.assertEqual(
+            page._project.mix.strips.get(basse.uid, mixer.Strip()),
+            mixer.Strip())
+        self.assertEqual(page._strips[basse.uid].fader.value(), 0.0)
+        # Un geste de console compte : le morceau n'est plus un simple
+        # modèle, et son brouillon suivra.
+        _molette(page._strips[basse.uid].fader, -2)
+        self.assertTrue(page._draft_timer.isActive())
+
+    def test_un_clic_sur_le_nom_ouvre_le_volet_tranche(self):
+        from delugeapp.core import atelier
+
+        page = self._page()
+        projet = self._console(page)
+        accords = self._partie(projet, "Accords")
+        basse = self._partie(projet, "Basse")
+        tranche = page._strips[accords.uid]
+        self.assertNotEqual(page._uid, accords.uid)
+        self.assertFalse(tranche.chosen())
+        self._clic(tranche.name_label)
+        # Elle devient la piste choisie — celle de la grille aussi.
+        self.assertEqual(page._uid, accords.uid)
+        self.assertEqual(page._matrix.track(), accords.uid)
+        self.assertTrue(page._strip_tab.isChecked())
+        self.assertFalse(page._spectrum_tab.isChecked())
+        self.assertTrue(page._strip_pane.isVisibleTo(page))
+        self.assertFalse(page._spectrum.isVisibleTo(page))
+        self.assertEqual(page._strip_title.text(),
+                         atelier.track_label(accords))
+        self.assertEqual(page._strip_pane.subject(), "strip")
+        self.assertEqual([uid for uid, t in page._strips.items()
+                          if t.chosen()], [accords.uid])
+        # Le spectre passe sa piste devant les autres.
+        self.assertEqual(page._spectrum._chosen, accords.uid)
+        # Choisir une piste dans la grille change la tranche du volet.
+        self._piste(page, "Basse")
+        self.assertEqual(page._strip_title.text(), atelier.track_label(basse))
+        self.assertEqual([uid for uid, t in page._strips.items()
+                          if t.chosen()], [basse.uid])
+        # [Spectre] ramène le spectre, [Tranche] la tranche.
+        self._clic(page._spectrum_tab)
+        self.assertTrue(page._spectrum.isVisibleTo(page))
+        self.assertFalse(page._strip_pane.isVisibleTo(page))
+        self.assertTrue(page._spectrum_tab.isChecked())
+        self.assertFalse(page._strip_tab.isChecked())
+        self._clic(page._strip_tab)
+        self.assertTrue(page._strip_pane.isVisibleTo(page))
+        self.assertTrue(page._strip_tab.isChecked())
+        self.assertFalse(page._spectrum_tab.isChecked())
+
+    def test_les_boutons_du_volet_reglent_la_tranche_choisie(self):
+        page = self._page()
+        projet = self._console(page)
+        basse = self._partie(projet, "Basse")
+        accords = self._partie(projet, "Accords")
+        tranche = page._strips[basse.uid]
+        self._clic(tranche.name_label)
+        boutons = page._strip_knobs
+        self.assertIs(boutons, page._strip_pane.knobs)
+        _molette(boutons["low_cut"], 4)
+        _molette(boutons["low"], 2)
+        _molette(boutons["mid"], -3)
+        _molette(boutons["high"], 1)
+        _molette(boutons["comp"], 6)
+        _molette(boutons["duck"], 10)
+        _molette(boutons["reverb"], 5)
+        _molette(boutons["echo"], 3)
+        _molette(boutons["pan"], -4)
+        reglee = projet.mix.strips[basse.uid]
+        self.assertEqual(
+            (reglee.low_cut, reglee.low, reglee.mid, reglee.high, reglee.comp,
+             reglee.duck, reglee.reverb, reglee.echo, reglee.pan),
+            (40.0, 1.0, -1.5, 0.5, 0.3, 0.5, 0.25, 0.15, -0.2))
+        self.assertEqual(reglee.gain, 0.0)
+        self.assertEqual(
+            [boutons[cle].text() for cle in ("low_cut", "low", "comp",
+                                             "duck", "pan")],
+            ["40 Hz", "+1,0 dB", "30 %", "-6,0 dB", "G 20 %"])
+        # Neuf réglages, neuf gestes — chacun porte son nom pour [Défaire].
+        self.assertEqual(
+            [geste for geste, _projet, _vue in page._undo_stack[-9:]],
+            ["passe-haut", "égaliseur", "égaliseur", "égaliseur",
+             "compression", "pompe", "envoi vers la réverbération",
+             "envoi vers l'écho", "place de la piste"])
+        # La tranche le montre : ses deux boutons sont ceux du volet.
+        self.assertEqual(tranche.pan_knob.value(), -0.2)
+        self.assertEqual(tranche.send_knob.value(), 0.25)
+        # Et l'inverse : le bouton de la tranche règle celui du volet.
+        _molette(tranche.send_knob, 1)
+        self.assertEqual(projet.mix.strips[basse.uid].reverb, 0.3)
+        self.assertEqual(boutons["reverb"].value(), 0.3)
+        self.assertEqual(boutons["reverb"].text(), "30 %")
+        # Une autre piste choisie : le volet montre ses réglages à elle.
+        self._clic(page._strips[accords.uid].name_label)
+        self.assertEqual(boutons["low"].value(), 0.0)
+        self.assertEqual(boutons["low_cut"].text(), "éteint")
+        _molette(boutons["high"], -2)
+        self.assertEqual(projet.mix.strips[accords.uid].high, -1.0)
+        # Rien de la basse n'a bougé.
+        self.assertEqual(projet.mix.strips[basse.uid].high, 0.5)
+        self.assertEqual(projet.mix.strips[basse.uid].low, 1.0)
+
+    def test_les_retours_et_la_sortie_se_reglent(self):
+        from delugeapp.core import atelier
+
+        page = self._page()
+        projet = self._console(page)
+        self._avance(page)
+        reverb = page._return_strips["reverb"]
+        echo = page._return_strips["echo"]
+        _molette(reverb.fader, -6)
+        self.assertEqual(projet.mix.space.reverb_level, -3.0)
+        self.assertEqual(reverb.level_text(), "-3,0 dB")
+        _molette(echo.fader, 2)
+        self.assertEqual(projet.mix.space.echo_level, 1.0)
+        self.assertEqual(projet.mix.space.reverb_level, -3.0)
+        # Un clic sur le nom d'un retour montre ses réglages.
+        self._clic(reverb.name_label)
+        self.assertTrue(page._strip_pane.isVisibleTo(page))
+        self.assertTrue(page._strip_tab.isChecked())
+        self.assertEqual(page._strip_title.text(), "Réverb.")
+        self.assertTrue(reverb.chosen())
+        self.assertFalse(echo.chosen())
+        self.assertFalse(any(t.chosen() for t in page._strips.values()))
+        self.assertEqual(page._strip_pane.shown_keys(),
+                         ["reverb_size", "reverb_tone"])
+        _molette(page._strip_knobs["reverb_size"], 2)
+        self.assertEqual(projet.mix.space.reverb_size, 0.6)
+        _molette(page._strip_knobs["reverb_tone"], -2)
+        self.assertEqual(projet.mix.space.reverb_tone, 0.4)
+        self._clic(echo.name_label)
+        self.assertEqual(page._strip_title.text(), "Écho")
+        self.assertTrue(echo.chosen())
+        self.assertFalse(reverb.chosen())
+        _molette(page._strip_knobs["echo_time"], -1)
+        self.assertEqual(projet.mix.space.echo_time, "1/8")
+        _molette(page._strip_knobs["echo_feedback"], 1)
+        self.assertEqual(projet.mix.space.echo_feedback, 0.4)
+        # Aucune tranche de piste n'en a rien su.
+        self.assertEqual(projet.mix.strips, {})
+        # La marge de la sortie.
+        sortie = page._output_strip
+        _molette(sortie.fader, 4)
+        self.assertEqual(projet.mix.master.gain, -10.0)
+        self.assertEqual(sortie.gain_text(), "-10,0 dB")
+        self.assertIn("marge", page._undo_button.toolTip())
+        self.assertEqual(
+            [geste for geste, _projet, _vue in page._undo_stack[-7:]],
+            ["niveau de la réverbération", "niveau de l'écho",
+             "réverbération", "réverbération", "écho", "écho",
+             "marge de la sortie"])
+        self._clic(page._undo_button)
+        self.assertEqual(page._project.mix.master.gain,
+                         atelier.START_MARGIN_DB)
+        self.assertEqual(sortie.fader.value(), atelier.START_MARGIN_DB)
+        self.assertEqual(page._project.mix.space.echo_feedback, 0.4)
+        # Défaire ne quitte pas le retour qu'on réglait.
+        self.assertEqual(page._strip_title.text(), "Écho")
+        self.assertEqual(page._strip_knobs["echo_feedback"].text(), "40 %")
+        # Choisir une piste rend le volet à la piste.
+        basse = self._piste(page, "Basse")
+        self.assertEqual(page._strip_title.text(), atelier.track_label(basse))
+        self.assertEqual(page._strip_pane.subject(), "strip")
+        self.assertFalse(echo.chosen())
+        # La piste déjà choisie, cliquée sur sa tranche : de même.
+        self._clic(echo.name_label)
+        self._clic(page._strips[basse.uid].name_label)
+        self.assertEqual(page._strip_title.text(), atelier.track_label(basse))
+        # Une piste ajoutée pendant qu'on regardait un retour : le volet
+        # est le sien.
+        self._clic(reverb.name_label)
+        self._clic(page._add_track_button)
+        neuve = page._project.tracks[-1]
+        self.assertEqual(page._strip_pane.subject(), "strip")
+        self.assertEqual(page._strip_title.text(), atelier.track_label(neuve))
+
+    def test_la_pompe_suit_la_batterie(self):
+        page = self._page()
+        projet = self._console(page)
+        batterie = next(t for t in projet.tracks if t.is_drums)
+        basse = self._partie(projet, "Basse")
+        pompe = page._strip_knobs["duck"]
+        self._clic(page._strips[basse.uid].name_label)
+        self.assertTrue(pompe.isEnabled())
+        # La batterie commande la pompe des autres : la sienne ne se règle
+        # pas, et le dit.
+        self._clic(page._strips[batterie.uid].name_label)
+        self.assertFalse(pompe.isEnabled())
+        self.assertIn("commande la pompe", pompe.toolTip())
+        # Sans batterie, la pompe n'a rien à suivre.
+        self._clic(page._remove_track_button)
+        self.assertFalse(any(t.is_drums for t in page._project.tracks))
+        self._clic(page._strips[basse.uid].name_label)
+        self.assertFalse(pompe.isEnabled())
+        self.assertIn("pas de batterie", pompe.toolTip())
+        _molette(pompe, 4)
+        self.assertEqual(page._project.mix.strips, {})
+        # [Défaire] rend la batterie, et la pompe à la basse.
+        self._clic(page._undo_button)
+        self._clic(page._strips[basse.uid].name_label)
+        self.assertTrue(pompe.isEnabled())
+        _molette(pompe, 4)
+        self.assertEqual(page._project.mix.strips[basse.uid].duck, 0.2)
+
+    def test_m_et_s_d_une_tranche(self):
+        page = self._page()
+        projet = self._console(page)
+        accords = self._partie(projet, "Accords")
+        tranche = page._strips[accords.uid]
+        self._clic(tranche.mute_button)
+        self.assertEqual(page._muted, {accords.uid})
+        self.assertFalse(page._matrix.audible(accords.uid))
+        self.assertTrue(page._strips[accords.uid].mute_button.isChecked())
+        self._clic(page._strips[accords.uid].mute_button)
+        self.assertEqual(page._muted, set())
+        self.assertFalse(page._strips[accords.uid].mute_button.isChecked())
+        self._clic(page._strips[accords.uid].solo_button)
+        self.assertEqual(page._solo, accords.uid)
+        self.assertTrue(page._strips[accords.uid].solo_button.isChecked())
+        autre = next(t for t in projet.tracks if t.uid != accords.uid)
+        self.assertFalse(page._strips[autre.uid].solo_button.isChecked())
+        # La grille et la console ne font qu'un : S, dans la grille, lève le
+        # solo, et la tranche le montre.
+        from PyQt6.QtTest import QTest
+
+        rang = projet.index_of(accords.uid)
+        QTest.mouseClick(page._matrix, Qt.MouseButton.LeftButton,
+                         Qt.KeyboardModifier.NoModifier,
+                         page._matrix.solo_center(rang).toPoint())
+        _APP.processEvents()
+        self.assertIsNone(page._solo)
+        self.assertFalse(page._strips[accords.uid].solo_button.isChecked())
+        # Muette ou seule : pour l'oreille, pas pour le mixage du projet.
+        self.assertEqual(projet.mix.strips, {})
+        self.assertEqual(page._undo_stack[-1][0], "composition du morceau")
+
+    def test_retirer_une_piste_retire_sa_tranche_et_son_mixage(self):
+        page = self._page()
+        projet = self._console(page)
+        nombre = len(projet.tracks)
+        partie = projet.tracks[-1]
+        coupee = projet.tracks[0]
+        self._clic(page._strips[coupee.uid].mute_button)
+        self._clic(page._strips[partie.uid].name_label)
+        _molette(page._strips[partie.uid].fader, -12)
+        self.assertEqual(projet.mix.strips[partie.uid].gain, -6.0)
+        self._clic(page._remove_track_button)
+        self.assertEqual(len(page._strips), nombre - 1)
+        # Les tranches refaites disent toujours ce qui s'entend.
+        self.assertTrue(page._strips[coupee.uid].mute_button.isChecked())
+        self.assertNotIn(partie.uid, page._strips)
+        self.assertNotIn(partie.uid, page._project.mix.strips)
+        self.assertEqual(list(page._strips),
+                         [t.uid for t in page._project.tracks])
+        # Une piste ajoutée ensuite part au neutre.
+        self._clic(page._add_track_button)
+        self.assertEqual(len(page._strips), nombre)
+        neuve = page._project.tracks[-1]
+        self.assertEqual(list(page._strips),
+                         [t.uid for t in page._project.tracks])
+        self.assertEqual(page._strips[neuve.uid].fader.value(), 0.0)
+        # Elle est la piste choisie : le volet Tranche est le sien.
+        self.assertTrue(page._strips[neuve.uid].chosen())
+
+    def test_un_projet_sans_piste_le_dit(self):
+        page = self._page()
+        projet = self._console(page)
+        self.assertFalse(page._mix_empty.isVisibleTo(page))
+        for _ in list(projet.tracks):
+            self._clic(page._remove_track_button)
+        self.assertEqual(page._strips, {})
+        self.assertTrue(page._mix_empty.isVisibleTo(page))
+        self.assertIn("Aucune piste", page._mix_empty.text())
+        # Les retours et la sortie restent ; le volet Tranche n'a rien à
+        # régler, et le dit.
+        self.assertTrue(page._output_strip.isVisibleTo(page))
+        self._clic(page._strip_tab)
+        self.assertEqual(page._strip_pane.shown_keys(), [])
+        self.assertEqual(page._strip_title.text(), "Aucune piste choisie")
+        self.assertTrue(page._strip_pane.hint_label.isVisibleTo(page))
+        # Rien ne lève : la sortie se règle encore.
+        _molette(page._output_strip.fader, 2)
+        self.assertEqual(page._project.mix.master.gain, -11.0)
+        self._clic(page._add_track_button)
+        self.assertFalse(page._mix_empty.isVisibleTo(page))
+        self.assertEqual(len(page._strips), 1)
+        self.assertEqual(page._strip_pane.subject(), "strip")
+
+    def test_une_piste_midi_se_mixe_comme_les_autres(self):
+        """Plus aucune tranche verrouillée : une piste MIDI s'écoute avec
+        un son du style, et se mixe — sur l'ordinateur."""
+        page = self._page()
+        projet = self._console(page, basse_midi=True)
+        basse = self._partie(projet, "Basse")
+        self.assertEqual(basse.kind, "midi")
+        tranche = page._strips[basse.uid]
+        self.assertTrue(tranche.fader.isEnabled())
+        _molette(tranche.fader, -4)
+        self.assertEqual(projet.mix.strips[basse.uid].gain, -2.0)
+        self._clic(tranche.mute_button)
+        self.assertEqual(page._muted, {basse.uid})
+
+    def test_une_piste_venue_du_deluge_se_mixe(self):
+        """Un morceau de la carte : sa console part au neutre — il sonne
+        comme la machine le joue — et se règle comme une autre."""
+        page = self._page()
+        self.assertTrue(page.open_song("SONGS/M.XML"))
+        self._onglet(page, 5)
+        ((uid, tranche),) = page._strips.items()
+        self.assertIsNotNone(page._project.track(uid).existing)
+        self.assertTrue(tranche.fader.isEnabled())
+        self.assertEqual(page._output_strip.fader.value(), 0.0)
+        self.assertEqual(page._output_strip.gain_text(), "0,0 dB")
+        _molette(tranche.fader, -2)
+        self.assertEqual(page._project.mix.strips[uid].gain, -1.0)
+        self.assertEqual(tranche.gain_text(), "-1,0 dB")
+
+    def test_le_mixage_survit_au_brouillon(self):
+        from delugeapp.ui.pages.atelier import AtelierPage
+
+        page = self._page()
+        projet = self._console(page)
+        basse = self._partie(projet, "Basse")
+        _molette(page._strips[basse.uid].fader, -6)
+        _molette(page._strips[basse.uid].send_knob, 4)
+        _molette(page._return_strips["reverb"].fader, -4)
+        _molette(page._output_strip.fader, 6)
+        page.save_draft()
+
+        seconde = self.open(AtelierPage)
+        self._onglet(seconde, 5)
+        tranche = seconde._strips[basse.uid]
+        self.assertEqual(tranche.fader.value(), -3.0)
+        self.assertEqual(tranche.gain_text(), "-3,0 dB")
+        self.assertEqual(tranche.send_knob.value(), 0.2)
+        self.assertEqual(seconde._return_strips["reverb"].level_text(),
+                         "-2,0 dB")
+        self.assertEqual(seconde._output_strip.gain_text(), "-9,0 dB")
+
+    def test_le_mode_avance_ouvre_les_reglages_fins(self):
+        page = self._page()
+        projet = self._console(page)
+        basse = self._partie(projet, "Basse")
+        self._clic(page._strips[basse.uid].name_label)
+        frequence = page._strip_knobs["mid_freq"]
+        self.assertFalse(frequence.isVisibleTo(page))
+        # Au niveau simple, un retour dit ce qu'il est : il n'a que son
+        # curseur.
+        self._clic(page._return_strips["reverb"].name_label)
+        self.assertEqual(page._strip_pane.shown_keys(), [])
+        self.assertTrue(page._strip_pane.hint_label.isVisibleTo(page))
+        self.assertIn("réverbération", page._strip_pane.hint_label.text())
+        self._clic(page._return_strips["echo"].name_label)
+        self.assertIn("répétitions", page._strip_pane.hint_label.text())
+        self._avance(page)
+        self.assertEqual(page._strip_pane.shown_keys(),
+                         ["echo_time", "echo_feedback"])
+        self._clic(page._strips[basse.uid].name_label)
+        self.assertTrue(frequence.isVisibleTo(page))
+        self.assertFalse(page._strip_pane.hint_label.isVisibleTo(page))
+        _molette(frequence, 10)
+        self.assertEqual(projet.mix.strips[basse.uid].mid_freq, 1500.0)
+        self.assertEqual(frequence.text(), "1500 Hz")
+
+    def test_dans_une_fenetre_basse_la_console_reste_a_portee(self):
+        """Vu à 980 × 640 : la page n'a que 560 px de haut. Les tranches se
+        serrent — elles perdent leurs deux boutons, que le volet Tranche
+        garde — ; le curseur, les vumètres, M et S restent en vue."""
+        page = self._page()
+        projet = self._console(page)
+        page.resize(1000, 760)
+        _APP.processEvents()
+        uid = projet.tracks[0].uid
+        tranche = page._strips[uid]
+        self.assertTrue(tranche.pan_knob.isVisibleTo(page))
+        self.assertTrue(tranche.send_knob.isVisibleTo(page))
+        page.resize(1000, 560)
+        _APP.processEvents()
+        self.assertFalse(tranche.pan_knob.isVisibleTo(page))
+        self.assertFalse(tranche.send_knob.isVisibleTo(page))
+        sortie = page._output_strip
+        for piece in (tranche.name_label, tranche.fader, tranche.meter,
+                      tranche.mute_button, tranche.solo_button,
+                      sortie.fader, sortie.meter):
+            vu = piece.visibleRegion().boundingRect()
+            self.assertEqual((vu.width(), vu.height()),
+                             (piece.width(), piece.height()),
+                             "une pièce de la console est sous le bord")
+        self.assertGreaterEqual(tranche.fader.height(), 46)
+        self._clic(tranche.mute_button)
+        self.assertEqual(page._muted, {uid})
+        # Le volet Tranche garde la place et l'envoi de la piste.
+        self._clic(tranche.name_label)
+        for cle in ("pan", "reverb"):
+            bouton = page._strip_knobs[cle]
+            vu = bouton.visibleRegion().boundingRect()
+            self.assertEqual((vu.width(), vu.height()),
+                             (bouton.width(), bouton.height()), cle)
+        # Une piste ajoutée dans la fenêtre basse naît serrée.
+        self._clic(page._add_track_button)
+        neuve = page._strips[page._project.tracks[-1].uid]
+        self.assertFalse(neuve.pan_knob.isVisibleTo(page))
+        self.assertFalse(page._strips[uid].pan_knob.isVisibleTo(page))
+        page.resize(1000, 760)
+        _APP.processEvents()
+        self.assertTrue(page._strips[uid].pan_knob.isVisibleTo(page))
+        self.assertTrue(neuve.pan_knob.isVisibleTo(page))
+
+    def test_une_console_haute_montre_le_spectre_et_la_tranche_ensemble(self):
+        """Vu à la taille de son écran, 2 048 × 1 232 : une console de
+        620 px de haut, et le volet réduit à un coin. Haute, elle montre le
+        spectre et la tranche choisie l'un sous l'autre ; large, elle donne
+        au spectre la place dont les tranches n'ont pas besoin."""
+        from PyQt6.QtCore import QPoint
+
+        from delugeapp.core import atelier
+        from delugeapp.ui.pages import atelier as module
+        from delugeapp.ui.widgets import console
+
+        page = self._page()
+        projet = self._console(page)
+        etroit = console.StripPane.LARGEUR
+        # Sous la police des essais — 11 px par lettre —, l'en-tête du plan
+        # de travail tiendrait la page à plus de 900 px (554 à l'écran, pour
+        # 696 dans la plus petite fenêtre). Comme la fenêtre, qui fixe sa
+        # propre taille minimale, la page s'en affranchit.
+        page.setMinimumWidth(1)
+        page.resize(800, 700)
+        _APP.processEvents()
+        self.assertEqual(page.width(), 800)
+        self.assertLess(page._mix_host.height(), module.MIX_BOTH_OVER)
+        self.assertEqual(page._mix_panes.width(), etroit)
+        page.resize(1500, 1150)
+        _APP.processEvents()
+        self.assertGreaterEqual(page._mix_host.height(), module.MIX_BOTH_OVER)
+        self.assertTrue(page._spectrum.isVisibleTo(page))
+        self.assertTrue(page._strip_pane.isVisibleTo(page))
+        # Plus rien à choisir : les deux volets s'effacent.
+        self.assertFalse(page._spectrum_tab.isVisibleTo(page))
+        self.assertFalse(page._strip_tab.isVisibleTo(page))
+        # Le spectre au-dessus, la tranche dessous — sans se recouvrir.
+        haut = page._spectrum.mapTo(page, QPoint(0, 0)).y()
+        bas = page._strip_pane.mapTo(page, QPoint(0, 0)).y()
+        self.assertLessEqual(haut + page._spectrum.height(), bas)
+        # Le spectre prend la hauteur ; la tranche, celle de ses boutons.
+        self.assertGreaterEqual(page._spectrum.height(), 300)
+        self.assertLessEqual(page._strip_pane.height(), 200)
+        # Les retours restent près de la sortie : la place libre est entre
+        # eux et les pistes.
+        derniere = list(page._strips.values())[-1]
+        retour = page._return_strips["reverb"]
+        self.assertGreater(
+            retour.mapTo(page, QPoint(0, 0)).x()
+            - derniere.mapTo(page, QPoint(0, 0)).x() - derniere.width(), 40)
+        # Le spectre prend la largeur que les tranches laissent, jusqu'à sa
+        # borne — et les tranches ne défilent pas pour autant.
+        self.assertEqual(page._mix_panes.width(), module.MIX_PANE_MAX)
+        self.assertEqual(page._mix_scroll.horizontalScrollBar().maximum(), 0)
+        # Un clic sur un nom choisit toujours la tranche du volet.
+        basse = self._partie(projet, "Basse")
+        self._clic(page._strips[basse.uid].name_label)
+        self.assertEqual(page._strip_title.text(), atelier.track_label(basse))
+        self.assertTrue(page._spectrum.isVisibleTo(page))
+        self.assertTrue(page._strip_pane.isVisibleTo(page))
+        # Une fenêtre moins large : le volet rend la place aux tranches.
+        page.resize(1250, 1150)
+        _APP.processEvents()
+        self.assertGreater(page._mix_panes.width(), etroit)
+        self.assertLess(page._mix_panes.width(), module.MIX_PANE_MAX)
+        self.assertEqual(page._mix_scroll.horizontalScrollBar().maximum(), 0)
+        # Une piste de plus : il en rend encore.
+        large = page._mix_panes.width()
+        self._clic(page._add_track_button)
+        _APP.processEvents()
+        self.assertLess(page._mix_panes.width(), large)
+        self.assertEqual(page._mix_scroll.horizontalScrollBar().maximum(), 0)
+        # La fenêtre redevenue basse : un volet à la fois — celui qu'on a
+        # demandé en dernier, la tranche —, et ses deux boutons pour choisir.
+        page.resize(800, 700)
+        _APP.processEvents()
+        self.assertLess(page._mix_host.height(), module.MIX_BOTH_OVER)
+        self.assertTrue(page._strip_pane.isVisibleTo(page))
+        self.assertFalse(page._spectrum.isVisibleTo(page))
+        self.assertTrue(page._strip_tab.isVisibleTo(page))
+        self.assertTrue(page._strip_tab.isChecked())
+        self.assertEqual(page._mix_panes.width(), etroit)
+        self._clic(page._spectrum_tab)
+        self.assertTrue(page._spectrum.isVisibleTo(page))
+        self.assertFalse(page._strip_pane.isVisibleTo(page))
+        # Ailleurs qu'à l'étape Mixer, une console haute ne ramène pas ses
+        # volets en tête du plan de travail.
+        self._onglet(page, 3)
+        page.resize(1500, 1150)
+        _APP.processEvents()
+        page.resize(1000, 700)
+        _APP.processEvents()
+        self.assertFalse(page._spectrum_tab.isVisibleTo(page))
+
+
+def _morceau_court(page):
+    """Ramène le morceau de la page à deux sections de deux mesures — une
+    autre, puis la plus pleine — : le rendre entier reste l'affaire d'une
+    seconde."""
+    coeur = atelier_core()
+    projet = page._project
+    pleine = coeur.fullest_section(projet)
+    projet.sections = [projet.sections[0 if pleine else 1],
+                       projet.sections[pleine]]
+    for section in projet.sections:
+        section.bars = 2
+    page._section = 0
+    page._refresh()
+    return projet
+
+
+class TestLEtapeMasteriser(AtelierCase):
+    """L'étape Masteriser : la destination du morceau, son niveau mesuré
+    sur le morceau entier, l'équilibre de son spectre, et la sortie — sa
+    couleur, son ton, sa colle, sa largeur, son niveau."""
+
+    def _mastering(self, page):
+        self._composer(page)
+        projet = _morceau_court(page)
+        self._onglet(page, 6)
+        return projet
+
+    def _mesuree(self, page):
+        """Clique [Mesurer le morceau] et attend la mesure."""
+        avant = page._song_measure
+        self._clic(page._measure_button)
+        self.assertTrue(_attendre_les_fils(
+            lambda: page._song_measure is not None
+            and page._song_measure is not avant
+            and not page._loudness.stale()), "le morceau n'a pas été mesuré")
+        return page._song_measure
+
+    def test_avant_toute_mesure_l_ecran_dit_a_mesurer(self):
+        page = self._page()
+        self._mastering(page)
+        lignes = page._loudness.text_lines()
+        self.assertIn("à mesurer", lignes)
+        # La cible se dit — c'est un réglage —, aucun chiffre mesuré.
+        self.assertIn("cible -14 LUFS", lignes)
+        self.assertFalse(any(c.isdigit() for ligne in lignes
+                             if "cible" not in ligne for c in ligne), lignes)
+        self.assertEqual([b.text() for b in page._target_buttons.values()],
+                         ["Écoute en ligne -14", "Club -9", "Dynamique -18",
+                          "Libre"])
+        self.assertEqual([cle for cle, b in page._target_buttons.items()
+                          if b.isChecked()], ["streaming"])
+        for bouton in page._target_buttons.values():
+            self.assertTrue(bouton.isVisibleTo(page))
+            self.assertGreater(len(bouton.toolTip()), 30)
+        self.assertIsNone(page._song_measure)
+        self.assertEqual(page._balance.tracks(), [])
+        self.assertTrue(page._balance.isVisibleTo(page))
+        self.assertTrue(page._loudness.isVisibleTo(page))
+        # La sortie : celle du Deluge, rien de poussé.
+        self.assertTrue(page._colour_buttons[True].isChecked())
+        self.assertEqual(page._master_knobs["drive"].text(), "0,0 dB")
+        self.assertIs(page._master_knobs, page._master_pane.knobs)
+        self.assertTrue(page._measure_button.isVisibleTo(page))
+        self.assertTrue(page._measure_button.isEnabled())
+        # La référence est un réglage du mode avancé.
+        self.assertFalse(page._reference_button.isVisibleTo(page))
+        self.assertFalse(page._reference_clear_button.isVisibleTo(page))
+        # L'annonce d'avant ce chantier n'est plus là.
+        self.assertFalse(hasattr(page, "_master_hint"))
+        self.assertFalse(hasattr(page, "_master_next_button"))
+
+    def test_mesurer_le_morceau_affiche_son_niveau(self):
+        import math
+
+        from delugeapp import i18n
+        from delugeapp.core import mixer
+
+        page = self._page()
+        projet = self._mastering(page)
+        mesure = self._mesuree(page)
+        self.assertIsInstance(mesure, mixer.SongMeasure)
+        self.assertTrue(math.isfinite(mesure.integrated))
+        self.assertLessEqual(mesure.true_peak, projet.mix.master.ceiling + 0.05)
+        lignes = page._loudness.text_lines()
+        self.assertEqual(lignes[0],
+                         "%s LUFS" % i18n.decimal(mesure.integrated, 1))
+        self.assertIn("cible -14 LUFS", lignes)
+        self.assertIn("crête vraie %s dB" % i18n.decimal(mesure.true_peak, 1),
+                      lignes)
+        self.assertFalse(page._loudness.stale())
+        # Son spectre se trace : c'est la courbe 0.
+        self.assertEqual(page._balance.tracks(), [0])
+        self.assertIn(i18n.decimal(mesure.integrated, 1), self.messages[-1])
+        self.assertIn("LUFS", self.messages[-1])
+        # C'est la mesure du morceau entier, mixé par le moteur — les quatre
+        # mesures de ses deux sections.
+        coeur = atelier_core()
+        passage = coeur.song_passage(projet)
+        self.assertEqual(passage.bars, 4)
+        attendue = mixer.measure_song(
+            coeur.raw_tracks(passage, sd=self.sd), projet.mix, passage.bpm,
+            source=passage.source)
+        self.assertAlmostEqual(mesure.integrated, attendue.integrated,
+                               places=3)
+        self.assertAlmostEqual(mesure.seconds, attendue.seconds, places=3)
+
+    def test_la_mesure_ne_refait_pas_les_pistes(self):
+        from unittest import mock
+
+        from delugeapp.core import render
+
+        page = self._page()
+        self._mastering(page)
+        premiere = self._mesuree(page)
+        with mock.patch.object(render, "render_parts",
+                               wraps=render.render_parts) as rendus:
+            seconde = self._mesuree(page)
+            self.assertEqual(rendus.call_count, 0)
+        self.assertEqual(seconde.integrated, premiere.integrated)
+
+    def test_choisir_une_destination_change_la_cible(self):
+        page = self._page()
+        projet = self._mastering(page)
+        self._mesuree(page)
+        self._clic(page._target_buttons["club"])
+        self.assertEqual(projet.mix.master.target, "club")
+        self.assertEqual([cle for cle, b in page._target_buttons.items()
+                          if b.isChecked()], ["club"])
+        self.assertIn("cible -9 LUFS", page._loudness.text_lines())
+        self.assertIn("destination", page._undo_button.toolTip())
+        # Le son n'a pas changé : la mesure vaut encore, rien ne se relance.
+        self.assertFalse(page._loudness.stale())
+        self.assertFalse(page._measure_timer.isActive())
+        self._clic(page._target_buttons["libre"])
+        self.assertEqual(projet.mix.master.target, "libre")
+        self.assertIn("sans cible", page._loudness.text_lines())
+        self._clic(page._target_buttons["dynamique"])
+        self.assertIn("cible -18 LUFS", page._loudness.text_lines())
+        # Cliquer la destination déjà choisie la laisse cochée, sans geste.
+        gestes = len(page._undo_stack)
+        self._clic(page._target_buttons["dynamique"])
+        self.assertTrue(page._target_buttons["dynamique"].isChecked())
+        self.assertEqual(len(page._undo_stack), gestes)
+        self._clic(page._undo_button)
+        self.assertEqual(page._project.mix.master.target, "libre")
+        self.assertTrue(page._target_buttons["libre"].isChecked())
+
+    def test_la_couleur_et_les_boutons_de_la_sortie(self):
+        page = self._page()
+        projet = self._mastering(page)
+        sortie = projet.mix.master
+        self._clic(page._colour_buttons[False])
+        self.assertFalse(sortie.machine)
+        self.assertTrue(page._colour_buttons[False].isChecked())
+        self.assertFalse(page._colour_buttons[True].isChecked())
+        self.assertIn("couleur", page._undo_button.toolTip())
+        self._clic(page._colour_buttons[True])
+        self.assertTrue(sortie.machine)
+        boutons = page._master_knobs
+        _molette(boutons["tone"], 4)
+        _molette(boutons["glue"], 6)
+        _molette(boutons["width"], -4)
+        _molette(boutons["drive"], 5)
+        self.assertEqual((sortie.tone, sortie.glue, sortie.width,
+                          sortie.drive), (0.2, 0.3, 0.8, 2.5))
+        self.assertEqual([boutons[cle].text()
+                          for cle in ("tone", "glue", "width", "drive")],
+                         ["brillant 20 %", "30 %", "80 %", "+2,5 dB"])
+        self.assertEqual(
+            [geste for geste, _projet, _vue in page._undo_stack[-6:]],
+            ["couleur de la sortie", "couleur de la sortie",
+             "ton de la sortie", "colle de la sortie",
+             "largeur de la sortie", "niveau de la sortie"])
+        # La marge de la console n'a pas bougé : ce sont d'autres réglages.
+        self.assertEqual(sortie.gain, atelier_core().START_MARGIN_DB)
+        self._clic(page._undo_button)
+        self.assertEqual(page._project.mix.master.drive, 0.0)
+        self.assertEqual(boutons["drive"].text(), "0,0 dB")
+        # Le brouillon garde la sortie.
+        from delugeapp.ui.pages.atelier import AtelierPage
+
+        page.save_draft()
+        seconde = self.open(AtelierPage)
+        self.addCleanup(_lacher_les_pistes, seconde)
+        self._onglet(seconde, 6)
+        self.assertEqual(seconde._master_knobs["tone"].text(),
+                         "brillant 20 %")
+        self.assertEqual(seconde._master_knobs["width"].value(), 0.8)
+
+    def test_tenir_un_bouton_de_la_sortie_n_est_qu_un_geste(self):
+        from unittest import mock
+
+        from delugeapp.ui.pages import atelier as module
+
+        page = self._page()
+        projet = self._mastering(page)
+        bouton = page._master_knobs["glue"]
+        centre = bouton.rect().center()
+        heure = [3000.0]
+        with mock.patch.object(module.time, "monotonic", lambda: heure[0]):
+            avant = len(page._undo_stack)
+            _souris(bouton, QEvent.Type.MouseButtonPress, centre.x(),
+                    centre.y())
+            for pas in (10, 20, 30):
+                heure[0] += 3.0
+                _souris(bouton, QEvent.Type.MouseMove, centre.x(),
+                        centre.y() - pas)
+            _souris(bouton, QEvent.Type.MouseButtonRelease, centre.x(),
+                    centre.y() - 30)
+            self.assertEqual(len(page._undo_stack), avant + 1)
+            self.assertGreater(projet.mix.master.glue, 0.15)
+            # Lâché : deux crans à trois secondes l'un de l'autre, deux
+            # gestes.
+            _molette(page._master_knobs["tone"], 1)
+            heure[0] += 3.0
+            _molette(page._master_knobs["tone"], 1)
+            self.assertEqual(len(page._undo_stack), avant + 3)
+
+    def test_un_bouton_tourne_perime_la_mesure_et_la_relance(self):
+        from unittest import mock
+
+        from delugeapp import i18n
+        from delugeapp.core import render
+
+        page = self._page()
+        self._mastering(page)
+        premiere = self._mesuree(page)
+        self.assertEqual(page._measure_timer.interval(), 1000)
+        self.assertTrue(page._measure_timer.isSingleShot())
+        annonces = [m for m in self.messages if "Morceau mesuré" in m]
+        self.assertEqual(len(annonces), 1)
+        with mock.patch.object(render, "render_parts",
+                               wraps=render.render_parts) as rendus:
+            _molette(page._master_knobs["drive"], 6)
+            # Les chiffres restent, dits périmés ; la mesure repartira
+            # d'elle-même, une seconde après le dernier geste.
+            self.assertTrue(page._loudness.stale())
+            self.assertIn("à remesurer", page._loudness.text_lines())
+            self.assertIs(page._song_measure, premiere)
+            self.assertTrue(page._measure_timer.isActive())
+            self.assertTrue(_attendre_les_fils(
+                lambda: page._song_measure is not premiere
+                and not page._loudness.stale()),
+                "la mesure n'est pas repartie")
+            self.assertEqual(rendus.call_count, 0)
+        # Trois décibels poussés, trois décibels de niveau — la marge de
+        # départ tient le limiteur loin.
+        self.assertAlmostEqual(page._song_measure.integrated,
+                               premiere.integrated + 3.0, delta=0.5)
+        self.assertFalse(page._measure_timer.isActive())
+        # Relancée d'elle-même, elle dit son résultat : la barre d'état ne
+        # garde pas le niveau d'avant sous un écran qui dit le nouveau.
+        annonces = [m for m in self.messages if "Morceau mesuré" in m]
+        self.assertEqual(len(annonces), 2)
+        self.assertIn(i18n.decimal(page._song_measure.integrated, 1),
+                      annonces[-1])
+        self.assertIs(self.messages[-1], annonces[-1])
+        # [Défaire] rend le niveau, et la mesure repart encore.
+        seconde = page._song_measure
+        self._clic(page._undo_button)
+        self.assertTrue(page._loudness.stale())
+        self.assertTrue(_attendre_les_fils(
+            lambda: page._song_measure is not seconde
+            and not page._loudness.stale()))
+        self.assertAlmostEqual(page._song_measure.integrated,
+                               premiere.integrated, delta=0.05)
+
+    def test_le_limiteur_qui_travaille_se_lit_a_la_mesure(self):
+        from delugeapp import i18n
+
+        page = self._page()
+        self._mastering(page)
+        premiere = self._mesuree(page)
+        # La marge de départ tient le limiteur loin : rien à en dire.
+        self.assertLess(premiere.limiter, 0.05)
+        self.assertFalse(any("limiteur" in ligne
+                             for ligne in page._loudness.text_lines()))
+        # Poussé à fond, il retient — et la mesure le dit.
+        _molette(page._master_knobs["drive"], 100)
+        self.assertTrue(_attendre_les_fils(
+            lambda: page._song_measure is not premiere
+            and not page._loudness.stale()), "la mesure n'est pas repartie")
+        poussee = page._song_measure
+        self.assertGreater(poussee.limiter, 0.5)
+        self.assertEqual(page._loudness.text_lines()[-1],
+                         "limiteur -%s dB" % i18n.decimal(poussee.limiter, 1))
+
+    def test_un_reglage_pendant_la_mesure_la_fait_repartir(self):
+        """Un bouton tourné pendant que la mesure tourne : elle mesurait le
+        morceau d'avant — son résultat est jeté, et elle repart
+        d'elle-même."""
+        page = self._page()
+        self._mastering(page)
+        temoin = self._mesuree(page)
+        self._clic(page._measure_button)
+        self.assertIsNotNone(page._measure_worker)
+        _molette(page._master_knobs["drive"], 6)
+        self.assertIsNone(page._measure_worker)
+        self.assertTrue(page._measure_timer.isActive())
+        self.assertTrue(_attendre_les_fils(
+            lambda: page._song_measure is not temoin
+            and not page._loudness.stale()), "la mesure n'est pas repartie")
+        self.assertAlmostEqual(page._song_measure.integrated,
+                               temoin.integrated + 3.0, delta=0.5)
+
+    def test_une_retouche_pendant_la_mesure_la_fait_repartir(self):
+        """Une piste retirée pendant que la mesure tourne : on l'avait
+        demandée, elle repart d'elle-même — sur le morceau tel qu'il est
+        devenu."""
+        from delugeapp.core import mixer
+
+        page = self._page()
+        self._mastering(page)
+        self._clic(page._measure_button)
+        self.assertIsNotNone(page._measure_worker)
+        self._clic(page._remove_track_button)
+        self.assertIsNone(page._measure_worker)
+        self.assertTrue(page._measure_timer.isActive())
+        self.assertTrue(_attendre_les_fils(
+            lambda: page._song_measure is not None),
+            "la mesure n'est pas repartie")
+        coeur = atelier_core()
+        projet = page._project
+        passage = coeur.song_passage(projet)
+        attendue = mixer.measure_song(
+            coeur.raw_tracks(passage, sd=self.sd), projet.mix, passage.bpm,
+            source=passage.source)
+        self.assertAlmostEqual(page._song_measure.integrated,
+                               attendue.integrated, places=3)
+        self.assertFalse(page._loudness.stale())
+
+    def test_couper_une_piste_perime_la_mesure(self):
+        """Une piste muette n'est pas dans le morceau mesuré : la couper ou
+        la rendre périme la mesure — et la relance, à l'étape Masteriser.
+        Le solo, lui, n'est que pour l'oreille."""
+        from PyQt6.QtTest import QTest
+
+        def touche(point):
+            QTest.mouseClick(page._matrix, Qt.MouseButton.LeftButton,
+                             Qt.KeyboardModifier.NoModifier, point.toPoint())
+            _APP.processEvents()
+
+        page = self._page()
+        projet = self._mastering(page)
+        entiere = self._mesuree(page)
+        batterie = projet.tracks[0]
+        self.assertTrue(batterie.is_drums)
+        # Seule, puis rendue aux autres : la mesure vaut toujours.
+        touche(page._matrix.solo_center(1))
+        self.assertEqual(page._solo, projet.tracks[1].uid)
+        touche(page._matrix.solo_center(1))
+        self.assertIsNone(page._solo)
+        self.assertFalse(page._loudness.stale())
+        self.assertFalse(page._measure_timer.isActive())
+        # Muette : la mesure est à refaire, et se refait.
+        touche(page._matrix.mute_center(0))
+        self.assertEqual(page._muted, {batterie.uid})
+        self.assertTrue(page._loudness.stale())
+        self.assertTrue(page._measure_timer.isActive())
+        self.assertTrue(_attendre_les_fils(
+            lambda: page._song_measure is not entiere
+            and not page._loudness.stale()), "la mesure n'est pas repartie")
+        sans = page._song_measure
+        self.assertNotAlmostEqual(sans.integrated, entiere.integrated,
+                                  places=1)
+        # Rendue : le morceau entier, de nouveau.
+        touche(page._matrix.mute_center(0))
+        self.assertEqual(page._muted, set())
+        self.assertTrue(page._loudness.stale())
+        self.assertTrue(_attendre_les_fils(
+            lambda: page._song_measure is not sans
+            and not page._loudness.stale()))
+        self.assertAlmostEqual(page._song_measure.integrated,
+                               entiere.integrated, places=3)
+        # À une autre étape, la mesure est périmée sans repartir.
+        self._onglet(page, 5)
+        self._clic(page._strips[batterie.uid].mute_button)
+        self.assertTrue(page._loudness.stale())
+        self.assertFalse(page._measure_timer.isActive())
+
+    def test_une_retouche_perime_la_mesure_sans_la_relancer(self):
+        page = self._page()
+        self._mastering(page)
+        premiere = self._mesuree(page)
+        # Un son retouché : il faudrait refaire les pistes du morceau
+        # entier — la mesure attend qu'on la demande.
+        self._onglet(page, 1)
+        page._volume.setValue(page._volume.value() - 5)
+        self.assertTrue(page._loudness.stale())
+        self.assertFalse(page._measure_timer.isActive())
+        # Un geste de console, à l'étape Mixer : périmée, pas relancée.
+        self._onglet(page, 5)
+        _molette(page._output_strip.fader, -2)
+        self.assertFalse(page._measure_timer.isActive())
+        self._onglet(page, 6)
+        self.assertIn("à remesurer", page._loudness.text_lines())
+        self.assertIs(page._song_measure, premiere)
+        seconde = self._mesuree(page)
+        self.assertLess(seconde.integrated, premiere.integrated)
+        self.assertNotIn("à remesurer", page._loudness.text_lines())
+        # [Défaire] un geste qui n'est pas de la console — le curseur de la
+        # sortie est rendu avec le reste — périme la mesure à son tour.
+        self._onglet(page, 1)
+        page._volume.setValue(page._volume.value() - 3)
+        self._onglet(page, 6)
+        self._mesuree(page)
+        self._clic(page._undo_button)
+        self.assertTrue(page._loudness.stale())
+        self.assertFalse(page._measure_timer.isActive())
+
+    def test_un_autre_morceau_n_a_pas_de_mesure(self):
+        from unittest import mock
+
+        from PyQt6.QtWidgets import QMessageBox
+
+        page = self._page()
+        self._mastering(page)
+        self._mesuree(page)
+        self._onglet(page, 0)
+        with mock.patch.object(QMessageBox, "question",
+                               return_value=QMessageBox.StandardButton.Yes):
+            self._clic(page._compose_button)
+        self.assertIsNone(page._song_measure)
+        self._onglet(page, 6)
+        self.assertIn("à mesurer", page._loudness.text_lines())
+        self.assertEqual(page._balance.tracks(), [])
+
+    def test_rien_ne_sonne_se_dit_sans_lever(self):
+        page = self._page()
+        projet = self._mastering(page)
+        # Toutes les pistes muettes : rien à mesurer, et l'écran le dit.
+        for piste in projet.tracks:
+            page._toggle_mute(piste.uid)
+        self._clic(page._measure_button)
+        self.assertTrue(_attendre_les_fils(
+            lambda: any("Rien ne sonne" in m for m in self.messages)))
+        self.assertIsNone(page._song_measure)
+        self.assertIn("à mesurer", page._loudness.text_lines())
+        # Plus aucune piste : de même, sans rien calculer.
+        del self.messages[:]
+        for _ in list(projet.tracks):
+            self._clic(page._remove_track_button)
+        self._clic(page._measure_button)
+        self.assertTrue(_attendre_les_fils(
+            lambda: any("Rien ne sonne" in m for m in self.messages)))
+        self.assertIsNone(page._song_measure)
+
+    def test_les_muettes_ne_sont_pas_mesurees_le_solo_ne_compte_pas(self):
+        from delugeapp.core import mixer
+
+        page = self._page()
+        projet = self._mastering(page)
+        entiere = self._mesuree(page)
+        batterie = next(t for t in projet.tracks if t.is_drums)
+        basse = next(t for t in projet.tracks if t.part == "Basse")
+        # Seule, la basse : le solo est pour l'oreille, la mesure n'en sait
+        # rien.
+        page._toggle_solo(basse.uid)
+        self.assertEqual(self._mesuree(page).integrated, entiere.integrated)
+        page._toggle_solo(basse.uid)
+        # Muette, la batterie : le morceau exporté ne l'aura pas, la mesure
+        # non plus.
+        page._toggle_mute(batterie.uid)
+        sans = self._mesuree(page)
+        coeur = atelier_core()
+        passage = coeur.song_passage(projet)
+        attendue = mixer.measure_song(
+            coeur.raw_tracks(passage, sd=self.sd), projet.mix, passage.bpm,
+            audible={t.uid for t in projet.tracks} - {batterie.uid},
+            source=passage.source)
+        self.assertAlmostEqual(sans.integrated, attendue.integrated, places=3)
+        self.assertNotAlmostEqual(sans.integrated, entiere.integrated,
+                                  places=1)
+
+    def test_un_morceau_de_reference_se_trace_a_cote(self):
+        from unittest import mock
+
+        from PyQt6.QtWidgets import QFileDialog
+
+        from delugeapp.core import wav
+
+        page = self._page()
+        projet = self._mastering(page)
+        self._avance(page)
+        self.assertTrue(page._reference_button.isVisibleTo(page))
+        self.assertFalse(page._reference_clear_button.isVisibleTo(page))
+        chemin = Path(self._tmp.name) / "reference.wav"
+        son = (np.random.default_rng(4).standard_normal((3 * 44100, 2))
+               * 0.1).astype(np.float32)
+        wav.write(chemin, son, 44100, 16)
+        with mock.patch.object(QFileDialog, "getOpenFileName",
+                               return_value=(str(chemin), "")):
+            self._clic(page._reference_button)
+        self.assertTrue(_attendre_les_fils(
+            lambda: page._reference is not None))
+        self.assertEqual(projet.mix.master.reference, str(chemin))
+        # Sa courbe se trace — la courbe 1 —, avant même celle du morceau.
+        self.assertEqual(page._balance.tracks(), [1])
+        self.assertIn("reference.wav", self.messages[-1])
+        self.assertIn("LUFS", self.messages[-1])
+        self.assertTrue(page._reference_clear_button.isVisibleTo(page))
+        self._mesuree(page)
+        self.assertEqual(page._balance.tracks(), [0, 1])
+        # Ramenée au niveau du morceau, de 100 Hz à 3 kHz : c'est l'équilibre
+        # qu'on compare, pas la force — sa forme reste la sienne.
+        courbes = {uid: niveaux
+                   for uid, _c, _f, niveaux in page._balance._tracks}
+        milieu = slice(6, 22)
+        self.assertAlmostEqual(sum(courbes[1][milieu]),
+                               sum(courbes[0][milieu]), delta=0.01)
+        mesuree = page._reference.spectrum[1]
+        self.assertNotAlmostEqual(courbes[1][8], mesuree[8], places=1)
+        self.assertAlmostEqual(courbes[1][20] - courbes[1][8],
+                               mesuree[20] - mesuree[8], places=6)
+        # Choisir une référence ne périme pas la mesure du morceau.
+        self.assertFalse(page._loudness.stale())
+        # [Sans référence] la retire ; [Défaire] la rend.
+        self._clic(page._reference_clear_button)
+        self.assertEqual(projet.mix.master.reference, "")
+        self.assertEqual(page._balance.tracks(), [0])
+        # La retirer ne change pas le son non plus : rien à remesurer.
+        self.assertFalse(page._loudness.stale())
+        self.assertFalse(page._measure_timer.isActive())
+        self.assertFalse(page._reference_clear_button.isVisibleTo(page))
+        self._clic(page._undo_button)
+        self.assertEqual(page._project.mix.master.reference, str(chemin))
+        self.assertEqual(page._balance.tracks(), [0, 1])
+        # Annuler le choix d'un fichier ne change rien.
+        gestes = len(page._undo_stack)
+        with mock.patch.object(QFileDialog, "getOpenFileName",
+                               return_value=("", "")):
+            self._clic(page._reference_button)
+        self.assertEqual(len(page._undo_stack), gestes)
+        self.assertEqual(page._project.mix.master.reference, str(chemin))
+
+    def test_une_reference_illisible_se_dit(self):
+        from unittest import mock
+
+        from PyQt6.QtWidgets import QFileDialog
+
+        page = self._page()
+        projet = self._mastering(page)
+        self._avance(page)
+        abime = Path(self._tmp.name) / "abime.wav"
+        abime.write_bytes(bytes(range(256)) * 8)
+        gestes = len(page._undo_stack)
+        with mock.patch.object(QFileDialog, "getOpenFileName",
+                               return_value=(str(abime), "")):
+            self._clic(page._reference_button)
+        self.assertTrue(_attendre_les_fils(
+            lambda: any("illisible" in m for m in self.messages)))
+        self.assertIn("abime.wav", self.messages[-1])
+        self.assertEqual(projet.mix.master.reference, "")
+        self.assertIsNone(page._reference)
+        self.assertEqual(len(page._undo_stack), gestes)
+        self.assertEqual(page._balance.tracks(), [])
+
+    def test_une_reference_revient_avec_le_brouillon(self):
+        from delugeapp.core import wav
+        from delugeapp.ui.pages.atelier import AtelierPage
+
+        page = self._page()
+        projet = self._mastering(page)
+        chemin = Path(self._tmp.name) / "reference.wav"
+        wav.write(chemin, (np.random.default_rng(4).standard_normal(
+            (2 * 44100, 2)) * 0.1).astype(np.float32), 44100, 16)
+        projet.mix.master.reference = str(chemin)
+        self._onglet(page, 1)
+        page.save_draft()
+        seconde = self.open(AtelierPage)
+        self.addCleanup(_lacher_les_pistes, seconde)
+        self.assertIsNone(seconde._reference)
+        # Elle se mesure quand l'étape Masteriser s'ouvre.
+        self._onglet(seconde, 6)
+        self.assertTrue(_attendre_les_fils(
+            lambda: seconde._reference is not None))
+        self.assertEqual(seconde._balance.tracks(), [1])
+        # [Sans référence] reste une commande du mode avancé.
+        self.assertFalse(seconde._reference_clear_button.isVisibleTo(seconde))
+        # Disparue du disque depuis : elle se dit, sans rien casser.
+        chemin.unlink()
+        tierce = self.open(AtelierPage)
+        self.addCleanup(_lacher_les_pistes, tierce)
+        messages = []
+        tierce.status.connect(messages.append)
+        self._onglet(tierce, 6)
+        self.assertTrue(_attendre_les_fils(
+            lambda: any("illisible" in m for m in messages)))
+        self.assertIsNone(tierce._reference)
+        # Une fois, pas à chaque geste : l'étape ne la redemande pas.
+        self._clic(tierce._target_buttons["club"])
+        self._clic(tierce._target_buttons["libre"])
+        self.assertTrue(_attendre_les_fils(lambda: True))
+        _pump(100)
+        self.assertEqual(len([m for m in messages if "illisible" in m]), 1)
+
+
 class TestLAtelierMuetEtSolo(AtelierCase):
-    """Les pads d'écoute : dans la grille des sections et sous la liste des
-    pistes, un seul état."""
+    """Les pads d'écoute et les touches M et S de la grille du morceau : un
+    seul état."""
+
+    def _touche(self, page, point):
+        from PyQt6.QtTest import QTest
+
+        QTest.mouseClick(page._matrix, Qt.MouseButton.LeftButton,
+                         Qt.KeyboardModifier.NoModifier, point.toPoint())
+        _APP.processEvents()
 
     def _pad(self, page, rangee, bouton=Qt.MouseButton.LeftButton):
         from PyQt6.QtTest import QTest
@@ -10687,18 +18443,15 @@ class TestLAtelierMuetEtSolo(AtelierCase):
         parties, motif = self._ecoute(page)
         self.assertIsNone(motif, "la batterie muette s'entend encore")
         self.assertEqual(len(parties), attendues)
-        # La liste des pistes le dit, et son bouton est enfoncé.
-        self._onglet(page, 1)
-        self._choisir(page._track_list, 0)
-        self.assertTrue(page._track_list.item(0).text().endswith("muette"))
-        self.assertTrue(page._mute_button.isChecked())
         # Le morceau écrit, lui, garde sa batterie.
         spec = atelier.to_song_spec(projet, "X", sd=self.sd, lib=self.lib)
         self.assertEqual(len(spec.tracks), len(projet.tracks))
-        # Un second clic la rend.
-        self._clic(page._mute_button)
+        # Sa touche M la rend — à une autre étape aussi : la grille reste là.
+        self._onglet(page, 1)
+        self._touche(page, page._matrix.mute_center(0))
         self.assertEqual(page._muted, set())
-        self.assertFalse(page._track_list.item(0).text().endswith("muette"))
+        self.assertTrue(page._matrix.audible(batterie.uid))
+        self.assertIn("de nouveau", self.messages[-1])
 
     def test_un_clic_droit_isole_la_piste(self):
         from delugeapp.core import atelier
@@ -10721,19 +18474,21 @@ class TestLAtelierMuetEtSolo(AtelierCase):
         parties, motif = self._ecoute(page)
         self.assertIsNotNone(motif)
 
-    def test_le_bouton_solo_de_la_colonne(self):
+    def test_la_touche_s_de_la_grille(self):
         page = self._page()
         projet = self._composer(page)
-        self._onglet(page, 2)
-        piste = self._piste(page, "Accords", page._clip_tracks)
-        self._clic(page._solo_button)
-        self.assertEqual(page._solo, piste.uid)
-        self.assertTrue(page._solo_button.isChecked())
+        piste = next(t for t in projet.tracks if t.part == "Accords")
         rang = projet.index_of(piste.uid)
-        self.assertTrue(page._track_list.item(rang).text().endswith("solo"))
+        self._touche(page, page._matrix.solo_center(rang))
+        self.assertEqual(page._solo, piste.uid)
         self.assertFalse(page._matrix.audible(projet.tracks[0].uid))
-        self._clic(page._solo_button)
+        self.assertTrue(page._matrix.audible(piste.uid))
+        self.assertIn("seule", self.messages[-1])
+        self._touche(page, page._matrix.solo_center(rang))
         self.assertIsNone(page._solo)
+        # Isoler une piste ne la choisit pas : le plan de travail ne bouge
+        # pas.
+        self.assertNotEqual(page._track().uid, piste.uid)
 
     def test_une_section_toute_muette_le_dit(self):
         page = self._page()
@@ -10919,7 +18674,7 @@ class TestLAutomationDansLAtelier(AtelierCase):
         self._avance(page)
         self._composer(page)
         self._onglet(page, 2)
-        piste = self._piste(page, "Accords", page._clip_tracks)
+        piste = self._piste(page, "Accords")
         self._choisir(page._clip_list, 0)
         return piste, page._clip()
 
@@ -10947,7 +18702,7 @@ class TestLAutomationDansLAtelier(AtelierCase):
     def test_une_batterie_n_a_pas_d_automation(self):
         page = self._page()
         self._accords(page)
-        self._piste(page, "Batterie", page._clip_tracks)
+        self._piste(page, "Batterie")
         self._choisir(page._clip_list, 0)
         self.assertFalse(page._auto_tools.isVisibleTo(page))
 
@@ -10961,17 +18716,17 @@ class TestLAutomationDansLAtelier(AtelierCase):
         self._clic(page._auto_apply_button)
         recu = []
 
-        def faux_rendu(parts, sons, batterie, tempo, kit=None, sd=None,
-                       mesures=0, automation=None, cache=None,
-                       song_key=None, should_stop=None):
-            recu.append((automation, cache, song_key))
+        def faux_rendu(passage, mix=None, sd=None, mesures=0, cache=None,
+                       should_stop=None):
+            recu.append((passage, cache, mix))
             return None
 
         with mock.patch.object(page_atelier, "_render_mix", faux_rendu):
             self._clic(page._listen_clip_button)
             self.assertTrue(_attendre_les_fils(lambda: bool(recu)))
-        cle = "Accords#%d" % piste.uid
-        self.assertIn("lpfFrequency", recu[-1][0][cle])
+        passage = recu[-1][0]
+        self.assertEqual([t.uid for t in passage.tracks], [piste.uid])
+        self.assertIn("lpfFrequency", passage.tracks[0].curves)
         # Le cache de la page suit les écoutes : un geste ne refait que ce
         # qu'il change.
         self.assertIs(recu[-1][1], page._render_cache)
@@ -10979,8 +18734,12 @@ class TestLAutomationDansLAtelier(AtelierCase):
         from delugeapp.core import songwriter
 
         style = page._project.style
-        self.assertEqual(recu[-1][2],
+        self.assertEqual(passage.song_key,
                          songwriter.key_of(style.root, style.scale))
+        # Le mixage du projet part en copie : la console peut bouger
+        # pendant le calcul.
+        self.assertEqual(recu[-1][2], page._project.mix)
+        self.assertIsNot(recu[-1][2], page._project.mix)
 
     def test_la_montee_du_filtre(self):
         page = self._page()
@@ -11044,7 +18803,7 @@ class TestUnClipMidiDansLAtelier(AtelierCase):
         self._avance(page)
         self._composer(page)
         self._onglet(page, 2)
-        piste = self._piste(page, "Basse", page._clip_tracks)
+        piste = self._piste(page, "Basse")
         avant = len(piste.clips)
         self.assertTrue(page._midi_clip_button.isVisibleTo(page))
         self._importer(page, "Bass")
@@ -11063,7 +18822,7 @@ class TestUnClipMidiDansLAtelier(AtelierCase):
         self._avance(page)
         self._composer(page)
         self._onglet(page, 2)
-        piste = self._piste(page, "Batterie", page._clip_tracks)
+        piste = self._piste(page, "Batterie")
         self._importer(page, "Drums")
         clip = page._clip()
         self.assertIs(clip, piste.clips[-1])
@@ -11078,7 +18837,7 @@ class TestUnClipMidiDansLAtelier(AtelierCase):
         self._avance(page)
         self._composer(page)
         self._onglet(page, 2)
-        piste = self._piste(page, "Basse", page._clip_tracks)
+        piste = self._piste(page, "Basse")
         faux = Path(self._tmp.name) / "faux.mid"
         faux.write_bytes(b"pas du MIDI")
         avant = len(piste.clips)
@@ -11089,55 +18848,585 @@ class TestUnClipMidiDansLAtelier(AtelierCase):
         self.assertEqual(len(piste.clips), avant)
 
 
-class TestLeMorceauEnAudio(AtelierCase):
-    """[Morceau en audio…] : le mélange en WAV, et une piste par fichier
-    (13 novembre 2026)."""
+class TestExporterLeMorceauFini(AtelierCase):
+    """[Exporter le morceau fini…] : le morceau mixé et masterisé, en WAV,
+    hors de la carte — après un plan qui dit sa durée, son niveau mesuré,
+    sa crête vraie, et les pistes muettes qui n'y seront pas (chantier 2,
+    tâche 13)."""
 
-    def test_le_melange_et_une_piste_par_fichier(self):
-        from unittest import mock
-
-        from PyQt6.QtWidgets import QFileDialog, QInputDialog
-
-        page = self._page()
-        self._avance(page)
-        projet = self._composer(page)
-        # Une section courte : le rendu reste rapide.
-        projet.sections = projet.sections[:1]
-        projet.sections[0].bars = 2
-        self._onglet(page, 4)
-        self.assertTrue(page._audio_button.isVisibleTo(page))
-        sortie = Path(self._tmp.name) / "MORCEAU"
-        with mock.patch.object(
-                QInputDialog, "getItem",
-                side_effect=lambda *a, **k: (a[3][1], True)), \
-                mock.patch.object(QFileDialog, "getSaveFileName",
-                                  return_value=(str(sortie), "")):
-            self._clic(page._audio_button)
-        self.assertFalse(page._audio_button.isEnabled())
-        self.assertTrue(_attendre_les_fils(
-            lambda: "exporté en audio" in (self.messages[-1]
-                                           if self.messages else "")),
-            self.messages[-3:])
-        self.assertTrue((Path(self._tmp.name) / "MORCEAU.wav").exists())
-        pistes = list(Path(self._tmp.name).glob("MORCEAU - *.wav"))
-        self.assertTrue(pistes)
-        self.assertIn("%d piste(s) à côté" % len(pistes), self.messages[-1])
-        self.assertTrue(page._audio_button.isEnabled())
-
-    def test_annuler_n_ecrit_rien(self):
-        from unittest import mock
-
-        from PyQt6.QtWidgets import QInputDialog
-
-        page = self._page()
-        self._avance(page)
+    def _pret(self, page, avance=False):
+        if avance:
+            self._avance(page)
         self._composer(page)
+        projet = _morceau_court(page)
         self._onglet(page, 4)
-        with mock.patch.object(QInputDialog, "getItem",
-                               return_value=("", False)):
-            self._clic(page._audio_button)
+        return projet
+
+    def _exporter(self, page, sortie, reponse=None):
+        """Clique [Exporter le morceau fini…], le fichier ``sortie`` choisi,
+        et attend le plan — la mesure du morceau passe avant lui, s'il la
+        faut. Rend l'espion de la question."""
+        from unittest import mock
+
+        from PyQt6.QtWidgets import QFileDialog, QMessageBox
+
+        import time
+
+        if reponse is None:
+            reponse = QMessageBox.StandardButton.Yes
+        with mock.patch.object(QFileDialog, "getSaveFileName",
+                               return_value=(str(sortie), "")) as choix, \
+                mock.patch.object(QMessageBox, "question",
+                                  return_value=reponse) as question:
+            self._clic(page._export_button)
+            # Jusqu'au plan, pas au-delà : l'écriture qui le suit tourne
+            # encore quand on rend la main.
+            fin = time.monotonic() + 20.0
+            while time.monotonic() < fin and not (
+                    question.called or page._export_request is None):
+                _APP.processEvents()
+                time.sleep(0.01)
+            self.assertTrue(question.called or page._export_request is None,
+                            "ni plan, ni abandon")
+        question.choix = choix
+        return question
+
+    def _fini(self, page):
+        self.assertTrue(_attendre_les_fils(lambda: not page._exporting),
+                        "l'export ne finit pas")
+
+    def test_le_fichier_fini_s_ecrit_apres_son_plan(self):
+        from PyQt6.QtWidgets import QFileDialog
+
+        from delugeapp import i18n
+        from delugeapp.core import loudness, wav
+
+        page = self._page()
+        self._pret(page)
+        self.assertTrue(page._export_button.isVisibleTo(page))
+        self.assertTrue(page._export_button.isEnabled())
+        self.assertFalse(hasattr(page, "_audio_button"))
+        # Au niveau simple : le morceau, en 24 ou en 16 bits ; ses pistes à
+        # côté sont du mode avancé.
+        self.assertTrue(page._export_bits.isVisibleTo(page))
+        self.assertEqual(page._export_bits.currentData(), 24)
+        self.assertFalse(page._export_stems.isVisibleTo(page))
+        self.assertFalse(page._export_result.isVisibleTo(page))
+        sortie = Path(self._tmp.name) / "MORCEAU"
+        question = self._exporter(page, sortie)
+        # Le sélecteur ne demande pas lui-même de remplacer : le plan le
+        # fait, pour le morceau et pour ses pistes.
+        options = question.choix.call_args.kwargs.get("options")
+        self.assertEqual(options, QFileDialog.Option.DontConfirmOverwrite)
+        # L'écriture tourne : le bouton attend.
+        self.assertTrue(page._exporting)
+        self.assertFalse(page._export_button.isEnabled())
+        self._fini(page)
+        fichier = Path(self._tmp.name) / "MORCEAU.wav"
+        self.assertTrue(fichier.is_file())
+        self.assertEqual(wav.probe(fichier).bit_depth, 24)
+        # Le plan a dit, avant d'écrire : le fichier, sa durée, son niveau
+        # mesuré contre la cible, sa crête vraie.
+        plan = question.call_args.args[2]
+        mesure = page._song_measure
+        self.assertIn(str(fichier), plan)
+        self.assertIn("24 bits", plan)
+        self.assertIn("Durée : ", plan)
+        self.assertIn("%s LUFS" % i18n.decimal(mesure.integrated, 1), plan)
+        self.assertIn("cible -14", plan)
+        self.assertIn("crête vraie %s dB" % i18n.decimal(mesure.true_peak, 1),
+                      plan)
+        # Loin de la cible de sa destination : le plan le dit.
+        self.assertLess(mesure.integrated, -15.5)
+        self.assertIn("LU sous la cible de sa destination", plan)
+        self.assertNotIn("muette", plan)
+        self.assertNotIn("Remplace", plan)
+        # Et le fichier est à ce niveau, à 0,1 LU.
+        audio, _sr = wav.read(fichier)
+        self.assertAlmostEqual(loudness.integrated(audio), mesure.integrated,
+                               delta=0.1)
+        dit = self.messages[-1]
+        self.assertTrue(dit.startswith("Morceau exporté : MORCEAU.wav"), dit)
+        self.assertIn("%s LUFS" % i18n.decimal(mesure.integrated, 1), dit)
+        self.assertTrue(page._export_button.isEnabled())
+        self.assertTrue(page._export_result.isVisibleTo(page))
+        self.assertIn(str(fichier), page._export_result.text())
+        # La ligne garde ce que la barre d'état ne dit qu'un instant.
+        self.assertIn("%s LUFS" % i18n.decimal(mesure.integrated, 1),
+                      page._export_result.text())
+        self.assertEqual(sorted(p.name for p in
+                                Path(self._tmp.name).glob("MORCEAU*")),
+                         ["MORCEAU.wav"])
+
+    def test_le_ruban_dit_que_l_audio_est_exporte(self):
+        """Le projet se souvient du fichier exporté : le ruban le dit à
+        l'étape Sortir — et défaire un geste d'avant ne le lui fait pas
+        oublier : un fichier écrit ne se défait pas."""
+        from PyQt6.QtWidgets import QMessageBox
+
+        page = self._page()
+        projet = self._pret(page)
+        sortir = page._ribbon.buttons[5]
+        self.assertEqual(projet.exported, "")
+        self.assertEqual(sortir.status(), "à écrire")
+        # Un geste de console, avant l'export.
+        self._onglet(page, 5)
+        curseur = page._strips[projet.tracks[0].uid].fader
+        depart, course = curseur.y_of(0.0), curseur.travel()
+        _tirer(curseur, 13, depart, depart + 0.10 * course)
+        self._onglet(page, 4)
+        sortie = Path(self._tmp.name) / "MORCEAU"
+        # Un plan refusé n'exporte rien : le ruban ne dit rien de plus.
+        self._exporter(page, sortie, QMessageBox.StandardButton.No)
+        self._fini(page)
+        self.assertEqual(page._project.exported, "")
+        self.assertEqual(sortir.status(), "à écrire")
+        page._draft_timer.stop()
+        self._exporter(page, sortie)
+        self._fini(page)
+        fichier = str(Path(self._tmp.name) / "MORCEAU.wav")
+        self.assertEqual(page._project.exported, fichier)
+        self.assertEqual(sortir.status(), "audio exporté")
+        self.assertTrue(sortir.is_done())
+        # Le brouillon part se ranger : c'est lui qui s'en souviendra.
+        self.assertTrue(page._draft_timer.isActive())
+        self._clic(page._undo_button)
+        self.assertEqual(page._project.mix.strips, {})
+        self.assertEqual(page._project.exported, fichier)
+        _pump(450)                      # le guide relit le morceau rendu
+        self.assertEqual(sortir.status(), "audio exporté")
+
+    def test_refuser_le_plan_n_ecrit_rien(self):
+        from PyQt6.QtWidgets import QMessageBox
+
+        page = self._page()
+        self._pret(page)
+        sortie = Path(self._tmp.name) / "NON.wav"
+        question = self._exporter(page, sortie,
+                                  QMessageBox.StandardButton.No)
+        self.assertTrue(question.called)
         self.assertFalse(page._exporting)
+        self.assertTrue(_attendre_les_fils(lambda: True))
+        self.assertFalse(sortie.exists())
+        self.assertEqual(self.messages[-1], "Rien n'a été écrit.")
+        self.assertTrue(page._export_button.isEnabled())
+
+    def test_annuler_le_choix_du_fichier_ne_lance_rien(self):
+        page = self._page()
+        self._pret(page)
+        question = self._exporter(page, "")
+        self.assertFalse(question.called)
+        self.assertFalse(page._exporting)
+        self.assertIsNone(page._measure_worker)
         self.assertFalse(list(Path(self._tmp.name).glob("*.wav")))
+
+    def test_un_fichier_qui_existe_ne_se_remplace_qu_apres_la_question(self):
+        from PyQt6.QtWidgets import QMessageBox
+
+        from delugeapp.core import wav
+
+        page = self._page()
+        self._pret(page)
+        # « Confirmer chaque écriture » éteint : sans fichier à remplacer,
+        # l'export part sans rien demander.
+        self.ctx.settings.confirm_writes = False
+        neuf = Path(self._tmp.name) / "NEUF.wav"
+        question = self._exporter(page, neuf)
+        self.assertFalse(question.called)
+        self._fini(page)
+        self.assertTrue(neuf.is_file())
+        # Un fichier déjà là : la question vient quand même, et le nomme.
+        ancien = Path(self._tmp.name) / "ANCIEN.wav"
+        ancien.write_bytes(b"un autre morceau")
+        question = self._exporter(page, ancien,
+                                  QMessageBox.StandardButton.No)
+        self.assertTrue(question.called)
+        self.assertIn("Remplace : ANCIEN.wav", question.call_args.args[2])
+        self.assertTrue(_attendre_les_fils(lambda: True))
+        self.assertEqual(ancien.read_bytes(), b"un autre morceau")
+        self.assertEqual(self.messages[-1], "Rien n'a été écrit.")
+        question = self._exporter(page, ancien)
+        self._fini(page)
+        self.assertEqual(wav.probe(ancien).bit_depth, 24)
+
+    def test_les_pistes_muettes_n_y_sont_pas_et_le_plan_le_dit(self):
+        from delugeapp.core import mixer
+
+        page = self._page()
+        projet = self._pret(page)
+        batterie = next(t for t in projet.tracks if t.is_drums)
+        basse = next(t for t in projet.tracks if t.part == "Basse")
+        self._onglet(page, 5)
+        self._clic(page._strips[batterie.uid].mute_button)
+        self._clic(page._strips[basse.uid].solo_button)
+        self._onglet(page, 4)
+        sortie = Path(self._tmp.name) / "SANS.wav"
+        question = self._exporter(page, sortie)
+        self._fini(page)
+        plan = question.call_args.args[2]
+        self.assertIn("Pistes muettes, absentes du fichier : Batterie", plan)
+        self.assertIn("Le solo ne compte pas", plan)
+        # Le fichier est le morceau sans sa batterie — avec toutes les
+        # autres pistes, solo ou non.
+        coeur = atelier_core()
+        passage = coeur.song_passage(projet)
+        attendue = mixer.measure_song(
+            coeur.raw_tracks(passage, sd=self.sd), projet.mix, passage.bpm,
+            audible={t.uid for t in projet.tracks} - {batterie.uid},
+            source=passage.source)
+        self.assertAlmostEqual(page._song_measure.integrated,
+                               attendue.integrated, places=3)
+        from delugeapp.core import loudness, wav
+
+        self.assertAlmostEqual(loudness.integrated(wav.read(sortie)[0]),
+                               attendue.integrated, delta=0.1)
+
+    def test_seize_bits_et_les_pistes_a_cote(self):
+        from delugeapp.core import wav
+
+        page = self._page()
+        projet = self._pret(page, avance=True)
+        self.assertTrue(page._export_stems.isVisibleTo(page))
+        self.assertEqual([page._export_bits.itemData(i)
+                          for i in range(page._export_bits.count())],
+                         [24, 16])
+        self.assertEqual([page._export_stems.itemData(i)
+                          for i in range(page._export_stems.count())],
+                         ["", "mixed", "raw"])
+        page._export_bits.setCurrentIndex(page._export_bits.findData(16))
+        page._export_stems.setCurrentIndex(
+            page._export_stems.findData("mixed"))
+        sortie = Path(self._tmp.name) / "CD.wav"
+        question = self._exporter(page, sortie)
+        self._fini(page)
+        plan = question.call_args.args[2]
+        self.assertIn("16 bits", plan)
+        self.assertIn("bruit de dispersion", plan)
+        self.assertIn("32 bits flottants", plan)
+        self.assertEqual(wav.probe(sortie).bit_depth, 16)
+        pistes = sorted(Path(self._tmp.name).glob("CD - *.wav"))
+        jouees = [t for t in projet.tracks
+                  if any(s.cells.get(t.uid) for s in projet.sections)]
+        self.assertEqual(len(pistes), len(jouees))
+        for piste in pistes:
+            self.assertEqual(wav.probe(piste).bit_depth, 32)
+            self.assertIn(piste.name, plan)
+        self.assertIn("%d piste(s) à côté" % len(pistes), self.messages[-1])
+        # Une piste déjà là se remplacerait : le plan la nomme.
+        question = self._exporter(page, sortie)
+        self._fini(page)
+        remplace = [ligne for ligne in question.call_args.args[2].splitlines()
+                    if ligne.startswith("Remplace : ")]
+        self.assertEqual(len(remplace), 1)
+        for nom in ["CD.wav"] + [p.name for p in pistes]:
+            self.assertIn(nom, remplace[0])
+
+    def test_rien_ne_sonne_se_dit_sans_rien_ecrire(self):
+        page = self._page()
+        projet = self._pret(page)
+        for piste in projet.tracks:
+            page._toggle_mute(piste.uid)
+        sortie = Path(self._tmp.name) / "RIEN.wav"
+        question = self._exporter(page, sortie)
+        self.assertFalse(question.called)
+        self.assertTrue(_attendre_les_fils(
+            lambda: any("Rien ne sonne" in m for m in self.messages)))
+        self.assertFalse(page._exporting)
+        self.assertIsNone(page._export_request)
+        self.assertFalse(sortie.exists())
+        self.assertTrue(page._export_button.isEnabled())
+
+    def test_un_dossier_ou_l_on_ne_peut_pas_ecrire_se_dit(self):
+        page = self._page()
+        self._pret(page)
+        # Un fichier là où il faudrait un dossier.
+        obstacle = Path(self._tmp.name) / "obstacle"
+        obstacle.write_bytes(b"x")
+        with self.assertNoLogs("delugeapp", level="ERROR"):
+            self._exporter(page, obstacle / "M.wav")
+            self._fini(page)
+        self.assertTrue(self.messages[-1].startswith("Export impossible : "),
+                        self.messages[-1])
+        self.assertEqual(obstacle.read_bytes(), b"x")
+        self.assertTrue(page._export_button.isEnabled())
+        self.assertFalse(page._export_result.isVisibleTo(page))
+
+    def test_le_morceau_change_pendant_sa_mesure_l_export_s_abandonne(self):
+        from unittest import mock
+
+        from PyQt6.QtWidgets import QFileDialog, QMessageBox
+
+        page = self._page()
+        self._pret(page)
+        sortie = Path(self._tmp.name) / "TARD.wav"
+        with mock.patch.object(QFileDialog, "getSaveFileName",
+                               return_value=(str(sortie), "")), \
+                mock.patch.object(
+                    QMessageBox, "question",
+                    return_value=QMessageBox.StandardButton.Yes) as question:
+            self._clic(page._export_button)
+            # La mesure tourne : le plan l'attend. Une piste s'en va.
+            self.assertIsNotNone(page._export_request)
+            self.assertIsNotNone(page._measure_worker)
+            self._clic(page._remove_track_button)
+            self.assertIsNone(page._export_request)
+            self.assertTrue(_attendre_les_fils(lambda: True))
+            _pump(1200)
+            self.assertTrue(_attendre_les_fils(lambda: True))
+        self.assertFalse(question.called)
+        self.assertFalse(sortie.exists())
+        self.assertTrue(any("Export abandonné" in m for m in self.messages))
+
+    def test_un_seul_export_a_la_fois(self):
+        page = self._page()
+        self._pret(page)
+        self._exporter(page, Path(self._tmp.name) / "UN.wav")
+        self.assertTrue(page._exporting)
+        # Le bouton attend ; redemandé quand même, l'export le dit.
+        page._export_song()
+        self.assertIn("déjà en cours", self.messages[-1])
+        self._fini(page)
+        self.assertTrue((Path(self._tmp.name) / "UN.wav").is_file())
+
+    def test_une_mesure_a_jour_ne_se_refait_pas(self):
+        """Mesuré à l'étape Masteriser, le morceau n'est pas remesuré pour
+        son plan : la question vient tout de suite."""
+        from unittest import mock
+
+        from delugeapp.core import mixer
+
+        page = self._page()
+        self._pret(page)
+        self._onglet(page, 6)
+        self._clic(page._measure_button)
+        self.assertTrue(_attendre_les_fils(
+            lambda: page._song_measure is not None))
+        mesure = page._song_measure
+        self._onglet(page, 4)
+        from delugeapp.core import render
+
+        with mock.patch.object(mixer, "measure_song",
+                               wraps=mixer.measure_song) as mesures, \
+                mock.patch.object(render, "render_parts",
+                                  wraps=render.render_parts) as rendus:
+            self._exporter(page, Path(self._tmp.name) / "VITE.wav")
+            self.assertEqual(mesures.call_count, 0)
+            self._fini(page)
+            # Ses pistes non plus : l'export reprend celles de la mesure.
+            self.assertEqual(rendus.call_count, 0)
+        self.assertIs(page._song_measure, mesure)
+        # Un curseur a bougé depuis : la mesure est périmée, le plan ne
+        # s'en contente pas — et sans destination, il ne dit pas de cible.
+        self._onglet(page, 6)
+        self._clic(page._target_buttons["libre"])
+        self._onglet(page, 5)
+        _molette(page._output_strip.fader, 8)
+        self.assertTrue(page._loudness.stale())
+        self._onglet(page, 4)
+        from delugeapp import i18n
+
+        question = self._exporter(page, Path(self._tmp.name) / "NEUF.wav")
+        self._fini(page)
+        neuve = page._song_measure
+        self.assertIsNot(neuve, mesure)
+        self.assertGreater(neuve.integrated, mesure.integrated + 2.0)
+        plan = question.call_args.args[2]
+        self.assertIn("%s LUFS" % i18n.decimal(neuve.integrated, 1), plan)
+        self.assertNotIn("cible", plan)
+
+
+class TestReporterLeMixageALEcriture(AtelierCase):
+    """[Reporter le mixage sur le Deluge] : à l'écriture, le niveau et la
+    place de chaque piste suivent la console — quand le morceau écrit porte
+    ses sons (chantier 2, tâche 13)."""
+
+    def _ecrire_et_lire_le_plan(self, page, nom="Essai"):
+        from unittest import mock
+
+        from PyQt6.QtWidgets import QInputDialog, QMessageBox
+
+        with mock.patch.object(QInputDialog, "getText",
+                               return_value=(nom, True)), \
+                mock.patch.object(
+                    QMessageBox, "question",
+                    return_value=QMessageBox.StandardButton.Yes) as question:
+            self._clic(page._write_button)
+        chemin = self.root / "SONGS" / f"{nom}.XML"
+        self.assertTrue(chemin.is_file(), "aucun morceau écrit")
+        return chemin, question.call_args.args[2]
+
+    def _attendu(self, projet, nom, **options):
+        """Le fichier que l'écriture pose pour ce projet, par le cœur."""
+        from delugeapp.core import songwriter
+
+        coeur = atelier_core()
+        spec = coeur.to_song_spec(projet, nom, sd=self.sd, lib=self.lib,
+                                  **options)
+        fait = songwriter.write_song(self.sd, spec, apply=True)
+        self.assertTrue(fait.applied, fait.error)
+        return self.sd.abs(fait.rel).read_bytes()
+
+    def test_un_morceau_compose_reporte_sa_marge(self):
+        page = self._page()
+        projet = self._composer(page)
+        self._onglet(page, 4)
+        case = page._report_check
+        self.assertTrue(case.isVisibleTo(page))
+        self.assertTrue(case.isChecked())
+        self.assertEqual(case.text(), "Reporter le mixage sur le Deluge")
+        niveaux = {t.uid: atelier_core().track_volume(t)
+                   for t in projet.tracks}
+        chemin, plan = self._ecrire_et_lire_le_plan(page)
+        # Le plan le dit piste par piste, et dit ce qui reste ici.
+        self.assertIn("Mixage reporté sur le Deluge", plan)
+        self.assertIn("volume ", plan)
+        self.assertIn("Restent sur l'ordinateur", plan)
+        # Le morceau écrit porte la marge de la console ; sans elle, la
+        # machine le jouerait douze décibels plus fort.
+        self.assertEqual(chemin.read_bytes(),
+                         self._attendu(projet, "TEMOIN", report_mix=True))
+        self.assertNotEqual(chemin.read_bytes(),
+                            self._attendu(projet, "SANS"))
+        # La case le dit : l'annonce de l'étape n'a rien à en dire de plus.
+        self.assertNotIn("reporté", page._write_hint.text())
+        # Le projet, lui, garde ses volumes.
+        self.assertEqual({t.uid: atelier_core().track_volume(t)
+                          for t in projet.tracks}, niveaux)
+
+    def test_decochee_l_ecriture_est_celle_d_avant(self):
+        page = self._page()
+        projet = self._composer(page)
+        self._onglet(page, 4)
+        self._clic(page._report_check)
+        self.assertFalse(page._report_check.isChecked())
+        # Le choix tient tant que le morceau est là.
+        self._onglet(page, 5)
+        self._onglet(page, 4)
+        self.assertFalse(page._report_check.isChecked())
+        chemin, plan = self._ecrire_et_lire_le_plan(page)
+        self.assertNotIn("Mixage reporté", plan)
+        self.assertEqual(chemin.read_bytes(), self._attendu(projet, "SANS"))
+        # Un autre morceau : la case revient cochée.
+        from unittest import mock
+
+        from PyQt6.QtWidgets import QMessageBox
+
+        self._onglet(page, 0)
+        with mock.patch.object(QMessageBox, "question",
+                               return_value=QMessageBox.StandardButton.Yes):
+            self._clic(page._compose_button)
+        self._onglet(page, 4)
+        self.assertTrue(page._report_check.isChecked())
+
+    def test_une_console_au_neutre_n_a_pas_de_case(self):
+        page = self._page()
+        projet = self._composer(page)
+        # La marge de départ remise à zéro : plus rien à reporter.
+        self._onglet(page, 5)
+        _double_clic(page._output_strip.fader)
+        self.assertEqual(projet.mix.master.gain, 0.0)
+        self._onglet(page, 4)
+        self.assertFalse(page._report_check.isVisibleTo(page))
+        chemin, plan = self._ecrire_et_lire_le_plan(page)
+        self.assertNotIn("Mixage reporté", plan)
+        self.assertEqual(chemin.read_bytes(), self._attendu(projet, "SANS"))
+        # Un égaliseur, une compression : rien de cela ne se reporte, la
+        # case ne revient pas.
+        self._onglet(page, 5)
+        basse = next(t for t in projet.tracks if t.part == "Basse")
+        self._clic(page._strips[basse.uid].name_label)
+        _molette(page._strip_knobs["low"], 4)
+        _molette(page._strip_knobs["comp"], 4)
+        self._onglet(page, 4)
+        self.assertFalse(page._report_check.isVisibleTo(page))
+        # Un curseur qui bouge : elle revient.
+        self._onglet(page, 5)
+        _molette(page._strips[basse.uid].fader, -4)
+        self._onglet(page, 4)
+        self.assertTrue(page._report_check.isVisibleTo(page))
+        self.assertTrue(page._report_check.isChecked())
+
+    def test_une_copie_retouchee_ne_reporte_rien_et_le_dit(self):
+        from unittest import mock
+
+        from PyQt6.QtWidgets import QMessageBox
+
+        page = self._page()
+        TestLAtelierMorceau._une_note_de_plus(self, page)
+        # Sans rien à reporter — un morceau de la carte s'ouvre console au
+        # neutre —, l'étape n'en dit rien.
+        self._onglet(page, 4)
+        self.assertNotIn("reporté", page._write_hint.text())
+        self.assertFalse(page._report_check.isVisibleTo(page))
+        # La console bouge : un niveau.
+        self._onglet(page, 5)
+        basse = next(t for t in page._project.tracks
+                     if t.part == "Basse"
+                     or (t.name and "asse" in t.name.lower()))
+        _molette(page._strips[basse.uid].fader, -6)
+        self.assertEqual(atelier_core().writing_mode(page._project), "patch")
+        self._onglet(page, 4)
+        # Cette écriture garde les sons du morceau tels quels : pas de
+        # case, et l'étape le dit.
+        self.assertFalse(page._report_check.isVisibleTo(page))
+        self.assertIn("n'est pas reporté", page._write_hint.text())
+        with mock.patch.object(QMessageBox, "question",
+                               return_value=QMessageBox.StandardButton.Yes
+                               ) as question:
+            self._clic(page._write_button)
+        plan = question.call_args.args[2]
+        self.assertIn("reste tel quel", plan)
+        self.assertIn("n'est pas reporté", plan)
+
+    def test_une_version_completee_ne_reporte_rien_non_plus(self):
+        from unittest import mock
+
+        from PyQt6.QtWidgets import QInputDialog, QMessageBox
+
+        page = self._page()
+        self._composer(page)
+        self._ecrire(page)
+        with mock.patch.object(QInputDialog, "getItem",
+                               return_value=("Essai", True)):
+            self._clic(page._import_button)
+        # Une section de plus, après la dernière : de quoi compléter.
+        self._onglet(page, 3)
+        self._case(page, len(page._project.sections) - 1, -1)
+        with mock.patch.object(QInputDialog, "getText",
+                               return_value=("Pont", True)):
+            self._clic(page._add_section_button)
+        self._onglet(page, 5)
+        _molette(page._output_strip.fader, -6)
+        self.assertEqual(atelier_core().writing_mode(page._project),
+                         "complete")
+        self._onglet(page, 4)
+        self.assertFalse(page._report_check.isVisibleTo(page))
+        self.assertIn("n'est pas reporté", page._write_hint.text())
+        with mock.patch.object(QMessageBox, "question",
+                               return_value=QMessageBox.StandardButton.Yes
+                               ) as question:
+            self._clic(page._write_button)
+        plan = question.call_args.args[2]
+        self.assertIn("n'est pas touché", plan)
+        self.assertIn("n'est pas reporté", plan)
+
+    def test_un_morceau_rebati_reporte_aussi(self):
+        """Un morceau de la carte rebâti depuis le projet porte ses sons :
+        le mixage s'y reporte comme dans un morceau neuf."""
+        page = self._page()
+        TestLAtelierMorceau._une_note_de_plus(self, page)
+        projet = page._project
+        # Un tempo changé : le morceau se rebâtit.
+        self._onglet(page, 5)
+        basse = next(t for t in projet.tracks
+                     if t.part == "Basse"
+                     or (t.name and "asse" in t.name.lower()))
+        _molette(page._strips[basse.uid].fader, -6)
+        projet.style.bpm = float(projet.style.tempo()) + 3.0
+        self.assertEqual(atelier_core().writing_mode(projet), "rewrite")
+        self._onglet(page, 4)
+        self.assertTrue(page._report_check.isVisibleTo(page))
+        self.assertTrue(page._report_check.isChecked())
 
 
 class TestLAtelierDessineALaMain(AtelierCase):
@@ -11147,7 +19436,7 @@ class TestLAtelierDessineALaMain(AtelierCase):
     def _basse(self, page):
         self._composer(page)
         self._onglet(page, 2)
-        piste = self._piste(page, "Basse", page._clip_tracks)
+        piste = self._piste(page, "Basse")
         self._choisir(page._clip_list, 0)
         return piste, page._clip()
 
@@ -11194,7 +19483,7 @@ class TestLAtelierDessineALaMain(AtelierCase):
         page = self._page()
         self._composer(page)
         self._onglet(page, 2)
-        self._piste(page, "Batterie", page._clip_tracks)
+        self._piste(page, "Batterie")
         self._choisir(page._clip_list, 0)
         clip = page._clip()
         coup = clip.pattern.tracks["Kick"][0]
@@ -11277,7 +19566,7 @@ class TestLAtelierDessineALaMain(AtelierCase):
         self.assertIn("une octave plus bas", self.messages[-1])
         self._clic(page._octave_up_button)
         self.assertEqual([e.note for e in clip.events], notes)
-        self._piste(page, "Batterie", page._clip_tracks)
+        self._piste(page, "Batterie")
         self.assertFalse(page._pitch_tools.isVisibleTo(page))
 
     def test_une_octave_de_trop_le_dit_sans_rien_changer(self):
@@ -11291,9 +19580,56 @@ class TestLAtelierDessineALaMain(AtelierCase):
         self.assertTrue(self.messages[-1].startswith("Clip non déplacé"))
         self.assertEqual(len(page._undo_stack), gestes)
 
-    def test_la_copie_d_un_clip_du_deluge_se_dessine(self):
-        """Un clip venu de la carte ne se retouche pas ; sa copie, si —
-        c'était le seul moyen manquant de le reprendre à la main."""
+    def test_un_clip_venu_du_deluge_se_dessine(self):
+        """Un clip venu de la carte se retouche comme un autre : la sortie
+        est toujours un fichier neuf, l'original n'est pas touché. Avant, il
+        fallait le dupliquer pour y poser une note."""
+        from unittest import mock
+
+        from PyQt6.QtTest import QTest
+        from PyQt6.QtWidgets import QInputDialog
+
+        from delugeapp.core import atelier
+
+        page = self._page()
+        self._composer(page)
+        original = self._ecrire(page).read_bytes()
+        with mock.patch.object(QInputDialog, "getItem",
+                               return_value=("Essai", True)):
+            self._clic(page._import_button)
+        self._onglet(page, 2)
+        piste = next(t for t in page._project.tracks if not t.is_drums
+                     and t.clips and t.clips[0].events)
+        self._piste(page, piste.part)
+        self._choisir(page._clip_list, 0)
+        vue = page._clip_view
+        clip = page._clip()
+        self.assertIsNotNone(clip.existing, "le clip vient de la carte")
+        self.assertTrue(vue.is_editable())
+        self.assertNotIn("Dupliquer", page._clip_info.text())
+        self.assertEqual(atelier.writing_mode(page._project), "complete")
+        avant = clip.note_count
+        libre = next(n for n in range(*vue._note_range)
+                     if n not in {int(e.note) for e in clip.events})
+        QTest.mouseClick(vue, Qt.MouseButton.LeftButton,
+                         Qt.KeyboardModifier.NoModifier,
+                         vue.note_center(libre, 0).toPoint())
+        _APP.processEvents()
+        self.assertEqual(clip.note_count, avant + 1)
+        self.assertIn("note ajoutée", self.messages[-1])
+        # Le morceau sait qu'il est retouché ; sa carte, elle, n'a pas bougé.
+        self.assertEqual(atelier.writing_mode(page._project), "patch")
+        self.assertEqual((self.root / "SONGS" / "Essai.XML").read_bytes(),
+                         original)
+        # Ses outils s'ouvrent aussi : octave, longueur, force.
+        self.assertTrue(page._octave_up_button.isEnabled())
+        self.assertEqual(page._double_clip_button.isEnabled(),
+                         int(clip.bars) * 2 <= atelier.MAX_BARS)
+        self._clic(page._undo_button)
+        self.assertEqual(page._clip().note_count, avant)
+        self.assertEqual(atelier.writing_mode(page._project), "complete")
+
+    def test_une_batterie_venue_du_deluge_se_dessine(self):
         from unittest import mock
 
         from PyQt6.QtTest import QTest
@@ -11306,27 +19642,26 @@ class TestLAtelierDessineALaMain(AtelierCase):
                                return_value=("Essai", True)):
             self._clic(page._import_button)
         self._onglet(page, 2)
-        piste = next(t for t in page._project.tracks if not t.is_drums
-                     and t.clips and t.clips[0].events)
-        self._choisir(page._clip_tracks,
-                      page._project.index_of(piste.uid))
+        piste = self._piste(page, "Batterie")
         self._choisir(page._clip_list, 0)
         vue = page._clip_view
-        self.assertFalse(vue.is_editable())
-        self.assertFalse(page._double_clip_button.isEnabled())
-        self.assertIn("Dupliquer", page._clip_info.text())
-        self._clic(page._copy_clip_button)
-        copie = page._clip()
-        self.assertIsNone(copie.existing)
+        clip = page._clip()
+        self.assertIsNotNone(clip.existing)
         self.assertTrue(vue.is_editable())
-        avant = copie.note_count
-        libre = next(n for n in range(*vue._note_range)
-                     if n not in {int(e.note) for e in copie.events})
+        rangee = vue.rows()[0]
+        libre = next(pas for pas in range(clip.steps) if pas not in {
+            int(round(float(s.pos)))
+            for s in clip.pattern.tracks.get(rangee, [])})
+        avant = clip.note_count
         QTest.mouseClick(vue, Qt.MouseButton.LeftButton,
                          Qt.KeyboardModifier.NoModifier,
-                         vue.note_center(libre, 0).toPoint())
+                         vue.cell_center(rangee, libre).toPoint())
         _APP.processEvents()
-        self.assertEqual(copie.note_count, avant + 1)
+        self.assertEqual(clip.note_count, avant + 1)
+        self.assertTrue(piste.is_drums)
+        # La grille ne montre que les rangées que ce clip porte dans le
+        # morceau : un coup sur une autre ne s'y écrirait pas.
+        self.assertEqual(set(vue.rows()), set(clip.rows))
 
 
 class TestLAtelierStructureAuChoix(AtelierCase):
@@ -11411,8 +19746,7 @@ class TestLAtelierStructureAuChoix(AtelierCase):
         self.assertEqual(page.current_step(), 2)
         self.assertEqual((page._track().uid, page._clip().key),
                          (basse.uid, cle))
-        self.assertEqual(page._track_list.currentRow(),
-                         projet.index_of(basse.uid))
+        self.assertEqual(page._matrix.track(), basse.uid)
 
     def test_une_case_muette_n_a_pas_de_clip_a_ouvrir(self):
         page = self._page()
@@ -11451,7 +19785,7 @@ class TestLeVolumeDUnePisteDansLAtelier(AtelierCase):
         page = self._page()
         self._composer(page)
         self._onglet(page, 1)
-        piste = self._piste(page, "Basse", page._track_list)
+        piste = self._piste(page, "Basse")
         self.assertTrue(page._volume_host.isVisibleTo(page))
         self.assertEqual(page._volume.value(), atelier.track_volume(piste))
         page._volume.setValue(18)
@@ -11478,7 +19812,7 @@ class TestLeVolumeDUnePisteDansLAtelier(AtelierCase):
         page = self._page()
         self._composer(page)
         self._onglet(page, 1)
-        piste = self._piste(page, "Basse", page._track_list)
+        piste = self._piste(page, "Basse")
         premier = piste.preset.name
         d_origine = atelier.track_volume(piste)
         voulu = 18 if d_origine != 18 else 19
@@ -11497,7 +19831,7 @@ class TestLeVolumeDUnePisteDansLAtelier(AtelierCase):
         page = self._page()
         projet = self._composer(page)
         self._onglet(page, 1)
-        piste = self._piste(page, "Batterie", page._track_list)
+        piste = self._piste(page, "Batterie")
         if piste.kit is None:
             self.skipTest("la carte jetable n'a pas donné de kit")
         avant = render.kit_gain(piste.kit)
@@ -11511,9 +19845,9 @@ class TestLeVolumeDUnePisteDansLAtelier(AtelierCase):
         page = self._page()
         self._composer(page, basse_midi=True)
         self._onglet(page, 1)
-        self._piste(page, "Basse", page._track_list)
+        self._piste(page, "Basse")
         self.assertFalse(page._volume_host.isVisibleTo(page))
-        self._piste(page, "Accords", page._track_list)
+        self._piste(page, "Accords")
         self.assertTrue(page._volume_host.isVisibleTo(page))
 
 
@@ -11523,7 +19857,7 @@ class TestLesRangeesDuKitSEcoutent(EcouteCase):
     def _kit(self, page):
         self._composer(page)
         self._onglet(page, 1)
-        piste = self._piste(page, "Batterie", page._track_list)
+        piste = self._piste(page, "Batterie")
         if piste.kit is None:
             self.skipTest("la carte jetable n'a pas donné de kit")
         return piste
@@ -11622,12 +19956,56 @@ class TestLesBrouillonsDansLAtelier(AtelierCase):
             self._clic(page._drafts_button)
         return vus
 
+    def test_le_menu_morceau_ouvre_et_retrouve(self):
+        """« Morceau », dans la barre : ouvrir un morceau du Deluge, les
+        brouillons — de n'importe quelle étape."""
+        from unittest import mock
+
+        from PyQt6.QtWidgets import QInputDialog
+
+        from delugeapp.ui.draftsdialog import DraftsDialog
+
+        page = self._page()
+        self._composer(page)
+        self._onglet(page, 3)
+        actions = {a.text(): a for a in page._song_bar.menu().actions()}
+        self.assertEqual(list(actions), ["Ouvrir un morceau du Deluge…",
+                                         "Brouillons…"])
+        with mock.patch.object(DraftsDialog, "exec",
+                               return_value=0) as liste:
+            with self.assertNoLogs("delugeapp.ui", level="ERROR"):
+                actions["Brouillons…"].trigger()
+                _APP.processEvents()
+        self.assertEqual(liste.call_count, 1)
+        with mock.patch.object(QInputDialog, "getItem",
+                               return_value=("M", True)):
+            with self.assertNoLogs("delugeapp.ui", level="ERROR"):
+                actions["Ouvrir un morceau du Deluge…"].trigger()
+                _APP.processEvents()
+        self.assertEqual(page._project.song_rel, "SONGS/M.XML")
+        self.assertEqual(page.current_stage(), 1)
+
+    def test_une_adresse_mene_a_une_etape_ou_a_une_vue(self):
+        page = self._page()
+        self._composer(page)
+        for adresse, etape, vue in (("Structurer", 2, 3), ("Clips", 1, 2),
+                                    ("sortir", 5, 4), ("Sons", 1, 1),
+                                    ("Idée", 0, 0), ("Structure", 2, 3),
+                                    ("Mixer", 3, 5)):
+            with self.subTest(adresse=adresse):
+                page.focus_on(adresse)
+                _APP.processEvents()
+                self.assertEqual((page.current_stage(), page.current_step()),
+                                 (etape, vue))
+        page.focus_on("n'importe quoi")
+        self.assertEqual(page.current_stage(), 3)
+
     def test_recomposer_range_l_ancien_morceau(self):
         page = self._page()
         self.assertEqual(self._brouillons(), [])
         premier = self._composer(page, genre="techno")
         self._onglet(page, 1)
-        self._piste(page, "Basse", page._track_list)
+        self._piste(page, "Basse")
         self._clic(page._other_sound_button)
         question = self._recomposer(page, "house")
         self.assertIn("brouillons", question.call_args.args[2])
@@ -11640,7 +20018,7 @@ class TestLesBrouillonsDansLAtelier(AtelierCase):
         page = self._page()
         premier = self._composer(page, genre="techno")
         self._onglet(page, 1)
-        piste = self._piste(page, "Basse", page._track_list)
+        piste = self._piste(page, "Basse")
         self._clic(page._other_sound_button)
         son = page._track().preset.name
         page._volume.setValue(17)

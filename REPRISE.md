@@ -1,6 +1,6 @@
 # Point d'étape — Noctiluca
 
-**Dernière mise à jour :** 21 novembre 2026 (les tests découpés, la table d'onde parcourue, §3 septquinquagies ; l'étirement des échantillons, §3 octoquinquagies ; l'arpégiateur communautaire, §3 novoquinquagies ; la mise à jour automatique, §3 sexagies)
+**Dernière mise à jour :** 27 novembre 2026 (le studio accompagné, chantier 2 : mixer, masteriser, sortir, §3 duosexagies — **rien n'est commité**, le chantier 1 non plus)
 **Nom :** l'application s'appelait **Deluge Companion** jusqu'au 5 novembre 2026. Les
 paragraphes datés d'avant gardent l'ancien nom et ses chemins (`%APPDATA%/DelugeCompanion`,
 `.deluge-companion`, `DELUGE_COMPANION_CONFIG`) : c'est ce qui existait alors.
@@ -42,6 +42,7 @@ morceau d'un clic — et a **deux niveaux**, simple et avancé — voir §3 quad
 **Le PC est au centre** : le hub MIDI relie claviers, surfaces de contrôle, Deluge et DAW — une baie de brassage en pads, l'instrument sélectionné ou une piste du Deluge pour cible, aucune note coincée, une boucle MIDI coupée d'office — voir §3 quaterquinquagies.
 **L'atelier et le générateur vont plus loin** : un son se retouche d'un pad (plus sombre, plus sale…) et garde ce qu'on aime quand on en tire un autre ; les notes portent les conditions de la machine (probabilité, « 1 sur 2 », remplissage), entendues sur le PC selon le firmware ; un kit se compose rangée par rangée, son échantillon choisi à l'oreille ; un fichier MIDI devient un clip ; le morceau sort en WAV, mélange et pistes — voir §3 quinquinquagies.
 **Le relevé se vide** : l'automation d'un clip s'écrit et s'entend, un morceau entier joue pendant que la suite se calcule, les MP3 et FLAC arrivent sur la carte en WAV, et l'écoute porte le filtre SVF, le compresseur maître, le « tape warble » et l'arpégiateur du firmware — voir §3 sexquinquagies.
+**L'atelier devient le studio accompagné** — un écran, trois zones (le morceau toujours en vue, le plan de travail, le guide), six étapes de l'idée à la sortie ; un morceau du Deluge garde ses sons et s'écrit de la façon la plus fidèle (retouché, complété ou rebâti) ; le guide lit le morceau, relève ce qui accroche sans prendre un choix pour une faute, fait entendre ses corrections sur une copie et propose la suite. Premier de trois chantiers ; rien n'est commité — voir §3 unsexagies.
 **Objet :** ce qui a été construit, ce qui a été mesuré, et ce qu'il faut savoir avant
 de modifier quoi que ce soit.
 
@@ -335,6 +336,417 @@ signaux, et `Page.run()` pour les travaux longs.
 
 ---
 
+## 3 duosexagies. Le studio accompagné, chantier 2 : mixer, masteriser, sortir (25–27 novembre 2026)
+
+**Le but** : mener le morceau structuré jusqu'au **fichier audio fini** — ce qu'il a demandé
+le 24 novembre : sortir un morceau complet, « mixé et masterisé », en étant accompagné. Une
+console qui répond pendant l'écoute, un mastering mesuré, et le guide du chantier 1 qui tient
+le mixage en cinq points et le mastering en trois. Conception :
+`docs/superpowers/specs/2026-11-25-studio-chantier-2-mixer-masteriser-sortir-design.md`
+(onze décisions prises pour lui, §11) ; plan en dix-huit tâches :
+`docs/superpowers/plans/2026-11-25-studio-chantier-2.md`. **Chaque décision prise pour lui**
+est dans le registre du chantier, `.superpowers/sdd/2026-11-25-studio-chantier-2/progress.md`
+(lignes « Ruling ») — et, pour qu'il les lise, dans
+`docs/superpowers/decisions/2026-11-25-studio-chantier-2-decisions.md` (tiré du registre par
+`decisions.py`). Le 26, il a repris la main tâche par tâche (« finit la tâche 12 et continu
+ensuite avec la tâche 13 »), puis dit « continuer ». **Rien n'est commité** : les commits restent à sa
+demande. **Je ne peux pas écouter** : tout ce qui suit est mesuré, rien n'est entendu.
+
+### Ce que la mesure a montré, avant d'écrire et en chemin
+
+* **Écrits sur la carte tels quels, les morceaux composés ici saturaient la machine** : leur
+  section la plus pleine dépasse sa pleine échelle de 6 à 13 dB (calculé). D'où la **marge de
+  douze décibels** d'un morceau composé (`atelier.START_MARGIN_DB`) et son **report** à
+  l'écriture — jamais entendu sur la machine : c'est le premier essai à lui demander.
+* **L'atelier et la page Morceaux ne donnaient pas le même équilibre** entre un kit et les
+  synthés (jusqu'à 7 dB) : l'écoute, la mesure et l'export partent maintenant des mêmes
+  pistes brutes — celles du chemin vérifié contre la machine.
+* **Les morceaux que l'application compose sont déséquilibrés** : la basse 10 dB sous la
+  batterie en médiane (de −25 à +7), 14 avec ses kits ; la crête du mélange au-dessus de
+  0 dBFS dans 14 morceaux sur 66 malgré la marge. Le guide le répare en trois gestes ;
+  composer déjà équilibré serait mieux — à lui proposer.
+* **Son brouillon** (Downtempo, 176 s) : la mélodie 3,8 dB **au-dessus** de la batterie, la
+  basse et la mélodie qui se disputent 88–140 Hz, la crête du mélange à +0,2 dBFS.
+* **La plage d'une boucle est courte par nature** (2,1 LU en médiane sans aucun limiteur) :
+  les crêtes d'un mastering se jugent sur ce que le limiteur retient, pas sur la plage.
+* **Une règle prise à la lettre du plan ne tenait pas devant le banc** : le grave « disputé »
+  par tranches de 100 ms laissait 44 constats sur 66 morceaux, pompe à fond. Trois
+  réécritures plus tard — une fenêtre qui glisse, « fort » par rapport au niveau fort de la
+  piste, une durée d'un seul tenant —, plus aucun.
+
+### Ce qui a été construit
+
+**Le son** (SPEC §4.60) :
+
+* `core/mixdsp.py` — égaliseur, compresseur à un bouton, pompe, réverbération, écho,
+  largeur, limiteur à crête vraie : des traitements « un bloc, un état », les mêmes
+  échantillons quel que soit le découpage, le même son avec ou sans numba.
+* `core/loudness.py` — le niveau en LUFS, la plage, la crête vraie (UIT-R BS.1770-4),
+  d'un seul tenant ou au fil du son.
+* `core/mixer.py` — les réglages de la console dans le projet (`Project.mix`), et **le
+  moteur** qui mêle par tranches des pistes déjà calculées : tranche, retours, marge, sortie
+  du Deluge, ton, colle, largeur, limiteur. Il sert à l'écoute en direct, au calcul d'avance,
+  à la mesure du morceau entier et à l'export : un seul son.
+* `core/atelier.py` — un seul chemin d'écoute (`raw_tracks`), les pistes du morceau entier
+  gardées sur le disque (`SongTracks`), l'export (`export_master`), le report du mixage à
+  l'écriture (`mix_report`, `to_song_spec(report_mix=)`).
+* `core/audio_out.py` — `Player.play_source` : le lecteur tire le moteur avec trois blocs
+  d'avance.
+* `core/mixanalysis.py` et `core/guide/mixing.py` — ce que le guide **mesure** du mélange,
+  et les cinq points du mixage (niveaux, place, grave, espace, marge), les trois du
+  mastering (couleur, niveau, crêtes) : des constats comme ceux du chantier 1, dont les
+  propositions règlent la console.
+
+**L'écran** (SPEC §5.41) :
+
+* `ui/widgets/console.py` — curseurs en décibels, boutons, vumètres, tranches, retours,
+  sortie, volets Tranche et Master, spectre, niveau.
+* **L'étape Mixer** : la console ; un geste s'entend pendant que la boucle tourne.
+  **L'étape Masteriser** : la destination, la mesure du morceau entier, la sortie, la
+  référence ; [Morceau entier]. **L'étape Sortir** : le fichier fini (WAV 24 ou 16 bits,
+  après un plan mesuré), et le mixage reporté sur le Deluge.
+* **Le guide** : la liste des points en tête du panneau (✓ réglé, ● à voir, ○ pas encore
+  mesuré), le mélange mesuré en entrant à l'étape Mixer et après chaque geste, « Avec… » et
+  [Tel quel] comparés sans rendu pendant l'écoute, [Garder] qui règle la console,
+  « Atteindre -14 LUFS » calculé sur le morceau entier.
+* Aide, anglais, manuel (sections 4, 5, 6 ; « Les cinq points du guide », « Les trois points
+  du guide » ; figure `console` ; glossaire).
+
+### Mesuré
+
+* **Le moteur** : 60 s de cinq pistes, console réglée, en 1,9 s (32 fois le temps réel).
+  Son brouillon : pistes du morceau entier en 9,2 s, mesure en 2,7 s (64 fois le temps
+  réel), niveau à pousser en 8,2 s.
+* **Trois minutes d'écoute simulée**, à la cadence du lecteur (un bloc de 2 048 trames toutes
+  les 46 ms, trois blocs d'avance), pendant 3 552 gestes de console : un bloc se calcule en
+  0,9 ms en médiane, 5,3 ms au pire — **aucun bloc en retard** (`sonde_c2_mesures.py`). Sur le
+  vrai lecteur, sortie muette (tâche 10) : 88 gestes en 3 s, aucun retard.
+* **Le guide, sur le banc** (66 morceaux composés, menés par ses seules propositions) : 1 à 5
+  gestes par morceau, médiane 3 ; aucune proposition qui ne range pas son constat, aucun
+  point qui reste ; au mastering, un geste en médiane.
+* **Son brouillon, du neutre au fichier** (`rendu_c2_revue.py`) : au mixage, quatre points à
+  voir, deux propositions gardées (« Équilibré », « Une répartition légère ») → « 5 points
+  sur 5 » ; au mastering, −20,8 LUFS, « Atteindre -14 LUFS » gardé ; le fichier relu fait
+  **−14,0 LUFS, crête vraie −1,1 dB, plage 3,3 LU**. SONG047, de même : une proposition au
+  mixage, puis −14,0 LUFS.
+* **La mémoire** : les pistes gardées pèsent 220 Mo **sur le disque** pour son brouillon, à
+  peu près rien en mémoire (relues par tranches). Mais **le rendu d'une piste demande
+  jusqu'à 1,7 Go le temps du calcul** (accords, 176 s : `core/render.py` travaille sur le son
+  d'un seul tenant, en flottants de 64 bits, avec une dizaine de tableaux de cette
+  longueur). Un morceau de dix minutes en demanderait trois fois plus : à rendre par
+  tranches (`ameliorations.md` §2). Non corrigé ici.
+
+### La revue des écrans (tâche 18)
+
+Les étapes Mixer, Masteriser et Sortir, son brouillon puis SONG047, à 1 440 × 900 et
+980 × 640, niveaux simple et avancé : une soixantaine de PNG, regardés. Rien écrit chez lui
+(réglages et carte comparés avant et après chaque passage). Défauts corrigés, un essai
+d'abord :
+
+* **Un point du guide faisait 34 px au lieu de 24**, et un pad de la barre du morceau
+  30 × 34 : la feuille de style de l'application donne aux `QPushButton` une hauteur minimale
+  qui passe devant `setFixedHeight`. `PointRow` et `PadButton` sont des `QAbstractButton`.
+* **Le bouton d'une proposition choisie se lisait rogné** (« 3aisser l'ensemble de
+  3,5 dE ») : coché, il passe en gras, qui demande 4 % de plus. Un bouton qu'on peut cocher
+  se taille sur son libellé en gras ; un libellé qui ne tient pas s'abrège.
+* **« Un passe-haut à 180 Hz sur Mélodie »** ne tenait pas dans son bouton : « Passe-haut
+  180 Hz sur Mélodie ».
+* **Sous des points pas encore mesurés, le guide disait que tout tenait debout.**
+* **« C'est voulu » à l'étape Masteriser remettait les trois points en attente** jusqu'à
+  une nouvelle mesure du morceau entier : il passait par un geste qui s'entend.
+* Laissé : à 980 px, la rangée des tranches défile de quelques dizaines de points même avec
+  trois pistes — le volet de gauche garde sa largeur.
+
+### La relecture finale
+
+Faite par moi, sans sous-agent — la relecture de l'auteur vaut moins qu'un regard neuf : à
+lui de dire si elle suffit avant un commit. Les cinq cas que le plan demandait de viser ont
+chacun leurs essais : rien ne sonne (projet vide, tout muet, section sans clip) ; un
+brouillon d'avant ce chantier, une piste mixée retirée ; sans numba, sans sortie audio ; une
+piste recalculée pendant l'écoute ; l'export vers un fichier qui existe ou un dossier où
+l'on ne peut pas écrire. Trouvé, et corrigé par un essai d'abord :
+
+* **Sans numba, le guide aurait rendu l'étape Mixer inutilisable** : la mesure du mélange y
+  va à 0,3 fois le temps réel, console réglée (2 s de quatre pistes en 6,8 s), et il la
+  relançait après chaque geste. Sans moteur compilé, elle ne part plus qu'en entrant à
+  l'étape ou en gardant une proposition — d'ici là les points attendent, et le guide le
+  dit ; le niveau à pousser ne se calcule pas, la proposition garde son estimation.
+* **« C'est voulu » laissait jouer la proposition écartée** : « Avec… », puis « C'est
+  voulu » — la carte partait, le moteur gardait le mixage de la proposition jusqu'au geste
+  suivant.
+* **La mesure du guide pendant l'écoute en direct** n'avait pas été éprouvée : une minute
+  d'écoute simulée pendant que le mélange se remesure sans relâche (40 mesures, bien plus
+  qu'à l'usage) — un bloc calculé en 1,7 ms en médiane, 87 ms au pire, pour 139 ms
+  d'avance : **aucun bloc en retard** (`sonde_c2_ecoute_et_mesure.py`).
+* **À la campagne entière** (1 346 mutations), deux passaient sans leur correctif : une
+  borne en double sur la taille de la réverbération (retirée), et l'arrêt demandé à
+  `atelier.render_tracks`, que plus aucun essai ne regardait (un essai). `render_tracks`
+  n'a plus d'appelant hors des essais depuis la tâche 13 : gardée, comme les autres
+  fonctions publiques éprouvées.
+
+Laissé, et dit au registre : après une mesure du mélange qui échoue, le mot du guide dit
+« Rien ne sonne » ; un point de la liste n'a pas d'anneau de focus au clavier ; la mesure du
+guide et l'écoute, lancées ensemble, peuvent rendre deux fois la même piste (même résultat,
+du calcul en trop) ; sans numba, rien ne dit dans le manuel que le guide mesure moins
+souvent — l'écran le dit.
+
+### Mes erreurs, relevées
+
+* **Suivre le plan à la lettre sans passer le banc** (le grave disputé, les crêtes jugées
+  sur la plage) : un seuil ne se consigne qu'après les 66 morceaux.
+* **Un essai qui compte des appels pour prouver « rien n'est recalculé »** casse dès qu'un
+  appelant légitime arrive : trois essais d'écoute en direct comptaient les lectures des
+  pistes brutes, que le guide relit maintenant pour sa mesure ; deux ne passaient que parce
+  qu'une minuterie de 600 ms sonnait après leur attente de 400. Ils comptent les rendus de
+  boucle.
+* **Un essai qui retient un fil** doit attendre que le fil soit entré dans la fonction
+  retenue avant le geste qui le dépasse.
+* **Un espion garde ce qu'il a vu passer** : les pistes du morceau, des fichiers ouverts, que
+  Windows ne laisse pas retirer.
+* **Les essais qui cliquent tout lançaient le rendu du morceau entier** et laissaient 78 Mo
+  par passage dans le dossier temporaire : toute page ouverte par un essai rend ses pistes,
+  et l'essai échoue s'il en reste.
+* **Une mutation qui fait boucler le code**, arrêtée de force, a laissé un fichier muté :
+  `mutation.py` garde l'original à côté de lui, le rend au lancement suivant, et arrête un
+  essai au bout de 120 s.
+* **La plateforme des essais n'a pas de police** : le gras y mesure comme le maigre, et un
+  nom « court » n'y tient pas. Ce qui dépend d'une vraie mesure de texte se regarde avec de
+  vraies polices (`sonde_bouton_gras.py`), et s'éprouve en remplaçant la mesure.
+* Deux fois, un `python -` lancé par réflexe malgré la règle (vide, sans effet).
+
+### Vérifié
+
+* Suite entière : **2 407 réussis, 1 ignoré** sous pytest ; **2 408 lancés, OK (1 ignoré)**
+  sous unittest.
+* **1 348 mutations** en dix-huit fichiers (`.superpowers/outils/mutations_c2_t*.py`),
+  campagne entière rejouée à la tâche 18 — chaque correctif retiré une fois, son essai
+  échoue ; 39 mutations des tâches 2 à 12 rafraîchies (le code qu'elles visaient avait été
+  récrit), dont 5 retirées avec lui.
+* Les empreintes de ses réglages et de sa carte, avant et après chaque rendu : inchangées.
+  Aucun dossier de pistes laissé dans le dossier temporaire.
+
+### Ce qui attend la machine, ou lui
+
+* **Écouter** : la réverbération, la console, le mastering, les propositions du guide — et
+  dire si « Équilibré » sonne équilibré. Tout est mesuré, rien n'est entendu.
+* **Sur la machine**, avec son accord (`ameliorations.md` §5) : un morceau composé écrit avec
+  sa marge reportée (ses volumes divisés par deux au cran de la machine) — sature-t-il
+  encore, sonne-t-il trop bas ?
+* **Composer équilibré** : à lui proposer, plutôt que de laisser le guide réparer.
+* **Le commit** : rien n'est commité, ni ce chantier ni le premier.
+* **Chantier 3** — le reste de l'application dans le nouveau dessin : la colonne de douze
+  pages ramenée à cinq, les autres pages, le README et ses captures, les messages
+  « piste(s), clip(s) » à accorder. Les autres touches tracées à la main (`NavPad`,
+  `LedButton`, `ActionPad`…) sont des `QPushButton` : à mesurer sous la feuille de style.
+
+## 3 unsexagies. Le studio accompagné, chantier 1 : le studio et son guide (24–25 novembre 2026)
+
+**La demande** : « Retravaille entièrement l'interface utilisateur. Je souhaite que le logiciel
+soit le plus intuitif possible à utiliser. […] La partie génération et création de morceau
+doivent être très puissant en gérant toutes les étapes de création d'une musique electronique
+moderne, le tout accompagné du déluge. » Puis ce qui change tout : il **débute**, compose des
+boucles sur le Deluge **en voyage**, ne les finit jamais, manque d'inspiration et de
+technique — « j'ai besoin d'être accompagné ». Et : « serait-il possible de créer une
+intelligence qui serait capable de détecter les anomalies dans la composition et de proposer
+des corrections ? Elle devrait […] faire la différence entre une erreur et un choix
+délibéré. »
+
+**Décidé avec lui**, maquettes vues dans le navigateur (`.superpowers/brainstorm/`) : la forme
+C, « le studio accompagné » — un écran, trois zones, six étapes — ; le guide aux verdicts ;
+le dessin ; **trois chantiers dans cet ordre** : 1. le studio et son guide, de l'idée à la
+structure ; 2. mixer, masteriser, sortir (moteur de mixage, fichier audio fini) ; 3. le reste
+de l'application dans le nouveau dessin. Puis le mandat : « Écris le document de conception
+puis commence directement à coder. Je te laisse prendre les décisions à ma place. » Conception :
+`docs/superpowers/specs/2026-11-25-studio-accompagne-design.md` ; plan :
+`docs/superpowers/plans/2026-11-25-studio-chantier-1.md`. **Chaque décision prise pour lui**
+est dans le registre du chantier, `.superpowers/sdd/2026-11-25-studio-chantier-1/progress.md`
+(lignes « Ruling » : ce qui est décidé, pourquoi, ce que cela coûte si c'est faux) — et,
+pour qu'il les lise, dans `docs/superpowers/decisions/2026-11-25-studio-chantier-1-decisions.md`
+(68 décisions, 6 points mineurs laissés ; tiré du registre par `decisions.py`). **Rien
+n'est commité** : les commits restent à sa demande.
+
+### Ce que la mesure a montré, avant d'écrire
+
+* **43 de ses 56 morceaux n'ont qu'une section, 42 ont trois clips au plus** : ce sont des
+  boucles. Le studio part de là — la première porte de l'étape Idée est « une boucle du
+  Deluge », pas un genre.
+* **L'atelier remplaçait par un son généré** tout son sans nom ou retouché d'un morceau de la
+  carte, alors que `daw.clip_sound` savait le lire ; et `songinsert` refusait les morceaux
+  3.0.4 — une quarantaine des siens.
+* **Toutes les attaques de sa carte sont calées par la machine** (2 096 sur la double croche,
+  149 sur la triple) : « joué à la main » se juge aux attaques hors grille, pas aux durées.
+* **Chaque clip de kit a ses rangées** (ATELIER BERLIN SCHOOL : 30 sons, des clips de 22
+  rangées, jamais les mêmes).
+* Ses vrais cas pour le guide : SONG047 (basse Fa dièse contre arpège Fa), SONG050 (30 notes
+  hors de do majeur, toutes en mi bémol mineur : la gamme d'usine jamais réglée), SONG038
+  (une figure de cinq notes transposée d'un ton). **Aucune erreur de jeu nette sur sa carte.**
+
+### Ce qui a été construit
+
+**Le cœur** (SPEC §4.59) :
+
+* **Un morceau garde ses sons** — ouvert dans l'atelier, chaque piste joue le son que le
+  morceau porte, conversions de la machine et arpégiateur du clip compris.
+* **Trois écritures, choisies d'office** (`atelier.writing_mode`) : *retoucher*
+  (`core/songpatch.py` : l'original octet pour octet sauf les rangées retouchées, quel que
+  soit le firmware), *compléter* (qui porte aussi les retouches), *rebâtir* avec les sons du
+  morceau quand ni l'une ni l'autre ne suffisent — et `writing_notes` dit pourquoi.
+* **Le guide** (`core/guide/` : lire, relever, juger, corriger sur une copie, proposer la
+  suite, apprendre) — des règles lisibles, les motifs du morceau, ce que l'utilisateur a dit
+  vouloir ; aucun modèle, aucun réseau.
+
+**L'écran** (SPEC §5.40) :
+
+* `ui/widgets/studio.py` : les zones, le ruban des six étapes, la barre du morceau, les
+  cartes du guide et son panneau, la tranche de mixage.
+* La **grille du morceau** montre les notes de chaque clip en miniature et reste toujours en
+  vue ; le **rouleau** a son clavier, dore la tonique entendue, cercle les notes qu'un
+  constat désigne et montre l'autre piste en fantôme.
+* La page Atelier, **transformée sur place** : les vues gardent leurs numéros (brouillons et
+  adresses `Atelier#Clips` compris), le ruban les réunit en six étapes.
+* Le guide branché : écouter « tel quel » puis chaque correction **sur une copie**, [Garder]
+  que [Défaire] rend, « C'est voulu » qui range la carte et instruit `guide.json`.
+* Idée (les huit derniers morceaux de la carte, reçus du Deluge en tête), Mixer (une tranche
+  par piste), Masteriser (ce qui viendra), Sortir : **une seule commande**, [Écrire le
+  morceau], qui annonce l'écriture avant le clic.
+* Aide, anglais, manuel (chapitre Atelier récrit dans les deux langues, figure redessinée).
+
+**Les outils du chantier sont gardés hors dépôt**, dans `.superpowers/outils/` (exclu de git,
+avec son `LISEZMOI.md`) : `remplace.py` et `remplace_bloc.py` (remplacements exacts, fins de
+ligne gardées), `catalogue.py` (met un catalogue anglais d'accord avec son module),
+`mutation.py`, `mutations_toutes.py` et les 323 mutations, `rendu_atelier.py` (les étapes en
+PNG sur une carte fantôme), `sonde_fenetres.py`, `etalonnage_lakh.py`. Ils serviront aux
+chantiers 2 et 3.
+
+### Mesuré
+
+* **Sa carte, 56 morceaux** : tous ouverts sans erreur, aucune piste sans son ; 46 morceaux
+  non arrangés récrits puis rendus **identiques** à l'original (corrélation 1,000) ; 56 plans
+  de retouche prouvés (4 963 notes retrouvent leur écriture au caractère près) ; une note
+  dessinée → « retoucher » ×56 ; une section de plus → « compléter » ×16, « rebâtir » ×40
+  (les 3.0.4).
+* **Le guide, sur le banc** : 66 morceaux composés (22 genres × 3 graines) → il se tait ;
+  erreurs glissées retrouvées — demi-ton 65/66, note effleurée, double déclenchement, hors
+  grille 66/66 ; procédés posés reconnus à 90 % et plus. **Sur sa carte** : 13 gammes d'usine
+  à régler, SONG047 « à écouter », SONG038 « voulu », aucune erreur probable. 4 ms de
+  médiane, 10 ms au plus : le bilan se refait à chaque geste, dans le fil de l'interface.
+* **Le guide, devant de la musique publiée** (300 fichiers du sous-ensemble « clean MIDI » du
+  Lakh MIDI Dataset — 17 256 fichiers, un sur 57 —, 268 boucles de huit mesures tirées des
+  fichiers à quatre temps ; l'archive téléchargée dans le scratchpad, rien dans le dépôt) :
+  **une boucle sur deux portait une « erreur probable »** (49 % ; 37 % des 81 boucles calées
+  sur la grille), 384 en tout — notes hors du ton parmi d'autres, notes d'ornement prises
+  pour des pads effleurés. Trois réglages (SPEC §4.59 : un langage, une couleur, des
+  ornements) les ramènent à 135, dans 32 % des boucles (21 % des boucles calées). Le banc ne
+  bouge pas, sa carte non plus. **Ce qui reste est honnête** : une ou deux notes étrangères
+  dans un passage diatonique, un double déclenchement isolé — rien d'ici ne les sépare d'un
+  faux pas ; et sur une musique très chromatique le panneau s'allonge (sept « à écouter »
+  par boucle en moyenne), le guide y prenant jusqu'à 58 ms.
+* **Le guide, devant un très long clip** (un fichier MIDI importé) : 1,9 s par geste pour
+  2 000 notes, 38 s pour 8 000, 174 s pour 16 000 — l'écran gelé. Lu par passages (SPEC
+  §4.59) : 39 ms, 0,23 s et 0,45 s à la première lecture, puis 16, 81 et 165 ms.
+* **L'écran** : il tient de 980 × 640 à 1 920 px sans barre horizontale (minimum réel 645 ×
+  551) ; sous 1 100 px de large le guide se replie en languette, sous 640 px de haut la
+  grille serre ses rangées.
+* **Ce que les images ont fait corriger** (les six étapes à 1 440 × 900 et 980 × 640, son
+  brouillon puis SONG047) : trois sections « Boucl… » qu'on ne distinguait plus (le nom
+  passe avant la durée) ; à 980 px, « DÉVEL… », « STRUCT… », « MAST… » dans le ruban (le
+  nom de chaque étape passe avant l'état d'aucune) ; les tranches de mixage sous le bord
+  du plan de travail, touches M et S hors d'atteinte ; « Kit du morceau · Kit du morceau » ;
+  le ruban qui disait « 2 min 52 » sous une zone qui disait « 2 min 53 s » ; la structure
+  proposée à l'étape Structurer, sous deux constats de notes (l'étape affichée passe
+  d'abord) ; un bouton choisi dont le libellé perdait sa première lettre ; le nom d'une
+  tranche de mixage rogné des deux côtés (« · STRANGE TAL » : il s'abrège) ; « 3 note(s)
+  sortent de Do majeur » sur une carte du guide (ses phrases s'accordent) ; « Intro 8 mes. »
+  à côté d'une « Boucle A » sans durée (les durées se montrent toutes, ou aucune).
+
+### La relecture finale
+
+Faite par moi, faute de relecteur neuf (pas de sous-agent sans sa demande) : c'est plus faible
+qu'un regard extérieur, et c'est à lui de dire si cela suffit avant de commiter. Lu en
+entier : `core/songpatch.py`, `core/guide/`, le chemin d'écriture (`ui/songexport.py`,
+`songinsert._write_new`), les méthodes du guide dans la page ; les cinq points que le plan
+demandait de viser ont chacun leur test.
+
+* **Trouvé, important, corrigé** : le guide gelait l'écran devant un très long clip (plus
+  haut). Test d'abord (`test_un_long_clip_se_lit_par_passages`, `…_trop_fourni_se_coupe_en_
+  deux`, `…_trop_fournie_ne_gele_rien`), dix mutations ; l'étalonnage sur la musique publiée
+  refait après (135 erreurs probables au lieu de 137, rien d'autre ne bouge).
+* **Mineurs, laissés et notés** : une basse dont une note descend sous do0 se voit proposer
+  de « descendre de 0 octaves » ; un détecteur qui lèverait ferait taire tout le guide, le
+  panneau gardant son dernier bilan (rempart global seulement — aucun cas connu : 56 morceaux
+  de sa carte, 66 du banc, 268 boucles publiées sans une levée) ; une écriture interrompue
+  (carte pleine) laisse un fichier **neuf** tronqué sur la carte, jamais l'original ; la
+  barre du morceau dit la gamme **réglée** quand le ruban et le guide disent le ton
+  **entendu** (voulu : c'est le constat « réglage » qui les réunit) ; « Ensuite : … » passe
+  sur deux lignes dans un guide étroit.
+
+### Mes erreurs, relevées
+
+* **Un widget montré avant d'avoir un parent s'ouvre en fenêtre**, le temps d'un éclair :
+  `AdviceCard.why_label` et `FindingCard.why_button` appelaient `setVisible(True)` une ligne
+  trop tôt. La vraie fenêtre perdait la main — **Ctrl+Z ne répondait plus** après tout geste
+  qui refaisait le guide. Un seul test le voyait (`test_ctrl_z_defait_une_piste_retiree`), et
+  je ne l'ai su qu'à la suite entière de la tâche 15 : les tests ciblés de la tâche 14 ne le
+  lançaient pas. J'ai d'abord accusé trois `setParent(None)` innocents — corrigés puis remis.
+  Le filet : `tests/test_ui._fenetres_montrees` nomme tout widget montré en fenêtre pendant
+  un geste.
+* **L'outil d'édition a rendu un fichier de tests en LF** après une grande insertion : la
+  copie de travail est en CRLF. Depuis : `remplace.py` (remplacements exacts, fins de ligne
+  gardées) et `fins_de_ligne.py`, dans le scratchpad.
+* **Des scripts passés par un heredoc**, quatre fois, malgré la règle : sans dégât (des
+  lectures, pas de barre oblique inverse abîmée), mais la règle tient — un script s'écrit
+  avec l'outil d'écriture.
+* **Un correctif qui cassait plus qu'il ne réparait** : pour un bouton choisi dont le
+  libellé débordait, j'ai mesuré tous les boutons deux points trop court — « Tel q… »,
+  « C'est vo… » partout. Les tests passaient (hors écran, sans polices) ; c'est le rendu
+  en PNG qui l'a montré. Le test porte maintenant un bouton taillé sur son libellé.
+* **Le premier montage du test « deux hauteurs »** changeait le ton entendu (do mineur
+  harmonique) et ne prouvait rien de ce que son nom disait : refait par une recherche de
+  montage qui garde do majeur.
+* **Une sonde lancée sans les remparts de la suite** (`test_ui.setUpModule` non appelé) : le
+  processus est mort avant d'avoir construit une fenêtre — ni réglage réel, ni port MIDI
+  touché ; une sonde appelle désormais `setUpModule` d'abord.
+* **Le manuel disait « contour pointillé »** pour un clip venu de la carte : je l'avais
+  remplacé par un coin clair à la tâche 11. Relu contre le registre, corrigé.
+* Des montages de test faux (une section ajoutée au milieu attendue « complétée » : elle
+  fait rebâtir), un test de trace qui passait sans la trace (fond opaque d'une fenêtre), une
+  mutation survivante parce que la batterie a la couleur de l'étape.
+
+### Vérifié
+
+* La suite entière, après la relecture finale, de trois façons : `python -m pytest tests -q` —
+  1 974 réussis, 1 ignoré (368 s) ; `python -m unittest discover -s tests` — 1 975 tests, OK,
+  1 ignoré (340 s) ; `-t .` — 1 975 tests, OK, 1 ignoré (339 s). Le test ignoré est celui du
+  port MIDI réel, comme avant.
+* **323 mutations** — chaque correctif du chantier retiré une fois (`mutations_toutes.py`,
+  quatorze fichiers, tâches 1 à 18 et relecture) : toutes font échouer leur test, chaque
+  fichier rendu à l'octet près.
+* Les six étapes rendues en PNG à 1 440 × 900 et 980 × 640, avec une copie de son brouillon
+  puis SONG047 sur la carte fantôme : regardées une à une. Réglages réels et carte intacts
+  après chaque rendu (empreintes comparées).
+
+### Ce qui attend la machine, ou lui
+
+* **Sur la machine**, avec son accord (`ameliorations.md` §5) : charger un morceau retouché ;
+  un morceau 3.0.4 rebâti ; un clip rallongé qui porte une automation ; la fenêtre d'un clip
+  en mode gamme après un réglage de gamme ; l'écoute des morceaux anciens, changée par les
+  conversions de la machine (SONG049 +5,3 dB).
+* **Le commit** : rien n'est commité ; `docs/superpowers/` (conception, plan) est à ajouter
+  ou non, à son choix.
+* **Le README et ses captures** décrivent encore l'atelier en cinq étapes : à reprendre à la
+  fin de la refonte, avec les captures du nouvel écran.
+* **Chantier 2** — mixer, masteriser, sortir : un seul chemin d'écoute (l'équilibre
+  kit/synthés diffère encore entre l'atelier et la page Morceaux, jusqu'à 7 dB sur ATELIER
+  DOWNTEMPO), le moteur de mixage, le volume et les sons des pistes venues du Deluge, le
+  mastering, le fichier audio fini. Relevé pour lui : le niveau d'un son à l'unisson en phase
+  libre dépend de son **nom** (`render._graine(sound.name)` : 125,3 à 132,3 dB pour le même
+  son de SONG050).
+* **Chantier 3** — le reste de l'application dans le nouveau dessin : la colonne de douze
+  pages ramenée à cinq, les autres pages, le manuel ; et **les messages qui comptent** :
+  « 3 piste(s), 3 clip(s), 1 section(s) » se lit encore dans la barre d'état et sous deux
+  libellés du plan de travail (une vingtaine de textes de l'atelier, autant ailleurs) — à
+  accorder d'un seul geste, dans toute l'application.
+
 ## 3 sexagies. La mise à jour automatique (21 novembre 2026)
 
 **La demande** : « profiter de la sortie de la v1.1.0 pour ajouter la mise à jour automatique :
@@ -458,6 +870,8 @@ lui aussi d'un coup à l'autre, prend 120 ms de marge sur GitHub (un tempo ignor
 l'écart de 250 ms). Les cinq erreurs d'origine remises une à une font encore échouer leur
 test en mode GitHub. Ma machine chargée (un calcul parasite par cœur, dix passages) ne
 reproduit pas ces retards : seul le journal de GitHub, lisible par lui seul, les montre.
+Commité en `afa6e6c`, envoyé par lui le 24 novembre : **GitHub entièrement vert** (trois
+paquets, trois suites de tests, macOS compris).
 Le hub MIDI
 n'a jamais vu un vrai clavier : annoncé « à l'essai » dans les notes de version. Notes de
 version et billet Ko-fi, anglais d'abord : `build/kofi/notes-1.1.0.md` et

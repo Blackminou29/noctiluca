@@ -406,6 +406,8 @@ delugeapp/
     paramlaws.py                # les lois des réglages, lues dans le firmware (§4.39)
     soundedit.py                # les réglages d'un son, modifiables à la main (§4.40)
     dsp.py                      # le traitement du signal du firmware, porté (§4.41)
+    songpatch.py                # retoucher un morceau dans une copie (§4.59)
+    guide/                      # le guide du studio : lire, relever, juger, proposer (§4.59)
   data/
     deluge_tables.npz           # les tables du firmware (formes d'onde, tanh…) (§4.41)
   ui/
@@ -433,6 +435,7 @@ delugeapp/
       atelierviews.py           # le clip et la grille des sections (§5.28)
       hubviews.py               # la baie de brassage du hub MIDI (§5.37)
       soundeditor.py            # l'éditeur de son et sa fenêtre (§5.29)
+      studio.py                 # les pièces du studio : zones, ruban, guide, tranche (§5.40)
     pages/
       __init__.py
       dashboard.py
@@ -459,6 +462,10 @@ tests/
   test_i18n.py                  # le catalogue suit le code (§5.26)
   test_atelier.py               # variations, atelier, compléter, jouer calé (§4.36-4.38)
   test_hub.py                   # le hub MIDI, ports simulés (§4.52)
+  test_retouche.py              # retoucher dans une copie, choisir l'écriture (§4.59)
+  test_guide.py                 # le guide, sur un banc de morceaux (§4.59)
+  aides_atelier.py              # une carte jetable, un morceau « à la manière de la machine »
+  aides_guide.py                # des morceaux d'essai, des erreurs et des procédés à y glisser
   ports_simules.py              # des claviers et des sorties simulés, pour le hub
   i18n_analyse.py               # lecture du code par son arbre, sans l'importer
   deluge_simule.py              # un Deluge simulé, fidèle aux mesures
@@ -3681,6 +3688,344 @@ bout** : ni l'installateur silencieux sur un vrai Windows (il écrirait sur l'in
 l'utilisateur), ni macOS (pas de Mac) ; les scripts de macOS et de Linux tournent dans les tests
 sous Linux et macOS (GitHub).
 
+### 4.59 Le studio accompagné : un morceau garde ses sons, trois écritures, le guide (24–25 novembre 2026)
+
+Conception : `docs/superpowers/specs/2026-11-25-studio-accompagne-design.md` ; plan :
+`docs/superpowers/plans/2026-11-25-studio-chantier-1.md` (chantier 1 de trois).
+
+**Un morceau du Deluge garde ses sons.** `atelier.from_song` donne à chaque piste le son que
+le morceau porte (`preset.doc` / `kit.doc` bâtis sur l'élément du morceau,
+`daw.sound_element(instrument, clip_el, kind, magnitude=1, version=None)` : les conversions
+de la machine à la lecture, l'arpégiateur du clip) ; `atelier.source_kept(track) -> bool`.
+Mesuré sur sa carte : 56 morceaux ouverts, aucune piste sans son.
+
+**Savoir ce qui a changé.**
+```python
+@dataclass class AtelierClip: ... imprint: str = ""; rows: list[str]; loop: float = 0.0
+@dataclass class Project: ... song_firmware: str = ""; opened: dict; guide_ok: set
+def clip_print(clip) -> str            # mesures + chaque note : place, durée, force, condition
+def clip_touched(clip) -> bool         # un clip du Deluge retouché depuis l'ouverture
+def key_touched(project) -> bool
+WRITINGS = ("new", "patch", "complete", "rewrite")
+def writing_mode(project) -> str
+def writing_notes(project) -> list[str]     # pourquoi « rewrite », en phrases
+def untouched(project) -> bool              # rien à écrire
+def insertion_plan(project, sd, lib=None, name="")    # retouche PUIS complète
+def section_parts(project, index, max_bars=8, only=None, first=0) -> (parties, batterie, mesures)
+def default_sections(project, template=None) -> list[AtelierSection]
+```
+`writing_mode` : `"new"` sans morceau d'origine ; `"rewrite"` dès que `writing_notes` dit
+quelque chose — tempo, son, volume ou automation changés, piste, clip ou section du morceau
+retirés ou déplacés, case d'une section du morceau changée, section neuve **avant** celles du
+morceau, rangée qu'un clip de kit n'a pas dans le morceau, ou un ajout à un morceau d'avant
+c1.2.0 — ; `"complete"` quand des clips s'ajoutent (section neuve, case vide d'une section du
+morceau) — il porte aussi les retouches — ; `"patch"` quand seules des notes de clips du
+morceau, ou sa gamme, ont changé ; `"complete"` sans ajout = rien n'a changé (`untouched`).
+
+**Retoucher dans une copie : `delugeapp/core/songpatch.py`.**
+```python
+@dataclass class Patch: source; rel; lines; data; out; edits; notes; blobs; lengths; key; error
+    ok: bool ; text() -> str
+def plan(sd, project, name="") -> Patch     # ValueError : rien à retoucher, morceau absent…
+def verify(original: bytes, patch) -> str   # "" quand les deux preuves passent
+def write(sd, patch, apply=False)
+```
+La copie est l'original **octet pour octet**, sauf les rangées retouchées
+(`noteData`/`noteDataWithLift`…, une note intacte gardant son écriture au caractère près), la
+longueur d'un clip rallongé, `rootNote` et `modeNotes` (sept exactement pour un morceau
+officiel 3.x : `theory.deluge_mode_notes(official=True)`). Deux preuves avant d'écrire : les
+modifications **défaites** rendent l'original à l'octet ; l'arbre relu est celui attendu. Quel
+que soit le firmware du morceau. `songinsert.read_target(sd, rel, data=None)` complète sur
+ces octets-là.
+
+**Récrire avec les sons du morceau.** `to_song_spec` écrit le son du morceau tel qu'on
+l'entend (arpégiateur gardé), `AtelierClip.loop` déroule un clip plus court qu'une mesure,
+`songwriter.fold(rows, length, period=0)`, `songwriter.file_velocity(item)` (vélocité et
+durée exactes : `NoteEvent.raw_velocity`, `Step.raw_velocity`/`span`). Mesuré : 46 morceaux
+non arrangés récrits, 46 rendus identiques à l'original (corrélation 1,000) ; l'arrangement
+en mode arrangeur n'est pas repris.
+
+**Le guide : `delugeapp/core/guide/`** (sans Qt, sans réseau).
+```python
+# reading.py — lire
+@dataclass class Key: root; scale; confidence; second          # .classes
+@dataclass class Chord: root; quality; clarity                 # .classes
+@dataclass class Motif: kind; period; shift; count; notes; source
+    # kind : "ostinato", "periode", "transposition", "miroir"
+@dataclass class Reading: key; declared; declared_fits; chords; roles; motifs; played; classes
+    decisions(uid, key, pitch_class) -> int ; motif_of(uid, key, note, kind=None)
+def read(project) -> Reading
+# verdict.py — juger
+ERROR, LISTEN, MEANT, SETTING = "erreur", "ecouter", "voulu", "reglage"
+ERROR_AT = 2.0 ; MEANT_AT = -1.0
+@dataclass class Evidence: doubts; excuses    # blame(poids, phrase), excuse(…), balance(habit)
+def judge(evidence, habit=1.0) -> (verdict, confiance)
+# findings.py — relever
+KINDS = {"gamme": 1, "hors_ton": 1, "degre_double": 1, "basse_accord": 1, "effleurement": 1,
+         "double": 1, "hors_grille": 1, "jeu": 1, "couture": 1, "registre": 1, "structure": 2}
+@dataclass class Finding: ident; kind; verdict; confidence; title; text; doubts; excuses;
+    technique; uid; clip; notes; other; stage; fixes; data     # .reasons
+def find(project, reading, memory=None) -> list[Finding]
+def facts(project, reading) -> list[str]     # « ton La mineur », « 72 BPM », « jeu calé », « 3 pistes »
+def key_name(root, scale) -> str
+# fixes.py — corriger sur une copie
+@dataclass class Fix: key; label; opinion; apply; why
+def attach(project, reading, findings) ; def apply(project, finding, fix_key)
+def preview(project, finding, fix_key)       # une copie du projet, corrigée
+def listen_span(project, finding) -> (section, première mesure, mesures)
+# advice.py — proposer la suite
+STAGES = ("Idée", "Développer", "Structurer", "Mixer", "Masteriser", "Sortir")
+@dataclass class Advice: ident; stage; title; text; why; options: list[Fix]
+def advise(project, reading, stage) -> list[Advice]
+def stage_status(project, reading, findings) -> list[(ligne, faite ?)]
+# memory.py — apprendre
+HALF_LIFE = 5 ; FLOOR = 0.25
+class Memory(path=None): count(kind); weight(kind); note(kind); accept(finding); save()
+def accept(project, finding, memory=None)    # « C'est voulu » : Project.guide_ok + mémoire
+# __init__.py
+@dataclass class Bilan: reading; findings; advice; status
+def analyse(project, stage=1, memory=None) -> Bilan
+```
+Trois règles : **l'unité est la décision, pas la note** (seize notes d'un ostinato font un
+constat) ; **un procédé reconnu est dit** (figure transposée, note de passage, note
+d'approche, clip joué à la main → constat « voulu ») ; **rien n'est relevé deux fois**. Le
+ton entendu : celui d'une gamme choisie tant qu'il a les mêmes notes ; sous la gamme d'usine
+(do majeur), le mode dont la tonique s'entend. « Joué à la main » se mesure aux attaques hors
+d'une grille de triples croches et de triolets. La basse « contre l'accord » ne se relève
+que lorsqu'elle frotte (1, 11 ou 13 demi-tons) un accord plaqué. Les propositions viennent
+des générateurs de l'application (`accomp`, `variation`, `rhythm`, `sketch.plan(template=)`),
+composées dans le ton **entendu** sur les accords **lus**. La mémoire (`config.GUIDE_PATH`,
+`guide.json`) ne garde que des comptes par genre de constat : cinq « C'est voulu » divisent
+par deux les doutes du détecteur, plancher 0,25. Les phrases du guide qui comptent
+s'accordent (`plural`) : « 1 note sort », « 3 notes sortent », « d'une octave ».
+
+**Banc** (`tests/test_guide.py`, `tests/aides_guide.py`) : 66 morceaux composés (22 genres ×
+3 graines) → aucune erreur, aucun « à écouter » ; erreurs glissées retrouvées — demi-ton
+65/66, effleurement, double déclenchement et hors grille 66/66 — ; procédés posés reconnus à
+90 % et plus. **Sa carte** (56 morceaux) : 13 gammes d'usine à régler, SONG047 « à écouter »
+(Fa contre Fa dièse), SONG038 « voulu » (figure transposée d'un ton), aucune erreur probable ;
+lecture et constats en 4 ms de médiane, 10 ms au plus.
+
+**Devant de la musique publiée** (échantillon de 300 fichiers du sous-ensemble « clean MIDI »
+du Lakh MIDI Dataset, 268 boucles de huit mesures ; rien du corpus n'est dans le dépôt, ce
+sont des comptes) : une boucle sur deux portait une « erreur probable » (49 % ; 37 % des 81
+boucles calées sur la grille). Trois réglages en sont tirés, dans `findings.py` :
+
+* `_LANGUAGE_FINDINGS = 4`, `_LANGUAGE_PITCHES = 3` — un morceau dont les notes hors du ton
+  font quatre constats, de trois hauteurs, **parle un langage** : chacune reste « à
+  écouter », aucune n'est une erreur probable (`_language`, appliqué avant d'écarter ce que
+  l'utilisateur a déclaré voulu) ;
+* `_COLOUR_FINDINGS = 3` — la même note hors du ton relevée à trois endroits est **une
+  couleur** : à écouter aussi ;
+* `_ORNAMENTS = 4` — quatre notes très brèves dans un clip sont **une manière de jouer** : un
+  seul constat « voulu » (« notes d'ornement »), plus quatre pads effleurés.
+
+La note seule d'un morceau sage — l'erreur du débutant — reste une erreur probable : le banc
+ne bouge pas. Après réglage : 32 % des boucles (21 % des boucles calées) portent encore une
+erreur probable, 135 en tout contre 384 ; celles qui restent sont une ou deux notes
+étrangères dans un passage par ailleurs diatonique, un double déclenchement ou une note hors
+grille isolés — ce qu'aucune règle d'ici ne sépare d'un faux pas.
+
+**Un long clip se lit par passages** (`reading.PASSAGE_NOTES = 256`). La recherche des motifs
+compare chaque note à toutes les autres : un fichier MIDI importé dans un clip — 64 mesures,
+2 000 notes — gelait l'écran 1,9 s à chaque geste, 38 s pour 8 000 notes, 174 s pour 16 000
+(trouvé à la relecture finale, le guide tournant dans le fil de l'interface). Au-delà de 256
+notes, `_clip_motifs` coupe les mesures du clip en deux jusqu'à ce que chaque passage en porte
+256 au plus (`_passages`), lit chacun comme un clip (`_read_motifs`, en mémoire par passage :
+après un geste, seul le passage touché est relu) et rend les motifs à leur vraie place ; deux
+passages ne partagent pas de décision ; une mesure seule de plus de 256 notes ne se compare
+pas. Après : 39 ms pour 2 000 notes, 0,23 s pour 8 000, 0,45 s pour 16 000 à la première
+lecture, puis 16, 81 et 165 ms. Les clips de 256 notes au plus — tous ceux de sa carte et du
+banc — se lisent comme avant.
+
+**Remis au chantier 2** : un seul chemin d'écoute (l'équilibre kit/synthés diffère encore
+entre l'atelier et la page Morceaux), le volume, le son et le mixage des pistes venues du
+Deluge, « deux pistes dans la même octave » (masquage). **À vérifier sur la machine** : un
+morceau retouché, un morceau 3.0.4 récrit, l'automation d'un clip rallongé, la fenêtre d'un
+clip en mode gamme après un réglage de gamme.
+
+### 4.60 Mixer, masteriser, sortir : le son (25–27 novembre 2026)
+
+Conception : `docs/superpowers/specs/2026-11-25-studio-chantier-2-mixer-masteriser-sortir-design.md` ;
+plan : `docs/superpowers/plans/2026-11-25-studio-chantier-2.md` (chantier 2 de trois). **Aucun
+paquet nouveau.** Unité partout : 44 100 Hz ; 1,0 = la pleine échelle de la sortie de la
+machine (une piste brute × `dsp.OUTPUT_GAIN`) ; un signal est `(2, n)` en `float64` dans les
+traitements, `(n, 2)` en `float32` aux frontières (pistes, lecteur, fichiers).
+
+**Des traitements « un bloc, un état » : `delugeapp/core/mixdsp.py`.** Rejoué par blocs de
+64, de 1 024 ou d'un seul tenant, chacun rend **les mêmes échantillons** ; avec ou sans
+numba, **le même son** (`dsp._Boucle`).
+```python
+low_cut(freq) ; low_shelf(freq, gain_db) ; high_shelf(freq, gain_db) ; bell(freq, gain_db, q=0.9)
+strip_eq(low_cut_hz, low_db, mid_db, mid_freq, high_db) -> (4, 5)   # passe-haut, 100 Hz, médium, 8 kHz
+tilt(tone) -> (2, 5)                 # le ton de la sortie : ±3 dB de part et d'autre
+new_state(sections) ; filter_block(x, coefs, state) ; response_db(coefs, freqs)
+comp_settings(amount, ref_db) -> (seuil, taux, rattrapage)    # un seul bouton, de 0 à 1
+glue_settings(amount, ref_db)                                 # « la colle » de la sortie
+compress_block(x, key, threshold_db, ratio, makeup_db, attack_ms, release_ms, state,
+               knee_db=6.0) -> (bloc, réduction)
+low_key(x, state) ; duck_block(x, key_low, depth_db, floor_db, release_ms, state)   # la pompe
+class Reverb: set(size, tone) ; rt60() ; process(x)   # huit lignes bouclées, 0,3 à 6 s
+reverb_seconds(size) ; class Echo: set(seconds, feedback, tone) ; process(x)     # ping-pong
+ECHO_TIMES ; echo_seconds(division, bpm)
+width_state() ; width_block(x, width, state)          # 0 mono … 2, le grave au centre
+class Limiter(ceiling_db=-1.0): process(x, drive_db=0.0) -> (bloc, réduction) ; clipped
+                                LOOKAHEAD = 220
+```
+Le limiteur regarde 5 ms en avance, mesure la crête vraie (suréchantillonnage 4×), relâche en
+80 ms. La réverbération mesurée : 0,29 s pour 0,30 visé, 4,07 pour 4,45 ; 930 fois le temps
+réel.
+
+**Le niveau perçu : `delugeapp/core/loudness.py`** (UIT-R BS.1770-4, EBU Tech 3341/3342).
+```python
+k_coefs(sr) ; k_weighted(x, sr) ; momentary(x) ; short_term(x)
+integrated(x) -> LUFS ; loudness_range(x) -> LU ; oversampled(x, 4) ; true_peak_db(x) -> dBTP
+class Meter            # feed(bloc) ; momentary() ; short() — les vumètres
+class Integrator       # feed(x) ; integrated() ; loudness_range() ; true_peak_db() ; seconds()
+BANDS                  # 29 tiers d'octave, de 25 Hz à 16 kHz
+class BandMeter ; band_spectrum(audio) -> dB par tiers d'octave
+```
+Les coefficients recalculés à 48 kHz sont ceux de la norme à 1e-7 ; les cas 1 à 4 de la note
+EBU refaits en synthèse tombent à 0,1 LU.
+
+**La sortie du Deluge par tranches : `dsp.OutputStage`** — `dsp.output_stage` (inchangé,
+vérifié contre la machine) repris bloc après bloc, l'état porté.
+
+**Le mixage d'un projet et son moteur : `delugeapp/core/mixer.py`.**
+```python
+@dataclass class Strip: gain, pan, low_cut, low, mid, mid_freq, high, comp, duck, reverb, echo
+@dataclass class Space: reverb_size, reverb_tone, echo_time, echo_feedback, reverb_level, echo_level
+@dataclass class Master: gain (la marge), machine, tone, glue, width, target, drive, ceiling, reference
+@dataclass class Mix: strips {uid: Strip}, space, master ; strip(uid) ; neutral() ; forget(present)
+TARGETS = {"streaming": -14, "club": -9, "dynamique": -18, "libre": None}   # LUFS
+class Engine:
+    BLOCK = 2048
+    load(tracks {uid: (n, 2) float32}, frames, loop, bpm, keep=False) ; replace(uid, audio)
+    set_mix(mix, audible=None, source=None)     # pris à la tranche de calcul suivante, en fondu
+    seek(frame) ; position() ; frames() ; read(n) -> (n, 2) | None ; meters(at=None) -> Meters
+    taps: dict | None        # {} : garde chaque piste après sa tranche (uid), la même avant
+                             # sa pompe ((uid, "unducked")), le mélange ("sum"), la sortie
+                             # du Deluge ("machine")
+live() -> bool ; prepare(should_stop=None)      # les boucles compilées, chargées d'avance
+reference_level(audio) ; fold(audio, frames) ; pan_gains(gain_db, pan)
+bounce(tracks, mix, frames=None, bpm, audible, source, loop, should_stop, progress) -> (n, 2)
+@dataclass class SongMeasure: integrated, true_peak, lra, limiter, seconds, spectrum
+measure_song(tracks, mix, bpm, audible, source, should_stop, progress) -> SongMeasure
+master_song(...) -> (son, mesure)               # ce que l'export écrit, et ce qu'il annonce
+reach_target(tracks, mix, bpm, target, ...) -> drive   # trois mesures au plus
+reference_measure(path) -> SongMeasure          # WAV, AIFF, MP3, FLAC, Ogg
+```
+L'ordre du son : chaque piste passe par **sa tranche** — égaliseur, compresseur, pompe
+(commandée par la batterie du passage, `source`), niveau et place à puissance constante —,
+envoie aux **deux retours** (réverbération, écho) ; la somme prend **la marge**
+(`Master.gain`), puis **la sortie** : celle du Deluge (`machine`), le ton, la colle, la
+largeur, le limiteur. Un réglage qui change glisse sur une tranche de calcul (pas de clic) ;
+la première tranche d'un son prend ses réglages tels quels. Le moteur calcule en avance et
+date ses vumètres (`Meters.frame`). `Project.mix` : un brouillon d'avant se rouvre console au
+neutre ; `atelier.remove_track` oublie la tranche.
+
+**Un seul chemin d'écoute** (`core/atelier.py`). L'écoute, la mesure et l'export partent des
+mêmes **pistes brutes** — celles du chemin vérifié contre la machine —, mêlées par le même
+moteur :
+```python
+@dataclass class PassageTrack ; @dataclass class Passage      # des copies : le fil calcule
+passage(project, parts, bars=0) -> Passage                    # pendant qu'on dessine
+raw_tracks(passage, sd, cache, should_stop, progress, sr, store) -> {uid: (n, 2) float32}
+song_passage(project) ; section_frames(project, index) ; fullest_section(project)
+class SongTracks: render(passage, sd, should_stop, progress) ; folder ; close() ; purge()
+START_MARGIN_DB = -12.0 ; starting_mix() -> Mix
+```
+Le cache se tient par piste (`piste#uid`), par partie et par rangée de kit. Un morceau
+composé ici part avec **douze décibels de marge** (mesuré : sans elle, sa section la plus
+pleine dépasse la pleine échelle de 6 à 13 dB) ; un morceau ouvert depuis la carte part à
+zéro. `SongTracks` range les pistes du morceau entier **sur le disque**
+(`%TEMP%/noctiluca-pistes-*`, relues par `numpy.memmap`) : calculées une fois, elles servent
+à l'écoute du morceau entier, à sa mesure et à l'export ; `close()` les retire.
+
+**Jouer une source : `audio_out.Player.play_source(source, sample_rate) -> bool`.** Un fil
+tire `source.read(2048)` avec trois blocs d'avance ; le rappel de PortAudio ne fait que
+copier ; `underruns` compte le silence sorti faute de son prêt. Faux quand la sortie ne sait
+pas (`winsound`, PortAudio qui refuse) : l'appelant calcule alors le passage d'avance
+(`mixer.bounce`), **le même son**. `source_position()`.
+
+**Sortir** (`core/atelier.py`).
+```python
+EXPORT_BITS = (24, 16) ; EXPORT_STEMS = ("", "mixed", "raw")
+@dataclass class ExportResult: files, measure, complete
+export_files(project, path, stems="", audible=None) -> [chemins]     # sans rien calculer
+export_master(project, path, sd, bits=24, stems="", audible, should_stop, progress, store)
+mix_report(project) -> [(uid, cran, place, phrase)]
+to_song_spec(project, name, sd, lib, report_mix=False)
+```
+Le fichier fini est un WAV à 44,1 kHz, 24 bits, ou 16 bits avec un bruit de dispersion ; ses
+pistes, à côté, en 32 bits flottants — **mixées** (chacune par sa tranche et ses retours,
+sans le mastering) ou **brutes**. Un fichier existant n'est remplacé qu'après le plan ; un
+échec ne laisse pas de fichier tronqué. `report_mix` : le niveau de chaque tranche et la
+marge deviennent le **volume** de la piste au cran de la machine, sa place son
+**panoramique** ; l'égaliseur, la compression, la pompe, les retours et le mastering restent
+sur l'ordinateur. `Project.exported` : le chemin du dernier fichier exporté.
+
+**Ce que le guide mesure : `delugeapp/core/mixanalysis.py`.**
+```python
+@dataclass class TrackMeasure: uid, level (LUFS, lu AVANT la pompe), peak, crest, spectrum,
+                               low (part d'énergie sous 120 Hz), width, correlation, wet
+@dataclass class MixMeasure: tracks, sum_peak, machine_peak, overlap, overlap_need, source,
+                             section, bars
+measure(tracks, mix, bpm, roles, audible, source, wet, section, bars, should_stop) -> MixMeasure
+```
+Le **grave disputé** : une fenêtre d'un vingtième de seconde qui glisse de 12,5 ms, lue de 40
+à 120 Hz ; deux pistes s'y disputent quand elles sont **fortes en même temps** (à moins de
+6 dB de leur niveau fort) et à moins de 6 dB l'une de l'autre, 50 ms d'un seul tenant et
+0,3 s en tout ; `overlap_need` dit ce qu'il faudrait retirer à la seconde.
+
+**Les points du guide : `delugeapp/core/guide/mixing.py`.**
+```python
+MIX_POINTS = ("niveaux", "place", "grave", "espace", "marge")
+MASTER_POINTS = ("couleur", "niveau", "cretes")
+@dataclass class Point: key, title, state ("ok" | "voir" | "attente"), finding
+mix_points(project, reading, measure, memory=None) -> [Point]
+master_points(project, song, reference=None, memory=None, drive=None) -> [Point]
+sound_wets(project) ; spectrum_slope(spectrum)
+guide.analyse(project, stage=1, memory=None, measure=None, song=None, reference=None,
+              drive=None) -> Bilan          # Bilan.points : ceux de l'étape (3 ou 4)
+```
+Un point n'a qu'un constat à la fois — un `Finding` comme ceux du chantier 1 : verdict,
+preuves, propositions qui **règlent `project.mix`**, « C'est voulu ». Seules la saturation de
+la sortie et une piste hors phase sont des « erreurs probables ». *Les niveaux* : chaque
+rôle a sa fenêtre sous la batterie la plus forte ; « Équilibré » pose tous les curseurs.
+*La place* : tout au centre dès quatre pistes dont deux à écarter. *Le grave* : un
+passe-haut sur la piste qui n'a pas ce rôle, la pompe sur la basse. *L'espace* : tout sec,
+ou noyé. *La marge* : la crête du mélange avant la sortie. *La couleur* : la pente du
+spectre contre −5 dB par décade, ou contre celle de la référence. *Le niveau* : contre la
+cible de la destination, `drive` calculé par `reach_target`. *Les crêtes* : le limiteur qui
+retient plus de 4 dB. `advice.stage_status` : « 3 points sur 5 », « -14,1 LUFS · prêt »,
+« audio exporté ».
+
+**Mesuré.** Le moteur mêle 60 s de cinq pistes, console réglée, en 1,9 s (32 fois le temps
+réel). Son brouillon (176 s, quatre pistes qui jouent) : pistes du morceau entier en 9,2 s,
+220 Mo sur le disque ; mesure en 2,7 s (64 fois le temps réel) ; trois minutes d'écoute
+simulée à la cadence du lecteur pendant 3 552 gestes de console : un bloc calculé en 0,9 ms
+(médiane), 5,3 ms au pire, **aucun bloc en retard** ; et pendant que le guide remesure le
+mélange sans relâche : 1,7 ms en médiane, 87 ms au pire pour 139 ms d'avance, aucun retard
+non plus. **Sans numba**, la mesure du mélange va à 0,3 fois le temps réel : elle ne part
+qu'en entrant à l'étape Mixer ou en gardant une proposition, et le niveau à pousser ne se
+calcule pas (`mixer.live()`). Banc du guide, 66 morceaux composés
+menés par ses seules propositions : 1 à 5 gestes par morceau, aucun constat qui reste. Son
+brouillon, du neutre au fichier : deux propositions au mixage, « Atteindre -14 LUFS » au
+mastering — le fichier relu fait −14,0 LUFS, crête vraie −1,1 dB, plage 3,3 LU. **Relevé** :
+le rendu d'une piste de trois minutes demande jusqu'à 1,7 Go le temps du calcul
+(`core/render.py` travaille sur le son d'un seul tenant) — un morceau de dix minutes en
+demanderait trois fois plus ; et les morceaux que l'application compose sont déséquilibrés
+(basse 10 à 14 dB sous la batterie en médiane) : le guide le répare, composer équilibré
+serait mieux.
+
+Tests : `tests/test_mixdsp.py`, `tests/test_loudness.py`, `tests/test_mixer.py`,
+`tests/test_mixguide.py`, `tests/test_atelier.py` (`TestLeCheminUnique`, `TestJouerUneSource`,
+`TestLeMorceauEnAudio`, `TestReporterLeMixage`), aides `tests/aides_mix.py`,
+`tests/aides_points.py`. **À entendre et à vérifier sur la machine** : la réverbération, la
+console, le mastering, les propositions du guide — rien de tout cela n'a été écouté, tout
+est mesuré ; un morceau écrit avec sa marge reportée.
+
 ---
 
 ## 5. Contrats de l'interface
@@ -4641,7 +4986,7 @@ qui cite exprès des mots de l'autre langue.
 
 `AtelierPage` — `TITLE = N_("Atelier")` (« Studio » en anglais), icône `atelier`, couleur
 `PAD_RED`, deuxième page depuis la refonte (`Ctrl+2`, §5.30) ; la dixième, Réglages, prend
-`Ctrl+0`. Les quatre onglets ci-dessous sont devenus **cinq étapes** (§5.30) ; ce qui suit
+`Ctrl+0`. Les quatre onglets ci-dessous sont devenus **cinq étapes** (§5.30), puis **le studio en six étapes** (§5.40) ; ce qui suit
 décrit la première version, dont le contenu a été gardé.
 `NEEDS_CARD = False` : l'atelier compose sans carte, il la demande pour écrire.
 
@@ -5105,6 +5450,207 @@ flux, les sons compressés à l'envoi. Tests, en cliquant : `TestLAutomationDans
 `TestLeMorceauJoueEnSeCalculant`, `TestEnvoyerAuDelugeFenetre.test_un_flac_s_envoie_et_arrive_en_wav`,
 `TestAutoverification.test_le_decodeur_manque_aux_sources_et_manquerait_au_paquet`,
 `TestLesPolicesSelonLeSysteme`.
+
+### 5.40 Le studio accompagné : l'écran (25 novembre 2026)
+
+La page Atelier devient **le studio** : un écran, trois zones — *le morceau* toujours en vue,
+*le plan de travail* qui change avec l'étape, *le guide* à droite —, six étapes : Idée,
+Développer, Structurer, Mixer, Masteriser, Sortir (`guide.STAGES`). Forme, dessin et guide
+validés par l'utilisateur sur maquettes (`.superpowers/brainstorm/`). Ce paragraphe remplace
+la description de l'écran des §5.28, §5.30 et §5.36 ; leurs commandes, sauf celles nommées
+plus bas, sont gardées dans le plan de travail.
+
+**Thème** (`ui/theme.py`) : `SURFACE_LO`, `SURFACE`, `SURFACE_HI`, `SURFACE_EDGE`,
+`SURFACE_RADIUS = 14` ; `STAGE_COLORS` (ambre, vert, bleu, violet, magenta, cyan) ;
+`VERDICT_COLORS` (`erreur` rouge, `ecouter` ambre, `voulu` vert, `reglage` cyan). Une zone est
+une surface sans bordure lourde ; les cartes qu'elle contient n'en redessinent pas.
+
+**Pièces** (`ui/widgets/studio.py`) :
+```python
+class Zone(title, color)                 # body(), header(), lead(), set_title, set_color,
+                                         # set_notes(textes) : pastilles qui s'effacent une à une
+class StageButton(number, title, color)  # set_status(texte, faite), set_hint, pad_rect,
+                                         # name_hint() : la largeur de son nom entier
+class StageRibbon(titles, colors=STAGE_COLORS)   # stageClicked(int) ; buttons, set_current,
+                                                 # set_status(i, texte, faite) — un clic DEMANDE
+    share(width, names, wanted) -> list[int]     # le nom de chaque étape avant l'état d'aucune
+class PadButton(icon_name, color, size, lit, round_)
+class SongBar                            # play_button, stop_button, loop_button, undo_button,
+                                         # redo_button, display (SongDisplay), menu_button, menu(),
+                                         # set_summary(origine, résumé)
+class VerdictChip(verdict) ; class FindingCard(finding, choice, reasons)
+class AdviceCard(advice, choice)
+class GuidePanel                         # WIDTH = 320, TAB_WIDTH = 40
+    listenRequested(ident, clé)          # « » : tel quel
+    adviceRequested(ident, clé)          # écouter une proposition
+    applyRequested(ident, clé)           # garder — un constat comme une proposition
+    meantRequested(ident) ; selected(ident) ; nextRequested() ; collapsedChanged(bool)
+    set_bilan(bilan, facts=(), next_text="", stage=None)
+    cards() ; advice_cards() ; card(ident) ; next_button ; collapse_button ; set_collapsed(bool)
+class MixStrip(uid, name, color)         # levelChanged(uid, valeur), muteToggled(uid),
+                                         # soloToggled(uid) ; set_level, set_locked(raison),
+                                         # set_listening(muted, solo) ; HAUTEUR_MIN = 150 ;
+                                         # shown_name() : un nom long s'abrège (ElidedLabel)
+FREE_LABEL = "libelleLibre"              # un bouton qui porte le nom d'une correction
+```
+Le ruban **place lui-même ses étapes** (plus de disposition en rangée) : chacune reçoit
+d'abord la largeur de son nom, les états se partagent ce qui reste, et les noms ne cèdent —
+tous en proportion — que lorsque la place leur manque ; à 980 px, l'état long de la première
+(« Downtempo · 100 BPM · Do majeur ») mangeait le nom des autres. `set_bilan(stage=…)`
+montre d'abord les constats de l'étape affichée, puis ce qu'elle propose, puis les constats
+des autres étapes : sur une boucle du Deluge, la structure proposée à l'étape Structurer
+passait sous le bord du panneau. Un bouton du guide (`_FlowButton`) s'abrège à la graisse
+dans laquelle il s'écrit (`measure_font`, `shown_text`), et seulement s'il déborde de plus de
+`TOLERANCE` points.
+Un bouton au libellé libre (« Jouer Si », « Garder « Jouer Si » ») porte la propriété
+`libelleLibre` : son infobulle commence par son libellé, et le test du manuel ne lui demande
+pas d'y être cité. **Un widget ne se montre qu'une fois dans son parent** : montré avant, il
+s'ouvre en fenêtre le temps d'un éclair et la vraie perd la main (trouvé sur
+`AdviceCard.why_label` et `FindingCard.why_button` : Ctrl+Z ne répondait plus) —
+`tests/test_ui._fenetres_montrees` le garde.
+
+**La grille du morceau** (`SectionMatrix`, `ui/widgets/atelierviews.py`) : chaque case montre
+les notes de son clip en miniature (`set_previews(previews, bars=None)`, `preview_rects`) ;
+devant chaque rangée le pad d'écoute, le nom, le son, les touches M et S ; `trackSelected(uid)`
+(clic sur le nom), `cellOpened(section, uid)` ou `cellClicked` selon
+`set_click_mode("open" | "cycle")`, `suiteClicked()` (colonne « la suite du morceau » d'une
+boucle d'une section), `set_compact(bool)`, `tip_at(x, y)`. `COL_W`, `ROW_H`, `HEAD_H`,
+`LABEL_W` se lisent sur l'**instance** : les colonnes se serrent de `MAX_COL` à `MIN_COL`
+(`WIDE_COL` pour une ou deux sections). Un clip venu de la carte porte un coin clair.
+L'en-tête d'une section montre **son nom d'abord** : sa durée ne paraît à côté que s'il tient
+entier (`bars_fit(width, name, bars)`) — et les durées se montrent **toutes, ou aucune**
+(`bars_shown(col)`) : « Intro 8 mes. » à côté d'une « Boucle A » sans durée se lisait comme un
+oubli. L'infobulle d'un en-tête dit toujours les deux.
+`StepBar` et `StepButton` sont retirés.
+
+**Le rouleau** (`ClipView`) : clavier à gauche (`KEYS_W`, `key_rect(note)`), tonique dorée et
+gamme éclaircie (`set_key(root, scale)`), une autre piste en fantôme (`set_ghost(events,
+color, steps)`), des notes cerclées avec leur mot (`set_marks(marks, text)`), la bande des
+forces sous la grille (`FORCE_H`, `force_rects()`), `automation_points(param)` calculé à la
+demande. Signaux et gestes de dessin inchangés.
+
+**La page** (`ui/pages/atelier.py`) : `STAGES` (aide et vues de chaque étape), `stage_of(vue)`,
+`stage_name(étape)`, `IDEA … OUTPUT` ; les **vues** gardent leurs numéros et leurs noms
+(`STEPS` : Style, Sons, Clips, Structure, Deluge, + Mixer, Masteriser ; `STYLE … MASTER`) —
+les brouillons rangés et les adresses `Atelier#Clips` y mènent toujours. `show_stage(étape)`,
+`current_stage()`, `show_step(vue)`, `current_step()` ; `focus_on` accepte le nom d'une étape,
+dans les deux langues. `AtelierPage.color` est la couleur de l'étape affichée.
+
+* `_song_bar` : `_listen_song_button` (la **section choisie** ; sans morceau, les accords),
+  `_stop_button`, `_loop_song_button`, `_undo_button`, `_redo_button`, menu [Morceau] (ouvrir
+  un morceau du Deluge, brouillons). Espace : le clip ou le son à l'étape Développer, la
+  section ailleurs.
+* `_ribbon` : l'état de chaque étape vient de `guide.stage_status`.
+* `_song_zone` : `_matrix` (toujours visible), `_new_part`, `_new_kind` (avancé),
+  `_add_track_button` (la piste joue d'office dans la section choisie),
+  `_remove_track_button`, `_grid_hint`. Un clic sur une case ouvre le clip (volet Notes) ; à
+  l'étape Structurer il change le clip joué.
+* `_work_zone` : `_compose_button` en tête ; à l'étape Développer, les volets `_notes_tab` et
+  `_sound_tab`. Idée : `_recent_list` (huit morceaux, les derniers reçus du Deluge en tête),
+  `_open_recent_button`, `_import_button`, `_drafts_button`, puis le style. Mixer : `_strips`
+  (une `MixStrip` par piste ; verrouillée pour une piste MIDI/CV ou venue du Deluge).
+  Masteriser : `_master_hint`, `_master_next_button`. Sortir : `_write_button` seul —
+  `_write_song` suit `atelier.writing_mode` : rien à écrire, `songexport.export_patch(parent,
+  ctx, build_patch, say)`, `export_insert`, ou `_write_whole(preface)` (`export_song(…,
+  preface="")`, `Page.write_song(…, preface="")`) ; `_write_hint` annonce l'écriture avant le
+  clic, et suit chaque geste.
+* `_guide` (`GuidePanel`, posé hors disposition sur `_guide_slot`) : `_guide_now` refait le
+  bilan (3 à 10 ms) à l'ouverture, au changement d'étape, après chaque geste — 300 ms après
+  un geste de dessin (`_guide_timer`) ; `_listen_fix` / `_listen_advice` jouent une **copie**
+  (`guide.preview`) ; `_apply_fix` est un geste que [Défaire] rend ; `_accept_finding` écrit
+  `guide_path()` ; `_show_finding` ouvre la piste et le clip, cercle les notes
+  (`ClipView.set_marks`) et montre l'autre piste en fantôme. Sous `GUIDE_FLOATS_UNDER`
+  (1 100 px) le guide est replié d'office et s'ouvre par-dessus le plan de travail ; sous
+  `COMPACT_UNDER` (640 px de haut) la grille serre ses rangées ; sous `MIX_HINT_OVER`
+  (680 px) l'étape Mixer laisse la place de son mot d'explication aux tranches.
+
+Retirés : l'en-tête et son sous-titre, la barre des cinq étapes, [Étape précédente], la
+colonne des pistes avec [Muet] et [Solo], [Écouter un extrait], [Compléter le morceau]
+(`_complete_button`).
+
+Explications (`aide.py`), anglais (`i18n/en/ui_widgets_studio.py`, `core_guide_*.py`,
+`core_songpatch.py`, catalogues de la page, de l'aide et de l'export repris), manuel (fr,
+en : chapitre Atelier récrit — l'écran, le morceau, le guide, les six étapes ; figure
+`atelier` redessinée). Tests, en cliquant : `TestLesTonsDuStudio`, `TestLaZoneDuStudio`,
+`TestLesEtapesDuStudio`, `TestLaBarreDuMorceau`, `TestLaPastilleDuVerdict`,
+`TestLePanneauDuGuide`, `TestLaTrancheDeMixage`, `TestLaGrilleDuMorceau`, `TestLeRouleau`,
+`TestLeGuideDansLAtelier`, `TestLesPortesDeLIdee`, `TestLaConsoleDeLAtelier`, et les classes
+`TestLAtelier…` adaptées (`AtelierCase._onglet`, `_piste`).
+
+### 5.41 Le studio : la console, le mastering, la sortie, le guide qui mesure (25–27 novembre 2026)
+
+Les étapes Mixer, Masteriser et Sortir du studio (§5.40), sur le son du §4.60. Ce paragraphe
+remplace ce que §5.40 disait de « la tranche de mixage » (`MixStrip`, retirée).
+
+**Pièces de la console** (`ui/widgets/console.py`) :
+```python
+fader_db(position) ; fader_position(db) ; db_text(db)
+class Fader            # −60 à +12 dB, course non linéaire ; souris, Maj, molette, double-clic
+class MixKnob          # un bouton rond et sa valeur en clair ; pressed / released
+class LevelMeter       # crête qui tient puis retombe, niveau moyen
+class ConsoleStrip     # nom, place, réverbération, curseur, deux vumètres, M, S
+class ReturnStrip ; class OutputStrip     # la marge, les vumètres, les LUFS, le limiteur
+class StripPane        # le volet Tranche : tous les réglages de la piste choisie, ou d'un retour
+class MasterPane       # couleur Deluge / Nette, ton, colle, largeur, niveau
+class MixSpectrum      # set_tracks([(uid, couleur, fréquences, dB)]), set_overlap(bande)
+class LoudnessMeter    # le niveau contre sa cible, la crête vraie, la plage, le limiteur
+```
+
+**L'écoute en direct.** Avec numba et une sortie qui sait jouer une source, la page charge
+les pistes brutes dans un `mixer.Engine` que le lecteur tire : un geste de console, une piste
+coupée ou isolée s'entendent à la tranche de calcul suivante, **sans rendu** ; sinon le
+passage se calcule d'avance, et sonne pareil. [Défaire] d'un geste de console ne coupe pas
+l'écoute (`MIX_GESTURES`).
+
+**L'étape Mixer** : une tranche par piste, les deux retours, la sortie ; à gauche, les
+volets [Spectre] et [Tranche] (les deux l'un sous l'autre dans une fenêtre haute). Les
+tranches se serrent dans une fenêtre basse, défilent quand elles sont nombreuses ; la sortie
+reste en vue. **L'étape Masteriser** : la destination (quatre boutons), [Mesurer le morceau]
+(le morceau entier, dans un fil ; relancée seule une seconde après un réglage fait à cette
+étape), les colonnes Niveau, Équilibre et Master, [Morceau de référence…] en avancé.
+[Morceau entier] joue le morceau depuis la section choisie. **L'étape Sortir** : « Le
+fichier fini » ([Exporter le morceau fini…], 24 ou 16 bits, ses pistes en avancé, après un
+plan qui dit sa durée, son niveau, sa crête vraie, les pistes muettes qui n'y seront pas) et
+« Écrire le morceau sur la carte » ([Reporter le mixage sur le Deluge], cochée d'office dès
+que la console a un niveau ou une place à donner).
+
+**Le guide aux étapes 3 et 4** (`ui/widgets/studio.py`, `ui/pages/atelier.py`) :
+```python
+class PointRow(point)          # ✓ réglé, ● à voir (à la couleur du verdict), ○ pas encore mesuré
+GuidePanel.set_points(points, note="") ; point_rows() ; point_row(key) ; points_note()
+GuidePanel.set_bilan(bilan, facts, next_text, stage, note)
+```
+La liste des points est en tête du panneau, hors de la zone qui défile ; un clic sur un point
+à voir amène **le haut** de sa carte sous les yeux. Sous des points qui attendent, le guide
+ne dit pas que tout tient debout : une ligne dit ce qu'il fait, ou ce qu'il attend. La page
+**mesure le mélange** dans un fil (`mixanalysis.measure` sur la section la plus pleine) en
+entrant à l'étape Mixer et 600 ms après un geste de console fait à cette étape ; ailleurs, un
+geste périme la mesure sans la refaire ; une mesure dépassée est arrêtée et jetée. « Avec… »
+et [Tel quel] d'une proposition de mixage se comparent **pendant que la boucle tourne**
+(`Engine.set_mix` de la copie, puis du projet) ; [Garder] règle la console d'un geste que
+[Défaire] rend, et la mesure repart ; « C'est voulu » ne change pas le son et ne périme
+rien. Le spectre trace la bande que désigne le constat choisi. À l'étape Masteriser, les
+points attendent [Mesurer le morceau] ; « Atteindre -14 LUFS » est calculé dans un fil à la
+suite de la mesure (`mixer.reach_target`), à cette étape seulement.
+
+**Deux règles de dessin, trouvées en regardant.** Un widget tracé à la main qu'on veut à une
+taille fixe est un `QAbstractButton`, pas un `QPushButton` : la feuille de style de
+l'application donne aux `QPushButton` une hauteur minimale (20 px et 12 de marge) qui passe
+devant `setFixedHeight` — un point du guide faisait 34 px au lieu de 24, un pad de la barre
+30 × 34 (`PointRow`, `PadButton`). Un bouton qu'on peut cocher se taille sur son libellé **en
+gras** (`_FlowButton.sizeHint`, `_bold_excess`) : coché, sa feuille l'écrit ainsi, et le
+gras demande 4 % de plus — le libellé débordait de sa place et se lisait rogné.
+
+Aide (`ui/aide.py`), anglais (`i18n/en/` : `ui_widgets_console.py`, `core_mixer.py`,
+`core_guide_mixing.py`, catalogues de la page et du panneau repris), manuel (fr, en :
+sections 4, 5 et 6, « Les cinq points du guide », « Les trois points du guide », figure
+`console`, glossaire). Tests, en cliquant : `TestLesPiecesDeLaConsole`,
+`TestLaConsoleDeLAtelier`, `TestLeVoletTranche`, `TestLEcouteEnDirect`,
+`TestLEtapeMasteriser`, `TestExporterLeMorceauFini`, `TestLeGuideAuxEtapesMixerEtMasteriser`,
+`TestLeGuideCompareEnDirect`, `TestLePanneauDuGuide` (les points). Un essai d'écoute en
+direct qui veut prouver qu'aucune boucle n'est refaite compte les rendus de boucle
+(`EcouteCase._rendus_de_boucle`), pas les lectures des pistes brutes : le guide les relit
+pour sa mesure.
 
 ---
 

@@ -20,6 +20,7 @@ import tempfile
 import threading
 import time
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import numpy as np
@@ -46,37 +47,14 @@ from delugeapp.core.model import (NOTE_BLOBS, Note, NoteRow, Song,  # noqa: E402
                                   decode_notes, encode_notes, note_blob_tag)
 
 
-def _carte(racine: Path, avec_sons: bool = True) -> sdcard.SDCard:
-    """Une carte jetable ; avec des échantillons de batterie, de quoi bâtir
-    un kit."""
-    for sous in ("SONGS", "SYNTHS", "KITS", "SAMPLES"):
-        (racine / sous).mkdir(parents=True, exist_ok=True)
-    if avec_sons:
-        t = np.linspace(0, 0.3, 13230, endpoint=False, dtype=np.float32)
-        for i, role in enumerate(("Kick", "Snare", "HatC", "HatO", "Clap",
-                                  "Rim", "Crash", "Shaker", "Ride",
-                                  "Cowbell", "TomL", "TomM", "TomH")):
-            dossier = racine / "SAMPLES" / "DRUMS" / role
-            dossier.mkdir(parents=True, exist_ok=True)
-            signal = (0.5 * np.sin(2 * np.pi * (60 + 40 * i) * t)
-                      * np.exp(-t * 6)).astype(np.float32)
-            wav.write(dossier / f"909 {role}.wav", signal, 44100)
-    return sdcard.SDCard(racine)
+import sys as _sys                                           # noqa: E402
 
-
-class CarteCase(unittest.TestCase):
-    """Une carte jetable indexée, pour les kits."""
-
-    def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self._tmp.name) / "carte"
-        self.sd = _carte(self.root)
-        self.lib = db.Library(Path(self._tmp.name) / "i.db")
-        scan.scan_card(self.sd, self.lib, compute_hash=False)
-
-    def tearDown(self):
-        self.lib.close()
-        self._tmp.cleanup()
+# Les aides partagées (``tests/aides_atelier.py``), par leur nom : ``unittest
+# discover -s tests`` charge les modules à plat, pytest en paquet.
+_DOSSIER = str(Path(__file__).resolve().parent)
+if _DOSSIER not in _sys.path:
+    _sys.path.insert(0, _DOSSIER)
+from aides_atelier import CarteCase, _carte                  # noqa: E402
 
 
 # --------------------------------------------------------------------------- #
@@ -652,12 +630,16 @@ class TestLesConditionsDansLAtelier(CarteCase):
                 '</runtimeFeatureSettings>\n' % valeur, encoding="utf-8")
             self.assertIs(conditions.fill_button_ready(self.sd), attendu)
 
-    def test_un_clip_du_deluge_ne_prend_pas_de_condition(self):
+    def test_un_clip_du_deluge_prend_une_condition(self):
+        """Depuis le 25 novembre 2026, un clip venu du Deluge se retouche :
+        la sortie est toujours un fichier neuf (``songpatch``)."""
         projet, batterie, clip = self._projet()
         clip.existing = 0
-        with self.assertRaises(ValueError):
-            atelier.set_hit_condition(projet, batterie.uid, clip.key, "Kick",
-                                      0, conditions.Condition(probability=50))
+        self.assertTrue(atelier.set_hit_condition(
+            projet, batterie.uid, clip.key, "Kick", 0,
+            conditions.Condition(probability=50)))
+        self.assertEqual(atelier.condition_at(
+            projet, batterie.uid, clip.key, "Kick", 0).probability, 50)
 
 
 # --------------------------------------------------------------------------- #
@@ -799,38 +781,35 @@ class TestLAutomation(CarteCase):
         """Mesuré sur son brouillon : un geste dans une boucle de huit
         mesures s'entendait après 1,90 s ; avec le cache, 0,27 s — et le son
         est celui d'un rendu complet, à l'échantillon près."""
-        from unittest import mock
-
         from delugeapp.ui.pages.atelier import _render_mix
 
         projet, accords, clip = self._projet()
         index = atelier.fullest_section(projet)
-        parts, batterie, mesures = atelier.section_parts(projet, index)
-        sons = atelier.listen_sounds(projet)
-        kit = next(t.kit for t in projet.tracks if t.is_drums)
+        parts, _batterie, mesures = atelier.section_parts(projet, index)
         cache = {}
-        premier = _render_mix(dict(parts), sons, batterie, 120, kit, self.sd,
-                              0, parts.automation, cache)
-        self.assertIn("#batterie", cache)
+        premier = _render_mix(atelier.passage(projet, parts, mesures),
+                              projet.mix, self.sd, 0, cache)
+        batterie = next(t for t in projet.tracks if t.is_drums)
+        self.assertTrue(any(nom.startswith("kit#%d#" % batterie.uid)
+                            for nom in cache), sorted(cache))
         gardes = {k: v for k, v in cache.items()}
         # Une note de plus dans une seule partie.
         cle = "Accords#%d" % accords.uid
-        modifiees = dict(parts)
-        e = modifiees[cle][0]
-        modifiees[cle] = modifiees[cle] + [accomp.NoteEvent(
+        e = parts[cle][0]
+        parts[cle] = parts[cle] + [accomp.NoteEvent(
             e.start + 1, 1, e.note + 2, 70)]
-        with mock.patch.object(render, "render_pattern",
-                               side_effect=AssertionError("refaite")):
-            rapide = _render_mix(modifiees, sons, batterie, 120, kit,
-                                 self.sd, 0, parts.automation, cache)
-        plein = _render_mix(modifiees, sons, batterie, 120, kit, self.sd, 0,
-                            parts.automation)
+        rapide = _render_mix(atelier.passage(projet, parts, mesures),
+                             projet.mix, self.sd, 0, cache)
+        plein = _render_mix(atelier.passage(projet, parts, mesures),
+                            projet.mix, self.sd, 0)
         self.assertTrue(np.array_equal(rapide, plein))
         self.assertFalse(np.array_equal(premier, plein))
+        refaites = (cle, "piste#%d" % accords.uid)
         for nom, valeur in gardes.items():
-            if nom not in (cle, "#batterie"):
+            if nom not in refaites:
                 self.assertIs(cache[nom], valeur, nom)       # repris tel quel
-        self.assertIsNot(cache[cle], gardes[cle])
+        for nom in refaites:
+            self.assertIsNot(cache[nom], gardes[nom], nom)
 
     def test_doubler_double_la_courbe(self):
         projet, accords, clip = self._projet()
@@ -841,6 +820,746 @@ class TestLAutomation(CarteCase):
         atelier.double_clip(projet, accords.uid, copie.key)
         self.assertEqual(copie.automation["pan"],
                          noeuds + [(s + clip.steps, v) for s, v in noeuds])
+
+
+# --------------------------------------------------------------------------- #
+# Un seul chemin d'écoute : les pistes brutes (25 novembre 2026)
+# --------------------------------------------------------------------------- #
+
+class TestLeCheminUnique(CarteCase):
+    """Tout ce qui s'entend du projet vient des mêmes pistes brutes : celles
+    du calcul vérifié contre la machine, avant sa sortie."""
+
+    def _projet(self):
+        projet = atelier.new_project(atelier.Style(genre="house", seed=2),
+                                     sd=self.sd, lib=self.lib)
+        # La section la plus pleine, ramenée à deux mesures : le rendu reste
+        # rapide.
+        projet.sections = [projet.sections[atelier.fullest_section(projet)]]
+        projet.sections[0].bars = 2
+        return projet
+
+    def _passage(self, projet, only=None):
+        parts, _batterie, mesures = atelier.section_parts(projet, 0,
+                                                          only=only)
+        return atelier.passage(projet, parts, mesures)
+
+    @staticmethod
+    def _rms(audio) -> float:
+        return float(np.sqrt(np.mean(np.square(
+            np.asarray(audio, dtype=np.float64)))))
+
+    def test_une_piste_brute_par_piste_qui_joue(self):
+        projet = self._projet()
+        passage = self._passage(projet)
+        jouees = [t.uid for t in projet.tracks
+                  if projet.sections[0].cells.get(t.uid)]
+        self.assertGreaterEqual(len(jouees), 3)
+        self.assertEqual([t.uid for t in passage.tracks], jouees)
+        pistes = atelier.raw_tracks(passage, sd=self.sd)
+        self.assertEqual(sorted(pistes), sorted(jouees))
+        for uid, audio in pistes.items():
+            self.assertEqual(audio.dtype, np.float32)
+            self.assertEqual((audio.ndim, audio.shape[1]), (2, 2))
+            # 1,0 est la pleine échelle de la sortie de la machine : une
+            # piste y sonne, sans la dépasser de vingt décibels.
+            crete = float(np.max(np.abs(audio)))
+            self.assertGreater(crete, 1e-4, uid)
+            self.assertLess(crete, 8.0, uid)
+        # Deux mesures, et la queue des sons.
+        mesure = 4 * 60.0 / passage.bpm * 44100
+        self.assertGreater(max(a.shape[0] for a in pistes.values()),
+                           int(2 * mesure))
+        # Au tempo du passage : deux fois plus vite, chaque piste perd la
+        # moitié de ses mesures — une ou deux demi-mesures d'ici.
+        import copy
+
+        presse = copy.copy(passage)
+        presse.bpm = 2 * passage.bpm
+        vite = atelier.raw_tracks(presse, sd=self.sd)
+        for uid, audio in pistes.items():
+            demies = (audio.shape[0] - vite[uid].shape[0]) / (mesure / 2.0)
+            self.assertIn(round(demies), (1, 2), uid)
+            self.assertAlmostEqual(demies, round(demies), delta=0.02)
+        # La pompe du mixage suivra la batterie.
+        batterie = next(t for t in projet.tracks if t.is_drums)
+        self.assertEqual(passage.source, batterie.uid)
+        self.assertEqual(passage.bars, 2)
+        self.assertAlmostEqual(passage.bpm, projet.style.tempo())
+        self.assertEqual(passage.song_key, songwriter.key_of(
+            projet.style.root, projet.style.scale))
+
+    def test_le_passage_est_une_copie(self):
+        """Il part dans un fil : on continue de dessiner pendant le calcul."""
+        projet = self._projet()
+        basse = next(t for t in projet.tracks if t.part == "Basse")
+        batterie = next(t for t in projet.tracks if t.is_drums)
+        atelier.set_automation(projet, basse.uid,
+                               projet.sections[0].cells[basse.uid],
+                               "lpfFrequency", "montée", 8, 36)
+        volume = basse.preset.sound.param("volume")
+        parts, _fondue, mesures = atelier.section_parts(projet, 0)
+        passage = atelier.passage(projet, parts, mesures)
+        cle = "Basse#%d" % basse.uid
+        mienne = next(t for t in passage.tracks if t.uid == basse.uid)
+        avant = [(e.start, e.note) for e in mienne.events]
+        self.assertTrue(avant)
+        # Les notes, les courbes, le son : rien de ce qu'on change ensuite
+        # ne l'atteint.
+        for evenement in parts[cle]:
+            evenement.note += 7
+        self.assertEqual([(e.start, e.note) for e in mienne.events], avant)
+        courbe = list(mienne.curves["lpfFrequency"])
+        self.assertEqual(courbe, parts.automation[cle]["lpfFrequency"])
+        parts.automation[cle]["lpfFrequency"].append((99.0, 0))
+        self.assertEqual(mienne.curves["lpfFrequency"], courbe)
+        basse.preset.sound.set_param("volume", volume - 12345)
+        self.assertIsNot(mienne.sound, basse.preset.sound)
+        self.assertEqual(mienne.sound.param("volume"), volume)
+        # Le kit : ni ses rangées ni ses réglages ne bougeront sous le
+        # calcul ; le motif non plus.
+        self.assertIsNotNone(batterie.kit)
+        sienne = next(t for t in passage.tracks if t.uid == batterie.uid)
+        self.assertIsNot(sienne.kit, batterie.kit)
+        self.assertIsNot(sienne.kit.rows, batterie.kit.rows)
+        self.assertEqual(sienne.kit.rows, batterie.kit.rows)
+        self.assertIsNot(sienne.kit.params, batterie.kit.params)
+        self.assertEqual(sienne.kit.params, batterie.kit.params)
+        coups = sum(len(c) for c in sienne.pattern.tracks.values())
+        self.assertGreater(coups, 0)
+        for liste in parts.kits[batterie.uid].tracks.values():
+            liste.clear()
+        self.assertEqual(sum(len(c) for c in sienne.pattern.tracks.values()),
+                         coups)
+
+    def test_la_force_d_une_note_est_celle_du_fichier(self):
+        """Le pour-cent de l'atelier est tronqué (87 sur 127 s'y lit 68 %) ;
+        le chemin vérifié contre la machine arrondit (69 %). À l'écoute,
+        une note a la force que le fichier porte — ou portera."""
+        projet = self._projet()
+        basse = next(t for t in projet.tracks if t.part == "Basse")
+        clip = basse.clip(projet.sections[0].cells[basse.uid])
+        premiere, seconde = sorted(clip.events,
+                                   key=lambda e: (e.start, e.note))[:2]
+        premiere.velocity, premiere.raw_velocity = 68, 87   # du fichier
+        seconde.velocity, seconde.raw_velocity = 70, 0       # de l'atelier
+        passage = self._passage(projet, only={basse.uid})
+        notes = sorted(passage.tracks[0].events,
+                       key=lambda e: (e.start, e.note))
+        self.assertEqual(notes[0].velocity, 69)
+        # 70 % s'écrira 88, que la machine jouera à 69 %.
+        self.assertEqual(notes[1].velocity, 69)
+        # Le projet, lui, garde ce qu'il montre.
+        self.assertEqual((premiere.velocity, seconde.velocity), (68, 70))
+
+    def test_un_coup_garde_sa_duree_et_sa_force(self):
+        def note(**champs):
+            n = atelier._hit_event(rhythm.Step(**champs))
+            return n.start, n.length, n.note, n.velocity
+
+        self.assertEqual(note(pos=2.5, velocity=80, length=2),
+                         (2.5, 2.0, 60, 80))
+        # La force du fichier, arrondie ; celle qu'on a changée depuis
+        # l'emporte.
+        self.assertEqual(note(pos=0, velocity=68, raw_velocity=87)[3], 69)
+        self.assertEqual(note(pos=0, velocity=50, raw_velocity=64)[3], 50)
+        self.assertEqual(note(pos=0, velocity=90, raw_velocity=64)[3], 90)
+        self.assertEqual(note(pos=0, velocity=0)[3], 1)
+        self.assertEqual(note(pos=0, velocity=100)[3], 100)
+        # La durée exacte d'un coup lu dans un morceau, tant que le pas
+        # entier lui correspond.
+        self.assertEqual(note(pos=0, length=2, span=1.5)[1], 1.5)
+        self.assertEqual(note(pos=0, length=1, span=0.3)[1], 0.3)
+        self.assertEqual(note(pos=0, length=1, span=3.7)[1], 1.0)
+
+    def test_une_piste_muette_n_est_pas_rendue(self):
+        projet = self._projet()
+        basse = next(t for t in projet.tracks if t.part == "Basse")
+        passage = self._passage(projet, only={basse.uid})
+        self.assertEqual([t.uid for t in passage.tracks], [basse.uid])
+        self.assertIsNone(passage.source, "la batterie se tait")
+        self.assertEqual(list(atelier.raw_tracks(passage, sd=self.sd)),
+                         [basse.uid])
+        # Aucune piste : rien à rendre, et rien ne lève.
+        vide = self._passage(projet, only=set())
+        self.assertEqual(vide.tracks, [])
+        self.assertEqual(atelier.raw_tracks(vide, sd=self.sd), {})
+        # Une batterie dont le clip est vide ne compte pas : rien à rendre,
+        # et la pompe n'a pas de source.
+        batterie = next(t for t in projet.tracks if t.is_drums)
+        motif = batterie.clip(projet.sections[0].cells[batterie.uid]).pattern
+        for nom in motif.tracks:
+            motif.tracks[nom] = []
+        passage = self._passage(projet)
+        self.assertNotIn(batterie.uid, [t.uid for t in passage.tracks])
+        self.assertIsNone(passage.source)
+
+    def test_deux_kits_ont_chacun_leur_piste(self):
+        """Avant, les batteries d'un morceau étaient fondues en une, jouée
+        par le premier kit."""
+        from unittest import mock
+
+        projet = self._projet()
+        premiere = next(t for t in projet.tracks if t.is_drums)
+        seconde = atelier.add_track(projet, "kit", "Batterie", sd=self.sd,
+                                    lib=self.lib)
+        projet.sections[0].cells[seconde.uid] = seconde.clips[0].key
+        self.assertIsNotNone(seconde.kit)
+        self.assertIsNot(seconde.kit, premiere.kit)
+        parts, fondue, mesures = atelier.section_parts(projet, 0)
+        self.assertEqual(sorted(parts.kits), sorted([premiere.uid,
+                                                     seconde.uid]))
+        # La batterie fondue reste là pour qui s'en sert : la somme des deux.
+        for nom, coups in fondue.tracks.items():
+            self.assertEqual(
+                sum(len(parts.kits[uid].tracks.get(nom, []))
+                    for uid in (premiere.uid, seconde.uid)), len(coups), nom)
+        for uid in (premiere.uid, seconde.uid):
+            places = [(n, float(c.pos))
+                      for n, coups in parts.kits[uid].tracks.items()
+                      for c in coups]
+            self.assertEqual(len(places), len(set(places)), uid)
+        passage = atelier.passage(projet, parts, mesures)
+        # La pompe suit la première batterie qui s'entend.
+        self.assertEqual(passage.source, premiere.uid)
+        vrai, joues = render.render_parts, {}
+
+        def espion(parties, sons, **options):
+            joues.update(sons)
+            return vrai(parties, sons, **options)
+
+        with mock.patch.object(render, "render_parts", espion):
+            pistes = atelier.raw_tracks(passage, sd=self.sd)
+        self.assertIn(premiere.uid, pistes)
+        self.assertIn(seconde.uid, pistes)
+        # Chaque rangée jouée l'est par le son de SON kit.
+        rangees = [cle for cle in joues if cle.startswith("kit#")]
+        self.assertEqual({int(cle.split("#")[1]) for cle in rangees},
+                         {premiere.uid, seconde.uid})
+        for cle in rangees:
+            _kit, uid, rang = cle.split("#")
+            self.assertIs(joues[cle],
+                          projet.track(int(uid)).kit.rows[int(rang)].sound,
+                          cle)
+
+    def test_les_motifs_de_batterie_suivent_les_decoupes(self):
+        """Le clip seul, le passage à partir d'une mesure, le morceau
+        entier : chacun porte le motif de la piste."""
+        projet = atelier.new_project(atelier.Style(genre="house", seed=2),
+                                     sd=self.sd, lib=self.lib)
+        batterie = next(t for t in projet.tracks if t.is_drums)
+        clip = batterie.clips[0]
+        parts, motif, _mesures = atelier.clip_parts(projet, batterie.uid,
+                                                    clip.key)
+        self.assertIs(parts.kits[batterie.uid], motif)
+        index = next(i for i, s in enumerate(projet.sections)
+                     if s.cells.get(batterie.uid) and int(s.bars) >= 2)
+        parts, fondue, mesures = atelier.section_parts(projet, index,
+                                                       max_bars=1, first=1)
+        self.assertEqual(mesures, 1)
+        coupe = parts.kits[batterie.uid]
+        self.assertEqual(coupe.steps, 16)
+        self.assertTrue(coupe.tracks)
+        self.assertTrue(all(0 <= float(c.pos) < 16
+                            for coups in coupe.tracks.values()
+                            for c in coups))
+        self.assertEqual({n: len(c) for n, c in coupe.tracks.items()},
+                         {n: len(c) for n, c in fondue.tracks.items()})
+        # Une seule batterie : sa fondue ne double aucun coup.
+        for motif_ in (coupe, fondue):
+            places = [(n, float(c.pos)) for n, coups in motif_.tracks.items()
+                      for c in coups]
+            self.assertEqual(len(places), len(set(places)))
+        parts, fondue, mesures = atelier.song_parts(projet)
+        entier = parts.kits[batterie.uid]
+        self.assertEqual(entier.steps, mesures * 16)
+        self.assertEqual({n: len(c) for n, c in entier.tracks.items()},
+                         {n: len(c) for n, c in fondue.tracks.items()})
+        self.assertTrue(any(float(c.pos) >= 16 * int(projet.sections[0].bars)
+                            for coups in entier.tracks.values()
+                            for c in coups), "chaque section à sa place")
+
+    def test_une_rangee_que_le_kit_n_a_pas_sonne_quand_meme(self):
+        from unittest import mock
+
+        projet = self._projet()
+        batterie = next(t for t in projet.tracks if t.is_drums)
+        clip = batterie.clips[0]
+        for nom in list(clip.pattern.tracks):
+            del clip.pattern.tracks[nom]
+        # Au quatrième temps : plus loin que la queue d'un son (0,8 s).
+        clip.pattern.add("Cowbell du voisin", rhythm.Step(pos=12,
+                                                          velocity=100))
+        parts, _fondue, mesures = atelier.clip_parts(projet, batterie.uid,
+                                                     clip.key)
+        seule = atelier.raw_tracks(atelier.passage(projet, parts, mesures),
+                                   sd=self.sd)[batterie.uid]
+        debut = int(12 * 60.0 / projet.style.tempo() / 4.0 * 44100)
+        self.assertGreater(debut, int(0.8 * 44100))
+        self.assertLess(float(np.max(np.abs(seule[:debut - 10]))), 1e-6)
+        self.assertGreater(float(np.max(np.abs(seule[debut:debut + 4000]))),
+                           0.05)
+        # Avec une rangée du kit en plus : les deux s'entendent, chacune à
+        # sa place — la somme de l'une et de l'autre.
+        nom = batterie.kit.rows[0].name
+        clip.pattern.add(nom, rhythm.Step(pos=0, velocity=100))
+        parts, _fondue, mesures = atelier.clip_parts(projet, batterie.uid,
+                                                     clip.key)
+        passage = atelier.passage(projet, parts, mesures)
+        audio = atelier.raw_tracks(passage, sd=self.sd)[batterie.uid]
+        self.assertGreater(float(np.max(np.abs(audio[:debut - 10]))), 1e-4)
+        del clip.pattern.tracks["Cowbell du voisin"]
+        parts, _fondue, mesures = atelier.clip_parts(projet, batterie.uid,
+                                                     clip.key)
+        du_kit = atelier.raw_tracks(atelier.passage(projet, parts, mesures),
+                                    sd=self.sd)[batterie.uid]
+        attendu = np.zeros((max(seule.shape[0], du_kit.shape[0]), 2))
+        attendu[:seule.shape[0]] += seule
+        attendu[:du_kit.shape[0]] += du_kit
+        self.assertEqual(audio.shape[0], attendu.shape[0])
+        self.assertLess(float(np.max(np.abs(audio - attendu))), 1e-6)
+        # Un son du kit qui résonne plus longtemps que le motif : rien
+        # n'est coupé.
+        long = np.full((10 * 44100, 2), 1e7)
+        with mock.patch.object(render, "render_parts", return_value=long):
+            audio = atelier.raw_tracks(passage, sd=self.sd)[batterie.uid]
+        self.assertEqual(audio.shape[0], long.shape[0])
+        self.assertGreater(float(np.min(np.abs(audio[-100:]))), 1e-3)
+        # Sans kit du tout — pas de carte — : la batterie synthétisée.
+        batterie.kit = None
+        parts, _fondue, mesures = atelier.clip_parts(projet, batterie.uid,
+                                                     clip.key)
+        audio = atelier.raw_tracks(atelier.passage(projet, parts, mesures)
+                                   )[batterie.uid]
+        self.assertGreater(float(np.max(np.abs(audio[:debut - 10]))), 0.05)
+
+    def test_le_volume_du_kit_regle_sa_piste(self):
+        """L'étage du kit (son volume) s'applique à la piste brute, comme
+        sur la machine."""
+        projet = self._projet()
+        batterie = next(t for t in projet.tracks if t.is_drums)
+        fort = atelier.raw_tracks(
+            self._passage(projet, only={batterie.uid}),
+            sd=self.sd)[batterie.uid]
+        avant = render.kit_gain(batterie.kit)
+        batterie.kit.params = dict(batterie.kit.params or {})
+        batterie.kit.params["volume"] = int(batterie.kit.params.get(
+            "volume", render.SONG_VOLUME)) - 300000000
+        apres = render.kit_gain(batterie.kit)
+        self.assertLess(apres, 0.9 * avant)
+        bas = atelier.raw_tracks(
+            self._passage(projet, only={batterie.uid}),
+            sd=self.sd)[batterie.uid]
+        self.assertAlmostEqual(self._rms(bas) / self._rms(fort),
+                               apres / avant, places=4)
+        # Ses échantillons se lisent sur la carte : sans elle, ce n'est
+        # plus le même son.
+        sans = atelier.raw_tracks(
+            self._passage(projet, only={batterie.uid}))[batterie.uid]
+        self.assertFalse(sans.shape == bas.shape
+                         and np.allclose(sans, bas, atol=1e-6))
+
+    def test_un_son_a_echantillon_lit_la_carte(self):
+        """Un synthé qui joue un échantillon le lit sur la carte, comme une
+        rangée de kit — sans elle, il jouait une dent de scie."""
+        import copy
+
+        projet = self._projet()
+        basse = next(t for t in projet.tracks if t.part == "Basse")
+        batterie = next(t for t in projet.tracks if t.is_drums)
+        basse.preset.sound = copy.deepcopy(batterie.kit.rows[0].sound)
+        passage = self._passage(projet, only={basse.uid})
+        avec = atelier.raw_tracks(passage, sd=self.sd)[basse.uid]
+        sans = atelier.raw_tracks(passage)[basse.uid]
+        self.assertGreater(float(np.max(np.abs(avec))), 1e-4)
+        self.assertFalse(sans.shape == avec.shape
+                         and np.allclose(sans, avec, atol=1e-6))
+
+    def test_la_courbe_d_un_clip_s_entend(self):
+        projet = self._projet()
+        accords = next(t for t in projet.tracks if t.part == "Accords")
+        nu = atelier.raw_tracks(self._passage(projet, only={accords.uid}),
+                                sd=self.sd)[accords.uid]
+        atelier.set_automation(projet, accords.uid,
+                               projet.sections[0].cells[accords.uid],
+                               "volume", "montée", 0, 50)
+        passage = self._passage(projet, only={accords.uid})
+        self.assertIn("volume", passage.tracks[0].curves)
+        audio = atelier.raw_tracks(passage, sd=self.sd)[accords.uid]
+        mesure = int(4 * 60.0 / passage.bpm * 44100)
+        self.assertGreater(self._rms(audio[mesure + mesure // 2:2 * mesure]),
+                           4 * max(self._rms(audio[:mesure // 4]), 1e-9))
+        self.assertLess(self._rms(audio[:mesure // 4]),
+                        0.5 * self._rms(nu[:mesure // 4]))
+
+    def test_les_rangees_de_meme_nom_gardent_chacune_leur_son(self):
+        """« SNARE » et « SNARE 2 », comme ``from_song`` les nomme : la
+        seconde joue son propre son, pas la batterie synthétisée."""
+        projet = self._projet()
+        batterie = next(t for t in projet.tracks if t.is_drums)
+        kit = batterie.kit
+        kit.rows[1].name = kit.rows[0].name
+        rangees = atelier._kit_rows(kit)
+        nom = kit.rows[0].name.upper()
+        self.assertEqual(rangees[nom][0], 0)
+        self.assertIs(rangees[nom][1], kit.rows[0])
+        self.assertEqual(rangees[nom + " 2"][0], 1)
+        self.assertIs(rangees[nom + " 2"][1], kit.rows[1])
+        self.assertEqual(atelier._kit_rows(None), {})
+        # Le motif dit « Kick », la rangée « KICK » ou « Kick » : la casse
+        # ne compte pas.
+        kit.rows[2].name = "Caisse claire"
+        self.assertIs(atelier._kit_rows(kit)["CAISSE CLAIRE"][1], kit.rows[2])
+
+    def test_le_cache_ne_recalcule_que_la_piste_changee(self):
+        from unittest import mock
+
+        projet = self._projet()
+        cache = {}
+        premier = atelier.raw_tracks(self._passage(projet), sd=self.sd,
+                                     cache=cache)
+        tous = set(premier)
+        # Rien n'a changé : rien n'est recalculé — pas même la
+        # réverbération d'une piste —, et ce sont les mêmes tableaux.
+        with mock.patch.object(render, "render_parts",
+                               side_effect=AssertionError("piste refaite")):
+            second = atelier.raw_tracks(self._passage(projet), sd=self.sd,
+                                        cache=cache)
+        self.assertEqual(sorted(second), sorted(premier))
+        for uid in premier:
+            self.assertIs(second[uid], premier[uid], uid)
+            # Personne n'écrit dans une piste gardée.
+            self.assertFalse(second[uid].flags.writeable)
+        vrai = render.render_parts
+
+        def refaites_apres(geste) -> set:
+            """Les pistes recalculées à l'écoute qui suit ``geste``."""
+            geste()
+            vues = set()
+
+            def espion(parties, sons, **options):
+                # « Basse#3 », « kit#2#00 » : la piste est le second mot.
+                vues.update(int(cle.split("#")[1]) for cle in parties)
+                return vrai(parties, sons, **options)
+
+            with mock.patch.object(render, "render_parts", espion):
+                atelier.raw_tracks(self._passage(projet), sd=self.sd,
+                                   cache=cache)
+            return vues
+
+        basse = next(t for t in projet.tracks if t.part == "Basse")
+        accords = next(t for t in projet.tracks if t.part == "Accords")
+        batterie = next(t for t in projet.tracks if t.is_drums)
+        notes = basse.clip(projet.sections[0].cells[basse.uid]).events
+        motif = batterie.clip(projet.sections[0].cells[batterie.uid]).pattern
+        rangees = atelier._kit_rows(batterie.kit)
+        # Aucune rangée n'envoie de sidechain : un coup de plus ne regarde
+        # que la batterie.
+        for rangee in batterie.kit.rows:
+            rangee.sound.side_chain_send = 0
+        refaites_apres(lambda: None)
+
+        def une_note():
+            notes[0].note += 12
+
+        self.assertEqual(refaites_apres(une_note), {basse.uid})
+        troisieme = atelier.raw_tracks(self._passage(projet), sd=self.sd,
+                                       cache=cache)
+        self.assertFalse(np.array_equal(troisieme[basse.uid],
+                                        premier[basse.uid]))
+        # Et le son est celui d'un rendu sans cache, à l'échantillon près.
+        plein = atelier.raw_tracks(self._passage(projet), sd=self.sd)
+        for uid in plein:
+            self.assertTrue(np.array_equal(plein[uid], troisieme[uid]), uid)
+
+        # Tout ce qui fait le son d'une piste la fait recalculer, elle
+        # seule : une force, une durée, un réglage du son, une courbe…
+        def une_force():
+            notes[0].velocity = 35 if notes[0].velocity != 35 else 40
+            notes[0].raw_velocity = 0
+
+        def une_duree():
+            notes[0].length = float(notes[0].length) / 2.0
+
+        def un_reglage():
+            son = accords.preset.sound
+            son.set_param("volume", son.param("volume") - 1000000)
+
+        def une_courbe():
+            atelier.set_automation(projet, accords.uid,
+                                   projet.sections[0].cells[accords.uid],
+                                   "lpfFrequency", "montée", 8, 36)
+
+        def un_depart():
+            notes[0].start = float(notes[0].start) + 0.25
+
+        self.assertEqual(refaites_apres(une_force), {basse.uid})
+        self.assertEqual(refaites_apres(une_duree), {basse.uid})
+        self.assertEqual(refaites_apres(un_depart), {basse.uid})
+        self.assertEqual(refaites_apres(un_reglage), {accords.uid})
+        self.assertEqual(refaites_apres(une_courbe), {accords.uid})
+
+        # … un coup de batterie, sa force, le volume du kit, le son d'une
+        # rangée.
+        nom = next(n for n, coups in motif.tracks.items()
+                   if coups and n.upper() in rangees)
+
+        def un_coup():
+            motif.add(nom, rhythm.Step(pos=1, velocity=60))
+
+        def sa_force():
+            motif.tracks[nom][-1].velocity = 90
+
+        def le_volume_du_kit():
+            batterie.kit.params = dict(batterie.kit.params or {})
+            batterie.kit.params["volume"] = int(batterie.kit.params.get(
+                "volume", render.SONG_VOLUME)) - 300000000
+
+        def le_son_d_une_rangee():
+            son = rangees[nom.upper()][1].sound
+            son.set_param("volume", son.param("volume") - 1000000)
+
+        self.assertEqual(refaites_apres(un_coup), {batterie.uid})
+        self.assertEqual(refaites_apres(sa_force), {batterie.uid})
+        self.assertEqual(refaites_apres(le_volume_du_kit), {batterie.uid})
+        self.assertEqual(refaites_apres(le_son_d_une_rangee), {batterie.uid})
+
+        # Le tempo, la gamme du morceau (les accords d'un arpégiateur) et
+        # les coups de sidechain regardent toutes les pistes : même une
+        # piste sans câble de sidechain a une réverbération qui les suit.
+        def le_tempo():
+            projet.style.bpm = projet.style.tempo() + 3
+
+        def la_gamme():
+            projet.style.root += 1
+
+        def un_envoi_de_sidechain():
+            rangees[nom.upper()][1].sound.side_chain_send = 2147483647
+
+        self.assertEqual(refaites_apres(le_tempo), tous)
+        self.assertEqual(refaites_apres(la_gamme), tous)
+        self.assertEqual(refaites_apres(un_envoi_de_sidechain), tous)
+        self.assertEqual(refaites_apres(lambda: None), set())
+        # Une autre fréquence d'échantillonnage : d'autres tableaux.
+        vues = set()
+
+        def espion(parties, sons, **options):
+            vues.update(int(cle.split("#")[1]) for cle in parties)
+            return vrai(parties, sons, **options)
+
+        with mock.patch.object(render, "render_parts", espion):
+            atelier.raw_tracks(self._passage(projet), sd=self.sd,
+                               cache=cache, sr=22050)
+        self.assertEqual(vues, tous)
+
+    def test_les_coups_de_sidechain_du_passage_entier(self):
+        """Une piste rendue seule pompe sous la grosse caisse d'une autre :
+        chaque rendu reçoit les coups du passage entier — et la gamme du
+        morceau, pour les accords de l'arpégiateur."""
+        from unittest import mock
+
+        projet = self._projet()
+        batterie = next(t for t in projet.tracks if t.is_drums)
+        basse = next(t for t in projet.tracks if t.part == "Basse")
+        for rangee in batterie.kit.rows:
+            rangee.sound.side_chain_send = 0
+        for piste in projet.tracks:
+            if piste.preset is not None:
+                piste.preset.sound.side_chain_send = 0
+        self.assertEqual(atelier._passage_hits(self._passage(projet)), [])
+        rangees = atelier._kit_rows(batterie.kit)
+        motif = batterie.clip(projet.sections[0].cells[batterie.uid]).pattern
+        nom = next(n for n, coups in motif.tracks.items()
+                   if coups and n.upper() in rangees)
+        rangees[nom.upper()][1].sound.side_chain_send = 2147483647
+        basse.preset.sound.side_chain_send = 1000
+        passage = self._passage(projet)
+        coups = atelier._passage_hits(passage)
+        pas = 60.0 / passage.bpm / 4.0
+        joue = next(t for t in passage.tracks if t.uid == batterie.uid
+                    ).pattern
+        notes = next(t for t in passage.tracks if t.uid == basse.uid).events
+        self.assertEqual(coups, sorted(
+            [(float(c.pos) * pas, 2147483647) for c in joue.tracks[nom]]
+            + [(float(e.start) * pas, 1000) for e in notes]))
+        vrai, recus = render.render_parts, []
+
+        def espion(parties, sons, **options):
+            recus.append((options.get("sidechain_hits"),
+                          options.get("song_key")))
+            return vrai(parties, sons, **options)
+
+        with mock.patch.object(render, "render_parts", espion):
+            atelier.raw_tracks(passage, sd=self.sd)
+        self.assertEqual(len(recus), len(passage.tracks))
+        self.assertTrue(all(recu == (coups, passage.song_key)
+                            for recu in recus))
+        self.assertIsNotNone(passage.song_key)
+
+    def test_l_arret_demande_rend_la_main(self):
+        projet = self._projet()
+        vus = []
+        self.assertIsNone(atelier.raw_tracks(
+            self._passage(projet), sd=self.sd, should_stop=lambda: True,
+            progress=vus.append))
+        self.assertEqual(vus, [], "une piste annoncée, l'arrêt demandé")
+        # Demandé pendant le calcul de la dernière piste : rien n'est rendu
+        # non plus — pas même les pistes déjà faites.
+        basse = next(t for t in projet.tracks if t.part == "Basse")
+        appels = []
+
+        def bientot():
+            appels.append(1)
+            return len(appels) > 1
+
+        self.assertIsNone(atelier.raw_tracks(
+            self._passage(projet, only={basse.uid}), sd=self.sd,
+            should_stop=bientot))
+        passage = self._passage(projet)
+        atelier.raw_tracks(passage, sd=self.sd, progress=vus.append)
+        self.assertEqual(len(vus), len(passage.tracks))
+        self.assertEqual(vus[0], "Piste 1 sur %d : %s" % (
+            len(vus), passage.tracks[0].label))
+
+    def test_le_morceau_entier_piste_par_piste(self):
+        projet = atelier.new_project(atelier.Style(genre="house", seed=2),
+                                     sd=self.sd, lib=self.lib)
+        projet.sections = projet.sections[:2]
+        for section in projet.sections:
+            section.bars = 1
+        muette = atelier.add_track(projet, "synth", "Mélodie")
+        for section in projet.sections:
+            section.cells.pop(muette.uid, None)
+        rendues = atelier.render_tracks(projet, sd=self.sd)
+        jouees = [t for t in projet.tracks
+                  if any(s.cells.get(t.uid) for s in projet.sections)]
+        self.assertNotIn(muette, jouees)
+        self.assertEqual([t.uid for t, _a in rendues],
+                         [t.uid for t in jouees])
+        parts, _fondue, mesures = atelier.song_parts(projet)
+        attendu = atelier.raw_tracks(atelier.passage(projet, parts, mesures),
+                                     sd=self.sd)
+        for piste, audio in rendues:
+            self.assertTrue(np.array_equal(audio, attendu[piste.uid]),
+                            piste.part)
+        self.assertGreater(max(a.shape[0] for _t, a in rendues),
+                           int(2 * 4 * 60.0 / projet.style.tempo() * 44100))
+        # L'arrêt demandé rend la main, sans rien.
+        self.assertIsNone(atelier.render_tracks(projet, sd=self.sd,
+                                                should_stop=lambda: True))
+
+    def test_les_pistes_qui_ont_quelque_chose_a_jouer(self):
+        projet = self._projet()
+        parts, _fondue, _mesures = atelier.section_parts(projet, 0)
+        jouees = {t.uid for t in projet.tracks
+                  if projet.sections[0].cells.get(t.uid)}
+        self.assertGreaterEqual(len(jouees), 3)
+        self.assertEqual(atelier.sounding_tracks(parts), jouees)
+        basse = next(t for t in projet.tracks if t.part == "Basse")
+        batterie = next(t for t in projet.tracks if t.is_drums)
+        seule, _fondue, _mesures = atelier.section_parts(
+            projet, 0, only={basse.uid})
+        self.assertEqual(atelier.sounding_tracks(seule), {basse.uid})
+        # Un clip sans note, un motif sans coup : rien à jouer.
+        del basse.clip(projet.sections[0].cells[basse.uid]).events[:]
+        motif = batterie.clip(projet.sections[0].cells[batterie.uid]).pattern
+        for nom in motif.tracks:
+            motif.tracks[nom] = []
+        parts, _fondue, _mesures = atelier.section_parts(projet, 0)
+        self.assertEqual(atelier.sounding_tracks(parts),
+                         jouees - {basse.uid, batterie.uid})
+        # Un dictionnaire ordinaire, ou rien.
+        self.assertEqual(atelier.sounding_tracks({"Basse#7": [1]}), {7})
+        self.assertEqual(atelier.sounding_tracks({}), set())
+        self.assertEqual(atelier.sounding_tracks(None), set())
+
+    def test_un_morceau_de_la_carte_garde_son_niveau(self):
+        """La marge de départ est celle d'un morceau composé ici ; un
+        morceau venu de la carte sonne comme la machine le joue."""
+        projet = self._projet()
+        self.assertEqual(projet.mix.master.gain, atelier.START_MARGIN_DB)
+        spec = atelier.to_song_spec(projet, "NIVEAU", sd=self.sd,
+                                    lib=self.lib)
+        res = songwriter.write_song(self.sd, spec, apply=True)
+        self.assertTrue(res.applied, res.error)
+        relu = atelier.from_song(Song.load(self.sd.abs(res.rel)), self.sd)
+        self.assertTrue(relu.tracks)
+        self.assertTrue(relu.mix.neutral())
+
+    def test_l_ecoute_est_le_mixage_des_pistes_brutes(self):
+        """Console au neutre, sous le plafond : ce qu'on entend est la somme
+        des pistes brutes passée par la sortie du Deluge — ce que rend la
+        page Morceaux d'un morceau de la carte."""
+        from unittest import mock
+
+        from delugeapp.core import dsp, mixer
+        from delugeapp.ui.pages.atelier import _render_mix
+
+        projet = self._projet()
+        # Assez bas pour que le limiteur du studio n'ait rien à retenir.
+        projet.mix.master.gain = -24.0
+        passage = self._passage(projet)
+        entendu = _render_mix(passage, projet.mix, self.sd)
+        pistes = atelier.raw_tracks(passage, sd=self.sd)
+        somme = np.zeros((max(a.shape[0] for a in pistes.values()), 2))
+        for audio in pistes.values():
+            somme[:audio.shape[0]] += audio
+        attendu = dsp.output_stage(
+            somme.T * 10.0 ** (-24.0 / 20.0) / dsp.OUTPUT_GAIN).T
+        complets = attendu.shape[0] // dsp.BLOCK * dsp.BLOCK
+        self.assertGreater(float(np.max(np.abs(attendu))), 0.01)
+        self.assertLess(float(np.max(np.abs(
+            entendu[:complets] - attendu[:complets]))), 1e-5)
+        # En boucle : deux mesures exactement, la queue de chaque piste
+        # repliée sur son début.
+        trames = int(round(2 * 4 * 60.0 / passage.bpm * 44100))
+        boucle = _render_mix(passage, projet.mix, self.sd, 2)
+        self.assertEqual(boucle.shape[0], trames)
+        self.assertTrue(np.array_equal(boucle, mixer.bounce(
+            {uid: mixer.fold(a, trames) for uid, a in pistes.items()},
+            projet.mix, frames=trames, bpm=passage.bpm,
+            source=passage.source, loop=True)))
+        self.assertFalse(np.allclose(boucle, mixer.bounce(
+            {uid: a[:trames] for uid, a in pistes.items()},
+            projet.mix, frames=trames, bpm=passage.bpm,
+            source=passage.source, loop=True), atol=1e-6),
+            "la queue des sons n'est pas dans la boucle")
+        # Sans réglages : la console au neutre.
+        self.assertGreater(float(np.max(np.abs(
+            _render_mix(passage, None, self.sd)))),
+            float(np.max(np.abs(entendu))))
+        # Les réglages, le tempo (l'écho, la relâche de la pompe) et la
+        # batterie (la pompe) vont au moteur.
+        basse = next(t for t in projet.tracks if t.part == "Basse")
+        regle = mixer.Mix()
+        regle.master.gain = -24.0
+        regle.strip(basse.uid).duck = 1.0
+        regle.strip(basse.uid).echo = 0.5
+        avec = mixer.bounce(pistes, regle, bpm=passage.bpm,
+                            source=passage.source)
+        self.assertTrue(np.array_equal(
+            _render_mix(passage, regle, self.sd), avec))
+        self.assertFalse(np.array_equal(avec, mixer.bounce(
+            pistes, regle, bpm=passage.bpm)), "la pompe ne s'entend pas")
+        autre = mixer.bounce(pistes, regle, bpm=120.0, source=passage.source)
+        self.assertFalse(avec.shape == autre.shape
+                         and np.array_equal(avec, autre),
+                         "le tempo ne s'entend pas")
+        # Un niveau de tranche fait taire sa piste dans ce qu'on entend.
+        for piste in projet.tracks:
+            projet.mix.strip(piste.uid).gain = mixer.GAIN_FLOOR
+        self.assertLess(float(np.max(np.abs(
+            _render_mix(passage, projet.mix, self.sd)))), 1e-9)
+        # Rien à jouer : rien à entendre ; l'arrêt demandé, pendant le
+        # rendu des pistes ou pendant le mixage : rien non plus.
+        self.assertIsNone(_render_mix(self._passage(projet, only=set()),
+                                      projet.mix, self.sd))
+        self.assertIsNone(_render_mix(passage, projet.mix, self.sd,
+                                      should_stop=lambda: True))
+        with mock.patch.object(atelier, "raw_tracks", return_value=pistes):
+            self.assertIsNone(_render_mix(passage, projet.mix, self.sd,
+                                          should_stop=lambda: True))
+            self.assertIsNotNone(_render_mix(passage, projet.mix, self.sd))
 
 
 # --------------------------------------------------------------------------- #
@@ -974,59 +1693,324 @@ class TestLeMorceauEnAudio(CarteCase):
         self.assertIsNone(batterie)
         self.assertEqual(list(parts), ["Basse#%d" % seule.uid])
 
-    def test_le_melange_et_ses_pistes(self):
-        projet = self._projet()
+    # -- le fichier fini (chantier 2, tâche 13) ------------------------------ #
+
+    def _regle(self, projet):
+        """Une console réglée : un niveau, une place, un envoi, une sortie
+        poussée."""
+        autres = [t for t in projet.tracks if not t.is_drums]
+        projet.mix.strip(autres[0].uid).gain = -3.0
+        projet.mix.strip(autres[0].uid).duck = 0.6
+        projet.mix.strip(autres[1].uid).pan = 0.4
+        projet.mix.strip(autres[1].uid).reverb = 0.3
+        projet.mix.master.drive = 6.0
+        return projet
+
+    def _annoncee(self, projet, entendues=None):
+        """La mesure que l'étape Masteriser annonce de ce morceau."""
+        from delugeapp.core import mixer
+
+        passage = atelier.song_passage(projet)
+        return mixer.measure_song(
+            atelier.raw_tracks(passage, sd=self.sd), projet.mix, passage.bpm,
+            audible=entendues, source=passage.source)
+
+    def _dossiers_de_pistes(self) -> set:
+        return set(Path(tempfile.gettempdir()).glob("noctiluca-pistes-*"))
+
+    def test_le_fichier_fini_se_relit_a_son_niveau(self):
+        from delugeapp.core import loudness
+
+        projet = self._regle(self._projet())
         sortie = Path(self._tmp.name) / "export" / "MORCEAU.wav"
         etapes = []
-        fichiers = atelier.export_audio(projet, sortie, sd=self.sd,
-                                        stems=True, progress=etapes.append)
-        self.assertEqual(fichiers[0], sortie)
-        jouees = [t for t in projet.tracks
-                  if any(s.cells.get(t.uid) for s in projet.sections)]
-        self.assertEqual(len(fichiers), 1 + len(jouees))
-        self.assertTrue(all(f.name.startswith("MORCEAU - ")
-                            for f in fichiers[1:]))
-        self.assertTrue(etapes and etapes[-1].startswith("Écriture"))
-        melange, sr = wav.read(sortie)
+        avant = self._dossiers_de_pistes()
+        resultat = atelier.export_master(projet, sortie, sd=self.sd,
+                                         progress=etapes.append)
+        self.assertIsInstance(resultat, atelier.ExportResult)
+        self.assertEqual(resultat.files, [sortie])
+        self.assertTrue(resultat.complete)
+        self.assertTrue(etapes[0].startswith("Piste 1 sur "))
+        self.assertTrue(any(e.startswith("Mixage du morceau") for e in etapes))
+        self.assertEqual(etapes[-1], "Écriture de MORCEAU.wav")
+        audio, sr = wav.read(sortie)
         self.assertEqual(sr, 44100)
         self.assertEqual(wav.probe(sortie).bit_depth, 24)
+        self.assertEqual(audio.shape[1], 2)
         tempo = projet.style.tempo()
-        self.assertGreaterEqual(melange.shape[0] / sr, 4 * 4 * 60.0 / tempo)
-        self.assertLessEqual(float(np.abs(melange).max()), 0.981)
-        somme = sum(wav.read(f)[0] for f in fichiers[1:])
-        self.assertLess(float(np.abs(somme - melange).max()), 1e-4)
+        self.assertGreaterEqual(audio.shape[0] / sr, 4 * 4 * 60.0 / tempo)
+        # Son niveau est celui que l'étape Masteriser annonce, à 0,1 LU ; sa
+        # crête vraie reste sous le plafond.
+        annoncee = self._annoncee(projet)
+        self.assertEqual(resultat.measure, annoncee)
+        self.assertAlmostEqual(loudness.integrated(audio),
+                               annoncee.integrated, delta=0.1)
+        self.assertLessEqual(loudness.true_peak_db(audio),
+                             projet.mix.master.ceiling + 0.05)
+        self.assertAlmostEqual(audio.shape[0] / sr, annoncee.seconds,
+                               places=3)
+        # Ni fichier provisoire à côté, ni pistes laissées dans le dossier
+        # temporaire : la réserve qu'il s'est faite, il l'a rendue.
+        self.assertEqual([f.name for f in sortie.parent.iterdir()],
+                         ["MORCEAU.wav"])
+        self.assertEqual(self._dossiers_de_pistes(), avant)
 
-    def test_un_meme_gain_pour_toutes_les_pistes(self):
-        """Un mélange qui sature est ramené sous la pleine échelle, et
-        chaque piste du même gain : leur somme reste le mélange."""
-        from unittest import mock
-
+    def test_en_16_bits_un_bruit_de_dispersion(self):
+        """Arrondi à 16 bits sans précaution, un son qui s'éteint se
+        déforme : un bruit d'un pas, triangulaire, le remplace — un silence
+        n'est plus un zéro constant. À 24 bits, rien n'est ajouté."""
         projet = self._projet()
-        pistes = projet.tracks[:2]
-        fort = np.full((4410, 2), 0.8, dtype=np.float32)
-        plus_fort = np.full((4410, 2), 1.2, dtype=np.float32)
-        sortie = Path(self._tmp.name) / "FORT.wav"
-        with mock.patch.object(atelier, "render_tracks",
-                               return_value=[(pistes[0], fort),
-                                             (pistes[1], plus_fort)]):
-            fichiers = atelier.export_audio(projet, sortie, stems=True)
-        melange = wav.read(fichiers[0])[0]
-        a, b = (wav.read(f)[0] for f in fichiers[1:])
-        self.assertAlmostEqual(float(np.abs(melange).max()), 0.98, places=3)
-        gain = 0.98 / 2.0
-        self.assertAlmostEqual(float(a.max()), 0.8 * gain, places=3)
-        self.assertAlmostEqual(float(b.max()), 1.2 * gain, places=3)
-        self.assertLess(float(np.abs(a + b - melange).max()), 1e-4)
+        # La première section ne joue rien : deux mesures de silence.
+        projet.sections[0].cells.clear()
+        silence = int(1.5 * 4 * 60.0 / projet.style.tempo() * 44100)
+        cd = Path(self._tmp.name) / "CD.wav"
+        atelier.export_master(projet, cd, sd=self.sd, bits=16)
+        self.assertEqual(wav.probe(cd).bit_depth, 16)
+        pas = np.round(wav.read(cd)[0][:silence] * 32768.0)
+        self.assertEqual(sorted(set(np.unique(pas).tolist())),
+                         [-1.0, 0.0, 1.0])
+        # Triangulaire : le zéro deux fois plus souvent que chaque voisin.
+        zeros = float(np.mean(pas == 0.0))
+        self.assertAlmostEqual(zeros, 0.75, delta=0.02)
+        self.assertAlmostEqual(float(pas.mean()), 0.0, delta=0.01)
+        # Le même export, refait : le même fichier, à l'octet.
+        encore = Path(self._tmp.name) / "CD2.wav"
+        atelier.export_master(projet, encore, sd=self.sd, bits=16)
+        self.assertEqual(cd.read_bytes(), encore.read_bytes())
+        fin = Path(self._tmp.name) / "FIN.wav"
+        atelier.export_master(projet, fin, sd=self.sd, bits=24)
+        self.assertFalse(np.any(wav.read(fin)[0][:silence]))
+        # Le son, lui, est le même à un pas et demi près.
+        ecart = np.abs(wav.read(cd)[0] - wav.read(fin)[0]).max()
+        self.assertLess(float(ecart), 1.6 / 32768.0)
+
+    def test_une_piste_ecartee_n_est_pas_dans_le_fichier(self):
+        projet = self._projet()
+        batterie = next(t for t in projet.tracks if t.is_drums)
+        gardees = {t.uid for t in projet.tracks} - {batterie.uid}
+        tout = atelier.export_master(
+            projet, Path(self._tmp.name) / "TOUT.wav", sd=self.sd)
+        sans = atelier.export_master(
+            projet, Path(self._tmp.name) / "SANS.wav", sd=self.sd,
+            audible=gardees)
+        self.assertEqual(sans.measure, self._annoncee(projet, gardees))
+        self.assertNotAlmostEqual(sans.measure.integrated,
+                                  tout.measure.integrated, places=1)
 
     def test_rien_ne_sonne(self):
         projet = self._projet()
         for section in projet.sections:
             section.cells.clear()
+        rien = Path(self._tmp.name) / "R.wav"
         with self.assertRaises(ValueError):
-            atelier.export_audio(projet, Path(self._tmp.name) / "R.wav")
-        self.assertIsNone(atelier.export_audio(
-            self._projet(), Path(self._tmp.name) / "S.wav",
-            should_stop=lambda: True))
+            atelier.export_master(projet, rien, sd=self.sd)
+        # Toutes les pistes écartées : de même.
+        with self.assertRaises(ValueError):
+            atelier.export_master(self._projet(), rien, sd=self.sd,
+                                  audible=set())
+        # Des pistes qui jouent, mais toutes les tranches au silence : le
+        # fichier serait vide.
+        muet = self._projet()
+        for piste in muet.tracks:
+            muet.mix.strip(piste.uid).gain = -60.0
+        with self.assertRaises(ValueError):
+            atelier.export_master(muet, rien, sd=self.sd)
+        self.assertFalse(rien.exists())
+        # L'arrêt demandé rend la main, sans rien écrire.
+        arrete = Path(self._tmp.name) / "S.wav"
+        self.assertIsNone(atelier.export_master(
+            self._projet(), arrete, sd=self.sd, should_stop=lambda: True))
+        self.assertFalse(arrete.exists())
+        # Demandé plus tard, pendant le mixage — les pistes sont faites — :
+        # de même.
+        etat = {"arret": False}
+
+        def suivi(message) -> None:
+            if str(message).startswith("Mixage du morceau"):
+                etat["arret"] = True
+
+        self.assertIsNone(atelier.export_master(
+            self._projet(), arrete, sd=self.sd,
+            should_stop=lambda: etat["arret"], progress=suivi))
+        self.assertTrue(etat["arret"])
+        self.assertFalse(arrete.exists())
+        # Une profondeur ou des pistes qu'il ne connaît pas : refusées.
+        for reglage in ({"bits": 8}, {"bits": 32}, {"stems": "toutes"}):
+            with self.assertRaises(ValueError, msg=reglage):
+                atelier.export_master(self._projet(), rien, sd=self.sd,
+                                      **reglage)
+        self.assertEqual((atelier.EXPORT_BITS, atelier.EXPORT_STEMS),
+                         ((24, 16), ("", "mixed", "raw")))
+
+    def test_un_dossier_ou_l_on_ne_peut_pas_ecrire(self):
+        projet = self._projet()
+        # Un fichier là où il faudrait un dossier : rien ne s'y écrit.
+        obstacle = Path(self._tmp.name) / "obstacle"
+        obstacle.write_bytes(b"x")
+        avant = sorted(p.name for p in Path(self._tmp.name).iterdir())
+        with self.assertRaises(OSError):
+            atelier.export_master(projet, obstacle / "M.wav", sd=self.sd)
+        self.assertEqual(obstacle.read_bytes(), b"x")
+        self.assertEqual(sorted(p.name for p in Path(self._tmp.name).iterdir()),
+                         avant)
+
+    def test_les_pistes_mixees_redonnent_le_melange_d_avant_la_sortie(self):
+        from delugeapp.core import mixer
+        from delugeapp.core.sdcard import safe_deluge_name
+
+        projet = self._regle(self._projet())
+        autres = [t for t in projet.tracks if not t.is_drums]
+        projet.mix.strip(autres[0].uid).comp = 0.5
+        projet.mix.strip(autres[0].uid).duck = 0.6
+        projet.mix.master.gain = -9.0
+        sortie = Path(self._tmp.name) / "MORCEAU.wav"
+        etapes = []
+        resultat = atelier.export_master(projet, sortie, sd=self.sd,
+                                         stems="mixed",
+                                         progress=etapes.append)
+        jouees = [t for t in projet.tracks
+                  if any(s.cells.get(t.uid) for s in projet.sections)]
+        self.assertEqual(resultat.files[0], sortie)
+        # Un nom que tout disque accepte : sans accent, comme sur la carte.
+        self.assertEqual([f.name for f in resultat.files[1:]],
+                         ["MORCEAU - %s.wav"
+                          % safe_deluge_name(atelier.track_label(t))
+                          for t in jouees])
+        self.assertEqual(etapes[-1],
+                         "Écriture de %s" % resultat.files[-1].name)
+        # Des fichiers de travail : 32 bits flottants, rien n'y écrête.
+        pistes = []
+        for fichier in resultat.files[1:]:
+            info = wav.probe(fichier)
+            self.assertEqual((info.bit_depth, info.sample_rate), (32, 44100))
+            pistes.append(wav.read(fichier)[0])
+        # Leur somme est le mélange d'avant la sortie : chaque piste par sa
+        # tranche (la pompe comprise) et ses retours, à la marge de la
+        # console, sans la sortie du Deluge ni le limiteur.
+        passage = atelier.song_passage(projet)
+        avant = mixer.Mix(strips=projet.mix.strips, space=projet.mix.space,
+                          master=mixer.Master(gain=-9.0, machine=False,
+                                              ceiling=60.0))
+        attendu = mixer.bounce(atelier.raw_tracks(passage, sd=self.sd), avant,
+                               bpm=passage.bpm, source=passage.source)
+        somme = np.zeros((max(max(p.shape[0] for p in pistes),
+                              attendu.shape[0]), 2))
+        for piste in pistes:
+            somme[:piste.shape[0]] += piste
+        somme[:attendu.shape[0]] -= attendu
+        self.assertLess(float(np.abs(somme).max()), 1e-4)
+        self.assertGreater(float(np.abs(attendu).max()), 0.01)
+
+    def test_les_pistes_brutes_sont_celles_du_calcul(self):
+        projet = self._regle(self._projet())
+        batterie = next(t for t in projet.tracks if t.is_drums)
+        gardees = {t.uid for t in projet.tracks} - {batterie.uid}
+        sortie = Path(self._tmp.name) / "MORCEAU.wav"
+        resultat = atelier.export_master(projet, sortie, sd=self.sd,
+                                         stems="raw", audible=gardees)
+        brutes = atelier.raw_tracks(atelier.song_passage(projet), sd=self.sd)
+        jouees = [t for t in projet.tracks
+                  if t.uid in brutes and t.uid in gardees]
+        self.assertEqual(len(resultat.files), 1 + len(jouees))
+        self.assertFalse(any("Batterie" in f.name for f in resultat.files))
+        for piste, fichier in zip(jouees, resultat.files[1:]):
+            lue, _sr = wav.read(fichier)
+            self.assertEqual(wav.probe(fichier).bit_depth, 32)
+            self.assertTrue(np.array_equal(lue, brutes[piste.uid]),
+                            fichier.name)
+
+    def test_deux_pistes_du_meme_nom_ont_chacune_leur_fichier(self):
+        from delugeapp.core.sdcard import safe_deluge_name
+
+        projet = self._projet()
+        autres = [t for t in projet.tracks if not t.is_drums]
+        autres[1].name = atelier.track_label(autres[0])
+        resultat = atelier.export_master(
+            projet, Path(self._tmp.name) / "M.wav", sd=self.sd, stems="raw")
+        noms = [f.name for f in resultat.files]
+        self.assertEqual(len(noms), len(set(noms)))
+        etiquette = safe_deluge_name(atelier.track_label(autres[0]))
+        self.assertIn("M - %s.wav" % etiquette, noms)
+        self.assertIn("M - %s 2.wav" % etiquette, noms)
+
+    def test_les_fichiers_d_un_export_se_savent_d_avance(self):
+        """Le plan de l'export nomme les fichiers qu'il remplacerait : il
+        les connaît sans rien calculer."""
+        projet = self._projet()
+        sortie = Path(self._tmp.name) / "MORCEAU.wav"
+        batterie = next(t for t in projet.tracks if t.is_drums)
+        gardees = {t.uid for t in projet.tracks} - {batterie.uid}
+        self.assertEqual(atelier.export_files(projet, sortie), [sortie])
+        for pistes, entendues in (("mixed", None), ("raw", gardees)):
+            prevus = atelier.export_files(projet, sortie, pistes, entendues)
+            ecrits = atelier.export_master(projet, sortie, sd=self.sd,
+                                           stems=pistes, audible=entendues)
+            self.assertEqual(prevus, ecrits.files, pistes)
+            self.assertGreaterEqual(len(prevus), 3)
+        self.assertFalse(any("Batterie" in f.name for f in prevus))
+        # Une piste qui ne joue dans aucune section n'a pas de fichier.
+        basse = next(t for t in projet.tracks if t.part == "Basse")
+        for section in projet.sections:
+            section.cells.pop(basse.uid, None)
+        self.assertFalse(any("Basse" in f.name for f in
+                             atelier.export_files(projet, sortie, "raw")))
+
+    def test_l_arret_pendant_les_pistes_garde_ce_qui_est_ecrit(self):
+        projet = self._projet()
+        sortie = Path(self._tmp.name) / "M.wav"
+        etat = {"arret": False}
+
+        def suivi(message) -> None:
+            # L'arrêt est demandé quand la deuxième piste séparée s'écrit.
+            if str(message).startswith("Écriture de ") \
+                    and " - " in str(message):
+                etat["ecrites"] = etat.get("ecrites", 0) + 1
+                etat["arret"] = etat["ecrites"] >= 2
+
+        resultat = atelier.export_master(
+            projet, sortie, sd=self.sd, stems="mixed",
+            should_stop=lambda: etat["arret"], progress=suivi)
+        # Le morceau est écrit, entier ; ses pistes, en partie — et c'est
+        # dit.
+        self.assertFalse(resultat.complete)
+        self.assertEqual(resultat.files[0], sortie)
+        self.assertTrue(all(f.exists() for f in resultat.files))
+        self.assertGreaterEqual(len(resultat.files), 2)
+        self.assertLess(len(resultat.files), 1 + len(projet.tracks))
+        self.assertFalse(list(sortie.parent.glob("*.tmp~")))
+        # Des pistes brutes, qu'aucun mixage ne retarde : la piste en cours
+        # s'écrit, la suivante non.
+        etat.update(arret=False, ecrites=1)
+        brutes = atelier.export_master(
+            projet, Path(self._tmp.name) / "B.wav", sd=self.sd, stems="raw",
+            should_stop=lambda: etat["arret"], progress=suivi)
+        self.assertFalse(brutes.complete)
+        self.assertEqual(len(brutes.files), 2)
+
+    def test_une_reserve_donnee_ressert(self):
+        """L'atelier a déjà les pistes du morceau entier — pour l'avoir
+        mesuré, écouté : l'export ne les refait pas, et les lui laisse."""
+        from unittest import mock
+
+        from delugeapp.core import render
+
+        projet = self._projet()
+        reserve = atelier.SongTracks(Path(self._tmp.name) / "pistes")
+        try:
+            reserve.render(atelier.song_passage(projet), sd=self.sd)
+            fichiers = sorted(reserve.folder.iterdir())
+            with mock.patch.object(render, "render_parts",
+                                   wraps=render.render_parts) as rendus:
+                resultat = atelier.export_master(
+                    projet, Path(self._tmp.name) / "M.wav", sd=self.sd,
+                    store=reserve)
+                self.assertEqual(rendus.call_count, 0)
+            self.assertEqual(resultat.measure, self._annoncee(projet))
+            self.assertEqual(sorted(reserve.folder.iterdir()), fichiers)
+        finally:
+            # Avant que le dossier de l'essai ne s'en aille.
+            reserve.close()
+        self.assertEqual(list(reserve.folder.iterdir()), [])
 
 
 # --------------------------------------------------------------------------- #
@@ -1604,6 +2588,445 @@ class TestCompleterUnMorceau(CarteCase):
 
 
 # --------------------------------------------------------------------------- #
+# Un morceau du Deluge garde ses sons
+# --------------------------------------------------------------------------- #
+
+class TestUnMorceauGardeSesSons(CarteCase):
+    """Ouvert dans l'atelier, un morceau joue **ses** sons — ceux qu'il
+    embarque —, pas le preset de la carte qui porte le même nom, ni un son
+    généré quand ce preset manque.
+
+    Mesuré sur la carte de l'utilisateur le 25 novembre 2026 : 40 de ses 56
+    morceaux datent du firmware 3.0.4, où un son retouché n'a pas de nom
+    (``presetSlot``), et l'atelier leur donnait un son tiré au sort.
+    """
+
+    def _morceau(self, nom="ORIGINE"):
+        projet = atelier.new_project(atelier.Style(genre="house", seed=2),
+                                     sd=self.sd, lib=self.lib,
+                                     structure=False)
+        projet.sections = [atelier.AtelierSection(
+            name="Boucle", bars=4,
+            cells={t.uid: "A" for t in projet.tracks})]
+        spec = atelier.to_song_spec(projet, nom, sd=self.sd, lib=self.lib)
+        res = songwriter.write_song(self.sd, spec, apply=True)
+        return res.rel, projet
+
+    def _instrument(self, racine, nom):
+        return next(el for el in racine.find("instruments")
+                    if el.get("presetName") == nom)
+
+    def _ouvrir(self, rel):
+        return atelier.from_song(Song.load(self.sd.abs(rel)), self.sd)
+
+    def test_la_piste_joue_le_son_du_morceau_pas_celui_de_la_carte(self):
+        from delugeapp.core.model import SynthPreset
+
+        rel, origine = self._morceau()
+        basse = next(t for t in origine.tracks if t.part == "Basse")
+        nom = basse.preset.name
+        racine = dxml.load(self.sd.abs(rel)).root
+        du_morceau = self._instrument(racine, nom).find("osc1").get("type")
+        # Sur la carte, un preset du même nom qui ne lui ressemble pas.
+        autre = SynthPreset.new(nom)
+        autre.sound.osc1.type = "sine" if du_morceau != "sine" else "square"
+        autre.save(self.root / "SYNTHS" / ("%s.XML" % nom), backup=False)
+
+        projet = self._ouvrir(rel)
+        piste = next(t for t in projet.tracks if t.name == nom)
+        self.assertIsNotNone(piste.preset, "la piste n'a pas de son")
+        self.assertEqual(piste.preset.sound.osc1.type, du_morceau)
+        entendu = atelier.listen_sounds(projet)[atelier._part_key(piste)]
+        self.assertEqual(entendu.osc1.type, du_morceau,
+                         "l'écoute joue le preset de la carte")
+
+    def test_un_son_sans_nom_garde_le_sien(self):
+        """Comme dans un morceau 3.0.4 : l'instrument et ses clips se
+        désignent par un numéro (``presetSlot``), sans nom."""
+        rel, origine = self._morceau()
+        basse = next(t for t in origine.tracks if t.part == "Basse")
+        nom = basse.preset.name
+        doc = dxml.load(self.sd.abs(rel))
+        instrument = self._instrument(doc.root, nom)
+        du_morceau = instrument.find("osc1").get("type")
+        for el in [instrument] + [c for c in doc.root.find("sessionClips")
+                                  if c.get("instrumentPresetName") == nom]:
+            prefixe = "instrumentPreset" if el.tag == "instrumentClip" \
+                else "preset"
+            for cle in ("Name", "Folder"):
+                del el.attrib[prefixe + cle]
+            el.set(prefixe + "Slot", "0")
+            el.set(prefixe + "SubSlot", "-1")
+        dxml.save(doc, self.sd.abs(rel), backup=False)
+
+        projet = self._ouvrir(rel)
+        piste = next(t for t in projet.tracks
+                     if t.kind == "synth" and not t.existing["name"])
+        self.assertIsNotNone(piste.preset,
+                             "un son sans nom est remplacé par un son tiré "
+                             "au sort")
+        self.assertEqual(piste.preset.sound.osc1.type, du_morceau)
+        self.assertTrue(piste.preset.name, "le son n'a pas de nom à montrer")
+        self.assertEqual(piste.part, "Basse")
+
+    def test_le_kit_du_morceau_garde_ses_rangees(self):
+        rel, _origine = self._morceau()
+        self.assertEqual(list((self.root / "KITS").iterdir()), [],
+                         "le kit n'est que dans le morceau")
+        song = Song.load(self.sd.abs(rel))
+        projet = atelier.from_song(song, self.sd)
+        batterie = next(t for t in projet.tracks if t.is_drums)
+        self.assertIsNotNone(batterie.kit, "la batterie n'a pas de kit")
+        self.assertEqual([r.name for r in batterie.kit.rows],
+                         songinsert._drum_names(song.doc.root, batterie.name))
+        self.assertTrue(all(r.file_name for r in batterie.kit.rows))
+
+    def test_l_arpegiateur_du_clip_s_entend(self):
+        """L'arpégiateur d'un synthé est rangé dans chaque clip, pas dans
+        l'instrument (relevé sur les 56 morceaux de la carte) : sans le
+        lire, « Calm Down » et « Truc 1 » jouaient leurs notes tenues."""
+        from delugeapp.core import daw
+
+        rel, origine = self._morceau()
+        basse = next(t for t in origine.tracks if t.part == "Basse")
+        nom = basse.preset.name
+        doc = dxml.load(self.sd.abs(rel))
+        clip = next(c for c in doc.root.find("sessionClips")
+                    if c.get("instrumentPresetName") == nom)
+        arp = clip.find("arpeggiator")
+        self.assertIsNotNone(arp, "le clip écrit n'a pas d'arpégiateur")
+        arp.set("mode", "arp")
+        arp.set("arpMode", "arp")
+        arp.set("noteMode", "up")
+        dxml.save(doc, self.sd.abs(rel), backup=False)
+
+        morceau = daw.from_deluge(self.sd.abs(rel))
+        piste = next(t for t in morceau.tracks if t.name == nom)
+        self.assertTrue(daw.clip_sound(piste, piste.clips[0]).arp.is_on,
+                        "l'écoute d'un morceau ignore l'arpégiateur du clip")
+        projet = self._ouvrir(rel)
+        dans_l_atelier = next(t for t in projet.tracks if t.name == nom)
+        self.assertTrue(dans_l_atelier.preset.sound.arp.is_on)
+
+    def test_un_morceau_sans_instrument_sonore_s_ouvre(self):
+        projet = atelier.Project(style=atelier.Style(genre="house", seed=2))
+        projet.progression = atelier._progression(projet.style)
+        atelier.add_track(projet, "midi", "Basse", channel=3)
+        projet.sections = [atelier.AtelierSection(
+            name="Boucle", bars=4,
+            cells={t.uid: "A" for t in projet.tracks})]
+        spec = atelier.to_song_spec(projet, "MIDI SEUL", sd=self.sd,
+                                    lib=self.lib)
+        rel = songwriter.write_song(self.sd, spec, apply=True).rel
+        ouvert = self._ouvrir(rel)
+        self.assertEqual([t.kind for t in ouvert.tracks], ["midi"])
+        self.assertIsNone(ouvert.tracks[0].preset)
+        # L'écoute de l'ordinateur lui prête un son du style.
+        self.assertEqual(len(atelier.listen_sounds(ouvert)), 1)
+
+    def test_le_son_du_morceau_se_recrit_avec_ce_que_le_modele_ignore(self):
+        """Le son garde son document d'origine : ce que le modèle ne lit pas
+        — ici un attribut inventé — passe dans le morceau récrit."""
+        rel, origine = self._morceau()
+        basse = next(t for t in origine.tracks if t.part == "Basse")
+        nom = basse.preset.name
+        doc = dxml.load(self.sd.abs(rel))
+        self._instrument(doc.root, nom).find("osc1").set("essaiInconnu", "7")
+        dxml.save(doc, self.sd.abs(rel), backup=False)
+
+        projet = self._ouvrir(rel)
+        spec = atelier.to_song_spec(projet, "RECRIT", sd=self.sd,
+                                    lib=self.lib)
+        neuf = songwriter.write_song(self.sd, spec, apply=True).rel
+        racine = dxml.load(self.sd.abs(neuf)).root
+        self.assertEqual(
+            self._instrument(racine, nom).find("osc1").get("essaiInconnu"),
+            "7")
+
+    # -- récrire : le morceau entier dans un fichier neuf ------------------ #
+
+    def _clip_de(self, racine, nom):
+        return next(c for c in racine.find("sessionClips")
+                    if c.get("instrumentPresetName") == nom)
+
+    def _basse(self, origine):
+        return next(t for t in origine.tracks if t.part == "Basse").preset.name
+
+    def _recrire(self, projet, nom="RECRIT"):
+        spec = atelier.to_song_spec(projet, nom, sd=self.sd, lib=self.lib)
+        res = songwriter.write_song(self.sd, spec, apply=True)
+        self.assertTrue(res.applied, res.error)
+        return res.rel, spec
+
+    def test_l_arpegiateur_du_morceau_passe_dans_le_morceau_recrit(self):
+        rel, origine = self._morceau()
+        nom = self._basse(origine)
+        doc = dxml.load(self.sd.abs(rel))
+        arp = self._clip_de(doc.root, nom).find("arpeggiator")
+        for cle, valeur in (("mode", "arp"), ("arpMode", "arp"),
+                            ("noteMode", "upDown"), ("syncLevel", "5"),
+                            ("numOctaves", "3")):
+            arp.set(cle, valeur)
+        dxml.save(doc, self.sd.abs(rel), backup=False)
+
+        neuf, _spec = self._recrire(self._ouvrir(rel))
+        ecrit = self._clip_de(dxml.load(self.sd.abs(neuf)).root,
+                              nom).find("arpeggiator")
+        self.assertEqual(
+            [ecrit.get(c) for c in ("mode", "arpMode", "noteMode",
+                                    "syncLevel", "numOctaves")],
+            ["arp", "arp", "upDown", "5", "3"],
+            "l'arpégiateur du morceau n'a pas été repris tel quel")
+
+    def test_un_morceau_ancien_recrit_recoit_les_conversions_de_la_machine(
+            self):
+        """Les sons d'un morceau 3.x se lisent avec sa version : ils
+        reçoivent, récrits, ce que la machine leur ajoute en les chargeant —
+        ici les câbles d'expression d'avant la 4.0 —, et ceux d'un morceau
+        récent n'en reçoivent pas."""
+        def cables(racine, nom):
+            params = self._clip_de(racine, nom).find("soundParams")
+            return [c.get("source") for c in params.find("patchCables")] \
+                if params.find("patchCables") is not None else []
+
+        rel, origine = self._morceau()
+        nom = self._basse(origine)
+        recent, _spec = self._recrire(self._ouvrir(rel), "RECENT")
+        self.assertNotIn("aftertouch",
+                         cables(dxml.load(self.sd.abs(recent)).root, nom))
+
+        chemin = self.sd.abs(rel)
+        original = chemin.read_bytes().replace(
+            b'firmwareVersion="c1.2.1"', b'firmwareVersion="3.0.4"', 1)
+        chemin.write_bytes(original)
+        avant = Song.load(chemin)
+        neuf, _spec = self._recrire(self._ouvrir(rel), "ANCIEN")
+        self.assertEqual(chemin.read_bytes(), original, "l'original a changé")
+        racine = dxml.load(self.sd.abs(neuf)).root
+        self.assertEqual(racine.get("firmwareVersion"), songwriter.FIRMWARE)
+        self.assertIn("aftertouch", cables(racine, nom))
+        apres = Song.load(self.sd.abs(neuf))
+        self.assertEqual(sorted(c.note_count for c in avant.clips),
+                         sorted(c.note_count for c in apres.clips))
+        source = self._instrument(avant.doc.root, nom)
+        ecrit = self._instrument(racine, nom)
+        for balise, cle in (("osc1", "type"), ("osc2", "type")):
+            self.assertEqual(ecrit.find(balise).get(cle),
+                             source.find(balise).get(cle))
+        self.assertEqual(ecrit.get("mode"), source.get("mode"))
+
+    def test_le_kit_d_un_morceau_ancien_est_converti_avant_d_etre_complete(
+            self):
+        """Une rangée neuve, déjà au format de la machine, ne reçoit pas les
+        conversions du kit ancien auquel elle s'ajoute : elle sort la même
+        d'un morceau 3.x que d'un morceau récent."""
+        import xml.etree.ElementTree as ET
+
+        def rangees(version):
+            rel, _origine = self._morceau("KIT %s" % version)
+            chemin = self.sd.abs(rel)
+            chemin.write_bytes(chemin.read_bytes().replace(
+                b'firmwareVersion="c1.2.1"',
+                b'firmwareVersion="%s"' % version.encode(), 1))
+            projet = self._ouvrir(rel)
+            batterie = next(t for t in projet.tracks if t.is_drums)
+            # Un rôle que la carte sait fournir et que le kit n'a pas.
+            du_kit = {r.name.upper() for r in batterie.kit.rows}
+            role = next(r for r in ("Crash", "TomL", "TomH")
+                        if r.upper() not in du_kit)
+            clip = atelier.empty_clip(projet, batterie.uid, bars=1)
+            atelier.toggle_hit(projet, batterie.uid, clip.key, role, 0)
+            suite = atelier.add_section(projet, "Suite", bars=1)
+            suite.cells = {batterie.uid: clip.key}
+            _neuf, spec = self._recrire(projet, "COMPLETE %s" % version)
+            kit = next(t for t in spec.tracks if t.is_kit)
+            sons = [s for s in kit.body.find("soundSources")]
+            self.assertEqual(len(sons), len(du_kit) + 1,
+                             "le kit n'a pas reçu sa rangée neuve")
+            return (ET.tostring(sons[-1]) + ET.tostring(kit.drum_params[-1]),
+                    sons[0].find("arpeggiator"))
+
+        neuve_recent, _arp = rangees("c1.2.1")
+        neuve_ancien, arp_du_morceau = rangees("3.0.4")
+        self.assertEqual(neuve_ancien, neuve_recent,
+                         "la rangée neuve a reçu la conversion du kit ancien")
+        # Les rangées du morceau ancien, elles, sont bien converties : leur
+        # arpégiateur a reçu ses trois modes (avant la c1.2.0, un seul).
+        self.assertEqual(arp_du_morceau.get("arpMode"), "off")
+
+    def test_deux_rangees_de_meme_nom_gardent_chacune_leurs_coups(self):
+        rel, _origine = self._morceau()
+        doc = dxml.load(self.sd.abs(rel))
+        kit = next(el for el in doc.root.find("instruments")
+                   if el.tag == "kit")
+        sons = [s for s in kit.find("soundSources") if s.tag == "sound"]
+        sons[1].set("name", sons[0].get("name"))
+        dxml.save(doc, self.sd.abs(rel), backup=False)
+        avant = Song.load(self.sd.abs(rel))
+        coups = {r.drum_index: len(r.notes)
+                 for c in avant.clips if c.kind == "kit"
+                 for r in c.note_rows if r.notes}
+
+        neuf, spec = self._recrire(self._ouvrir(rel), "DOUBLES")
+        piste = next(t for t in spec.tracks if t.is_kit)
+        self.assertEqual(len(piste.drum_names), len(sons),
+                         "une rangée a été ajoutée pour un nom en double")
+        apres = Song.load(self.sd.abs(neuf))
+        ecrits = {r.drum_index: len(r.notes)
+                  for c in apres.clips if c.kind == "kit"
+                  for r in c.note_rows if r.notes}
+        self.assertEqual(ecrits, coups)
+
+    def test_un_son_fm_d_un_morceau_ancien_s_ecoute_sans_ses_filtres(self):
+        """Avant la c1.2, un son FM n'avait pas de filtre : la machine les
+        coupe en chargeant un fichier ancien (``upgrade_sound``). L'écoute
+        doit en faire autant — « SONG049 » sonnait 5,3 dB trop bas, filtré
+        par un passe-bas que le Deluge n'applique pas."""
+        from delugeapp.core import daw
+
+        rel, origine = self._morceau()
+        nom = self._basse(origine)
+        doc = dxml.load(self.sd.abs(rel))
+        self._instrument(doc.root, nom).set("mode", "fm")
+        dxml.save(doc, self.sd.abs(rel), backup=False)
+
+        def filtres():
+            morceau = daw.from_deluge(self.sd.abs(rel))
+            piste = next(t for t in morceau.tracks if t.name == nom)
+            son = daw.clip_sound(piste, piste.clips[0])
+            dans_l_atelier = next(t for t in self._ouvrir(rel).tracks
+                                  if t.name == nom).preset.sound
+            return son.lpf_mode, dans_l_atelier.lpf_mode
+
+        self.assertEqual(filtres(), ("24dB", "24dB"),
+                         "un morceau récent garde les filtres de son FM")
+        chemin = self.sd.abs(rel)
+        chemin.write_bytes(chemin.read_bytes().replace(
+            b'firmwareVersion="c1.2.1"', b'firmwareVersion="3.0.4"', 1))
+        self.assertEqual(filtres(), ("off", "off"))
+
+    def test_un_clip_d_une_demi_mesure_tourne_sur_une_mesure_entiere(self):
+        """« SONG047 » : un arpège d'une demi-mesure. Arrondi à une mesure,
+        il jouait ses huit notes puis se taisait une demi-mesure ; il est
+        déroulé deux fois, et se récrit sur sa demi-mesure."""
+        rel, origine = self._morceau()
+        nom = self._basse(origine)
+        doc = dxml.load(self.sd.abs(rel))
+        clip = self._clip_de(doc.root, nom)
+        mesure = songwriter.BAR
+        clip.set("length", str(mesure // 2))
+        rangees = clip.find("noteRows")
+        for rangee in list(rangees):
+            rangees.remove(rangee)
+        neuve = ET.SubElement(rangees, "noteRow")
+        neuve.set("y", "45")
+        neuve.set("noteDataWithLift", encode_notes(
+            [Note(pos=i * mesure // 16, length=mesure // 16, velocity=64)
+             for i in (0, 3, 6)]))
+        dxml.save(doc, self.sd.abs(rel), backup=False)
+
+        projet = self._ouvrir(rel)
+        piste = next(t for t in projet.tracks if t.name == nom)
+        lu = piste.clips[0]
+        self.assertEqual(lu.bars, 1)
+        self.assertEqual(sorted(e.start for e in lu.events),
+                         [0.0, 3.0, 6.0, 8.0, 11.0, 14.0],
+                         "la demi-mesure ne se répète pas")
+        neuf, _spec = self._recrire(projet, "DEMI MESURE")
+        ecrit = self._clip_de(dxml.load(self.sd.abs(neuf)).root, nom)
+        self.assertEqual(int(ecrit.get("length")), mesure // 2)
+        self.assertEqual(Song.load(self.sd.abs(neuf)).clips[
+            [c.preset_name for c in Song.load(self.sd.abs(neuf)).clips]
+            .index(nom)].note_count, 3)
+
+    def _notes_du_fichier(self, rel, nom=None):
+        """``{rangée: [(position, durée, vélocité)]}`` du clip de ``nom`` —
+        ou du clip de kit —, en ticks du fichier."""
+        song = Song.load(self.sd.abs(rel))
+        clip = next(c for c in song.clips
+                    if (c.preset_name == nom if nom else c.kind == "kit"))
+        return {(r.drum_index if nom is None else r.y):
+                [(n.pos, n.length, n.velocity) for n in r.notes]
+                for r in clip.note_rows if r.notes}
+
+    def test_recrites_les_notes_gardent_leur_force_et_leur_duree(self):
+        """Le modèle de l'atelier compte en pour-cent et en pas : mesuré sur
+        la carte, l'aller-retour changeait la vélocité de 4 844 notes sur
+        5 203 (64 devenait 63) et allongeait 183 notes très brèves."""
+        rel, origine = self._morceau()
+        nom = self._basse(origine)
+        doc = dxml.load(self.sd.abs(rel))
+        pas = songwriter.STEP
+        synthe = self._clip_de(doc.root, nom).find("noteRows")
+        for rangee in list(synthe):
+            synthe.remove(rangee)
+        rangee = ET.SubElement(synthe, "noteRow")
+        rangee.set("y", "45")
+        voulues = [(0, pas, 64), (2 * pas, 3, 2), (4 * pas + 5, pas // 2, 97),
+                   (9 * pas, 2 * pas, 127)]
+        rangee.set("noteDataWithLift", encode_notes(
+            [Note(pos=p, length=l, velocity=v) for p, l, v in voulues]))
+        kit = next(c for c in doc.root.find("sessionClips")
+                   if c.find("kitParams") is not None)
+        premiere = next(r for r in kit.find("noteRows")
+                        if r.get("noteDataWithLift"))
+        coups = [(0, 1, 64), (4 * pas, pas, 33), (8 * pas, 5, 101)]
+        premiere.set("noteDataWithLift", encode_notes(
+            [Note(pos=p, length=l, velocity=v) for p, l, v in coups]))
+        rang = int(premiere.get("drumIndex"))
+        dxml.save(doc, self.sd.abs(rel), backup=False)
+
+        neuf, _spec = self._recrire(self._ouvrir(rel), "EXACT")
+        self.assertEqual(self._notes_du_fichier(neuf, nom), {45: voulues})
+        self.assertEqual(self._notes_du_fichier(neuf)[rang], coups)
+
+    def test_une_force_changee_dans_l_atelier_l_emporte(self):
+        rel, origine = self._morceau()
+        nom = self._basse(origine)
+        projet = self._ouvrir(rel)
+        piste = next(t for t in projet.tracks if t.name == nom)
+        clip = piste.clips[0]
+        copie = atelier.duplicate_clip(projet, piste.uid, clip.key)
+        premiere = min(copie.events, key=lambda e: (e.start, e.note))
+        force = atelier.accent_note(projet, piste.uid, copie.key,
+                                    premiere.note, int(premiere.start))
+        projet.sections[0].cells[piste.uid] = copie.key
+        neuf, _spec = self._recrire(projet, "FORCE")
+        ecrites = self._notes_du_fichier(neuf, nom)[premiere.note]
+        self.assertEqual(ecrites[0][2], force * 127 // 100)
+
+    def test_le_son_ne_porte_pas_l_arrangement_du_morceau(self):
+        """Un instrument d'un morceau porte ses instances
+        (``clipInstances``) : recopiées avec le son, elles remplaceraient
+        l'arrangement du morceau récrit par celui de l'original."""
+        rel, origine = self._morceau()
+        nom = self._basse(origine)
+        projet = self._ouvrir(rel)
+        suite = atelier.add_section(projet, "Suite", bars=8)
+        suite.cells = dict(projet.sections[0].cells)
+        neuf, _spec = self._recrire(projet, "DEUX SECTIONS")
+        instances = self._instrument(
+            dxml.load(self.sd.abs(neuf)).root, nom).get("clipInstances")
+        self.assertEqual((len(instances) - 2) // 24, 2,
+                         "l'arrangement est celui du morceau d'origine")
+
+    def test_le_plan_dit_quels_sons_viennent_du_morceau(self):
+        rel, origine = self._morceau()
+        nom = self._basse(origine)
+        projet = self._ouvrir(rel)
+        _rel, spec = self._recrire(projet, "PLAN 1")
+        ligne = next(l for l in spec.summary if nom in l)
+        self.assertIn("son du morceau", ligne)
+        basse = next(t for t in projet.tracks if t.name == nom)
+        self.assertTrue(atelier.source_kept(basse))
+        atelier.regenerate_sound(projet, basse.uid)
+        self.assertFalse(atelier.source_kept(basse))
+        _rel, spec = self._recrire(projet, "PLAN 2")
+        self.assertFalse(any("son du morceau" in l and nom in l
+                             for l in spec.summary))
+
+
+# --------------------------------------------------------------------------- #
 # Jouer calé sur la machine
 # --------------------------------------------------------------------------- #
 
@@ -2082,12 +3505,15 @@ class TestLAtelierGardeLeTravail(CarteCase):
         self.assertEqual(sorted((e.start, e.note) for e in clip.events),
                          [(3.0, 48), (8.0, 43)])
 
-    def test_un_clip_du_deluge_ne_se_dessine_pas(self):
+    def test_un_clip_du_deluge_se_dessine(self):
         projet = atelier.new_project(atelier.Style(genre="techno", seed=4))
         piste, clip = self._basse(projet)
         clip.existing = 0
-        with self.assertRaises(ValueError):
-            atelier.toggle_note(projet, piste.uid, clip.key, 45, 0)
+        libre = next(n for n in range(30, 90)
+                     if n not in {e.note for e in clip.events})
+        self.assertTrue(atelier.toggle_note(projet, piste.uid, clip.key,
+                                            libre, 0))
+        self.assertIn(libre, {e.note for e in clip.events})
 
     def test_le_brouillon_rend_le_projet_entier(self):
         projet = atelier.new_project(atelier.Style(genre="house", seed=5),
@@ -2276,18 +3702,19 @@ class TestLesClipsALaMain(unittest.TestCase):
             atelier.transpose_clip(self.projet, self.batterie.uid,
                                    self.batterie.clips[0].key, 12)
 
-    def test_un_clip_du_deluge_ne_se_retouche_pas(self):
+    def test_un_clip_du_deluge_se_retouche(self):
         clip = self.basse.clips[0]
         clip.existing = 0
-        for geste in (lambda: atelier.double_clip(self.projet,
-                                                  self.basse.uid, clip.key),
-                      lambda: atelier.transpose_clip(self.projet,
-                                                     self.basse.uid,
-                                                     clip.key, 12),
-                      lambda: atelier.accent_note(self.projet, self.basse.uid,
-                                                  clip.key, 40, 0)):
-            with self.assertRaises(ValueError):
-                geste()
+        mesures = clip.bars
+        hauteurs = sorted(e.note for e in clip.events)
+        atelier.double_clip(self.projet, self.basse.uid, clip.key)
+        self.assertEqual(clip.bars, 2 * mesures)
+        self.assertEqual(atelier.transpose_clip(
+            self.projet, self.basse.uid, clip.key, 12), 2 * len(hauteurs))
+        premiere = min(clip.events, key=lambda e: (e.start, e.note))
+        self.assertIsNotNone(atelier.accent_note(
+            self.projet, self.basse.uid, clip.key, premiere.note,
+            int(premiere.start)))
 
     def test_la_force_d_un_coup_tourne(self):
         clip = atelier.empty_clip(self.projet, self.batterie.uid, bars=1)
@@ -2364,6 +3791,51 @@ class TestLaStructureEtLEcoute(unittest.TestCase):
         parties, batterie, _m = atelier.section_parts(projet, plein,
                                                       only=set())
         self.assertEqual((parties, batterie), ({}, None))
+
+    def test_un_passage_s_ecoute_depuis_sa_mesure(self):
+        """Le guide fait entendre un constat là où il est : deux mesures à
+        partir de la troisième, pas le début de la section."""
+        projet = self.projet
+        plein = atelier.fullest_section(projet)
+        basse = self.par_part["Basse"]
+        cle = atelier._part_key(basse)
+        entier, motif, _m = atelier.section_parts(projet, plein, max_bars=4)
+        parties, batterie, mesures = atelier.section_parts(
+            projet, plein, max_bars=2, first=2)
+        self.assertEqual(mesures, 2)
+        attendu = sorted((round(e.start - 32, 3), e.note)
+                         for e in entier[cle] if 32 <= e.start < 64)
+        self.assertTrue(attendu, "la basse joue dans ces mesures")
+        self.assertEqual(sorted((round(e.start, 3), e.note)
+                                for e in parties[cle]), attendu)
+        self.assertTrue(all(0 <= e.start < 32 for e in parties[cle]))
+        # La batterie aussi, ramenée au début.
+        coups = sorted((nom, round(float(s.pos) - 32, 3))
+                       for nom, pas in motif.tracks.items() for s in pas
+                       if 32 <= float(s.pos) < 64)
+        self.assertEqual(sorted((nom, round(float(s.pos), 3))
+                                for nom, pas in batterie.tracks.items()
+                                for s in pas), coups)
+        self.assertEqual(batterie.steps, 32)
+        # Sans mesure de départ, rien ne change.
+        debut, _b, _m = atelier.section_parts(projet, plein, max_bars=2)
+        self.assertEqual(sorted((e.start, e.note) for e in debut[cle]),
+                         sorted((e.start, e.note) for e in entier[cle]
+                                if e.start < 32))
+
+    def test_un_passage_au_dela_de_la_section_est_ramene_dans_ses_bornes(self):
+        projet = self.projet
+        plein = atelier.fullest_section(projet)
+        total = int(projet.sections[plein].bars)
+        _p, _b, mesures = atelier.section_parts(projet, plein, max_bars=4,
+                                                first=total + 9)
+        self.assertEqual(mesures, 4)
+        parties, _b, mesures = atelier.section_parts(projet, plein,
+                                                     max_bars=4,
+                                                     first=total - 1)
+        self.assertEqual(mesures, 1, "il ne reste qu'une mesure")
+        self.assertTrue(all(0 <= e.start < 16 for notes in parties.values()
+                            for e in notes))
 
     def test_un_clip_s_ecoute_avec_le_morceau(self):
         projet = self.projet
@@ -2726,6 +4198,790 @@ class TestLeLecteurEnFlux(unittest.TestCase):
         self.assertFalse(self.lecteur._streaming)
 
 
+class _SourceDEssai:
+    """Une source : des blocs de valeur constante — 0,01 au premier appel,
+    0,02 au deuxième… —, tant qu'il lui en reste ; ``None`` ensuite.
+    ``barrage`` baissé, elle fait attendre qui la tire ; l'appel numéro
+    ``retenu`` attend ``lacher`` (``attente`` secondes au plus) avant de
+    rendre son bloc."""
+
+    def __init__(self, blocs=None, dernier=None):
+        self.demandes = []          # ce qu'on lui a demandé, dans l'ordre
+        self.reste = blocs          # ``None`` : sans fin
+        self.dernier = dernier      # la taille du dernier bloc, plus court
+        self.barrage = threading.Event()
+        self.barrage.set()
+        self.retenu = 0
+        self.attente = 5.0
+        self.lacher = threading.Event()
+
+    def read(self, n):
+        self.barrage.wait(5.0)
+        self.demandes.append(n)
+        rang = len(self.demandes)
+        if rang == self.retenu:
+            self.lacher.wait(self.attente)
+        if self.reste is not None:
+            if self.reste <= 0:
+                return None
+            self.reste -= 1
+            if self.reste == 0 and self.dernier:
+                n = self.dernier
+        return np.full((n, 2), 0.01 * rang, dtype=np.float32)
+
+
+class _FauxFlux:
+    """Un flux de PortAudio qui note ce qu'on lui fait."""
+
+    def __init__(self, reglages, refus="", sans_abort=False):
+        self.reglages = reglages
+        self.refus = refus
+        self.lance = self.arrete = self.ferme = False
+        self.gestes = []            # « lancer », « abandonner »… dans l'ordre
+        if sans_abort:
+            self.abort = None
+
+    def start(self):
+        if self.refus == "lancer":
+            raise RuntimeError("périphérique pris")
+        self.lance = True
+        self.gestes.append("lancer")
+
+    def stop(self):
+        self.arrete = True
+        self.gestes.append("arrêter")
+
+    def abort(self):
+        self.gestes.append("abandonner")
+
+    def close(self):
+        self.ferme = True
+        self.gestes.append("fermer")
+
+
+class _FauxSD:
+    """Ce que ``audio_out`` demande à ``sounddevice`` pour jouer une
+    source : ouvrir un flux, et l'exception qui arrête un rappel."""
+
+    class CallbackStop(Exception):
+        pass
+
+    def __init__(self):
+        self.flux = []
+        self.refus = ""             # "ouvrir" ou "lancer"
+        self.sans_abort = False     # un flux qui ne sait que s'arrêter
+        self.en_file = lambda: 0    # ce qui attend à l'ouverture du flux
+
+    def OutputStream(self, **reglages):
+        if self.refus == "ouvrir":
+            raise RuntimeError("aucun périphérique")
+        flux = _FauxFlux(dict(reglages, en_file=self.en_file()), self.refus,
+                         self.sans_abort)
+        self.flux.append(flux)
+        return flux
+
+
+class TestLesPistesDuMorceauEntier(CarteCase):
+    """Les pistes brutes du morceau entier se calculent une fois, se rangent
+    sur le disque — une piste de trois minutes pèse 61 Mo — et se relisent
+    par tranches."""
+
+    def setUp(self):
+        super().setUp()
+        self.dossier = Path(tempfile.mkdtemp(prefix="pistes-",
+                                             dir=BAC_A_SABLE))
+        self.reserve = atelier.SongTracks(self.dossier)
+
+    def tearDown(self):
+        import gc
+        import shutil
+
+        self.reserve.close()
+        gc.collect()
+        shutil.rmtree(self.dossier, ignore_errors=True)
+        super().tearDown()
+
+    def _projet(self):
+        """Deux sections de deux mesures : la première du morceau, et la
+        plus pleine — le rendu reste rapide."""
+        projet = atelier.new_project(atelier.Style(genre="house", seed=2),
+                                     sd=self.sd, lib=self.lib)
+        pleine = atelier.fullest_section(projet)
+        autre = 0 if pleine else 1
+        projet.sections = [projet.sections[autre], projet.sections[pleine]]
+        for section in projet.sections:
+            section.bars = 2
+        return projet
+
+    def _fichiers(self) -> list:
+        return sorted(self.dossier.iterdir())
+
+    def test_le_morceau_entier_piste_par_piste_sur_le_disque(self):
+        projet = self._projet()
+        passage = atelier.song_passage(projet)
+        self.assertEqual(passage.bars, 4)
+        self.assertAlmostEqual(passage.bpm, projet.style.tempo())
+        pistes = self.reserve.render(passage, sd=self.sd)
+        attendues = atelier.raw_tracks(atelier.song_passage(projet),
+                                       sd=self.sd)
+        self.assertGreaterEqual(len(pistes), 3)
+        self.assertEqual(sorted(pistes), sorted(attendues))
+        for uid, audio in pistes.items():
+            self.assertIsInstance(audio, np.memmap)
+            self.assertFalse(audio.flags.writeable)
+            self.assertEqual(audio.dtype, np.float32)
+            self.assertTrue(np.array_equal(audio, attendues[uid]), uid)
+        # Un fichier par piste, à sa taille : rien d'autre ne traîne.
+        self.assertEqual(len(self._fichiers()), len(pistes))
+        self.assertEqual(sum(f.stat().st_size for f in self._fichiers()),
+                         sum(a.nbytes for a in pistes.values()))
+        self.assertEqual(self.reserve.folder, self.dossier)
+        # Le moteur les lit par tranches, comme des tableaux.
+        from delugeapp.core import mixer
+
+        mesure = mixer.measure_song(pistes, mixer.Mix(), passage.bpm,
+                                    source=passage.source)
+        self.assertTrue(np.isfinite(mesure.integrated))
+
+    def test_une_piste_inchangee_n_est_pas_refaite(self):
+        import dataclasses
+        import gc
+        from unittest import mock
+
+        from delugeapp.core import render
+
+        projet = self._projet()
+        premieres = self.reserve.render(atelier.song_passage(projet),
+                                        sd=self.sd)
+        with mock.patch.object(render, "render_parts",
+                               wraps=render.render_parts) as rendus:
+            secondes = self.reserve.render(atelier.song_passage(projet),
+                                           sd=self.sd)
+            self.assertEqual(rendus.call_count, 0)
+        for uid in premieres:
+            self.assertIs(secondes[uid], premieres[uid])
+        # Une note changée dans la basse : elle seule est refaite.
+        basse = next(t for t in projet.tracks if t.part == "Basse")
+        clip = basse.clip(projet.sections[1].cells[basse.uid])
+        clip.events[0] = dataclasses.replace(clip.events[0],
+                                             note=clip.events[0].note + 12)
+        troisiemes = self.reserve.render(atelier.song_passage(projet),
+                                         sd=self.sd)
+        self.assertIsNot(troisiemes[basse.uid], premieres[basse.uid])
+        self.assertFalse(np.array_equal(troisiemes[basse.uid],
+                                        premieres[basse.uid]))
+        for uid in premieres:
+            if uid != basse.uid:
+                self.assertIs(troisiemes[uid], premieres[uid])
+        # L'ancienne piste, que plus rien ne lit, rend son fichier au rendu
+        # suivant.
+        del premieres, secondes
+        gc.collect()
+        self.reserve.render(atelier.song_passage(projet), sd=self.sd)
+        self.assertEqual(len(self._fichiers()), len(troisiemes))
+
+    def test_les_rendus_intermediaires_ne_restent_pas_en_memoire(self):
+        """Le cache d'une section garde chaque partie rendue ; celui du
+        morceau entier, non — elles pèseraient autant que les pistes."""
+        projet = self._projet()
+        self.reserve.render(atelier.song_passage(projet), sd=self.sd)
+        cles = list(self.reserve._cache)
+        self.assertTrue(cles)
+        self.assertTrue(all(str(cle).startswith("piste#") for cle in cles),
+                        cles)
+        ordinaire: dict = {}
+        atelier.raw_tracks(atelier.song_passage(projet), sd=self.sd,
+                           cache=ordinaire)
+        self.assertGreater(len(ordinaire), len(cles))
+
+    def test_une_piste_retiree_rend_son_fichier(self):
+        import gc
+
+        projet = self._projet()
+        pistes = self.reserve.render(atelier.song_passage(projet),
+                                     sd=self.sd)
+        partie = next(t for t in projet.tracks if t.part == "Basse")
+        self.assertIn(partie.uid, pistes)
+        atelier.remove_track(projet, partie.uid)
+        del pistes
+        gc.collect()
+        suite = self.reserve.render(atelier.song_passage(projet), sd=self.sd)
+        self.assertNotIn(partie.uid, suite)
+        self.assertEqual(len(self._fichiers()), len(suite))
+
+    def test_l_arret_garde_ce_qui_est_fait(self):
+        projet = self._projet()
+        etat = {"arret": False}
+
+        def suivi(message) -> None:
+            # L'arrêt est demandé quand la deuxième piste commence.
+            if str(message).startswith("Piste 2 "):
+                etat["arret"] = True
+
+        self.assertIsNone(self.reserve.render(
+            atelier.song_passage(projet), sd=self.sd,
+            should_stop=lambda: etat["arret"], progress=suivi))
+        # Rien n'est rendu — mais la première piste est faite, et rangée.
+        (premiere,) = self._fichiers()
+        pistes = self.reserve.render(atelier.song_passage(projet),
+                                     sd=self.sd)
+        self.assertGreaterEqual(len(pistes), 3)
+        # Elle n'a pas été refaite : son fichier est resté le sien.
+        self.assertIn(premiere, self._fichiers())
+        self.assertEqual(len(self._fichiers()), len(pistes))
+
+    def test_fermer_retire_les_fichiers(self):
+        import gc
+
+        projet = self._projet()
+        pistes = self.reserve.render(atelier.song_passage(projet),
+                                     sd=self.sd)
+        self.assertTrue(self._fichiers())
+        del pistes
+        gc.collect()
+        self.reserve.close()
+        self.assertEqual(self._fichiers(), [])
+        # Le dossier qu'on lui a donné n'est pas le sien : il reste.
+        self.assertTrue(self.dossier.is_dir())
+        # Fermée, elle peut resservir.
+        encore = self.reserve.render(atelier.song_passage(projet),
+                                     sd=self.sd)
+        self.assertEqual(len(self._fichiers()), len(encore))
+
+    def test_un_fichier_encore_lu_attend_son_tour(self):
+        """Sous Windows, un fichier qu'un tableau lit encore ne se retire
+        pas : il attend que le tableau soit lâché."""
+        import gc
+
+        projet = self._projet()
+        pistes = self.reserve.render(atelier.song_passage(projet),
+                                     sd=self.sd)
+        self.reserve.close()            # ``pistes`` les lit encore
+        del pistes
+        gc.collect()
+        self.reserve.close()
+        self.assertEqual(self._fichiers(), [])
+
+    def test_sans_dossier_donne_elle_prend_le_sien(self):
+        import gc
+        import os
+        import shutil
+
+        projet = self._projet()
+        reserve = atelier.SongTracks()
+        self.assertIsNone(reserve.folder)
+        # Les restes d'un arrêt brutal, vieux de deux jours, dans le dossier
+        # temporaire : le premier rendu les retire.
+        restes = Path(tempfile.gettempdir()) / "noctiluca-pistes-essai-restes"
+        restes.mkdir(exist_ok=True)
+        self.addCleanup(shutil.rmtree, restes, ignore_errors=True)
+        avant_hier = time.time() - 2 * 86400
+        os.utime(restes, (avant_hier, avant_hier))
+        try:
+            pistes = reserve.render(atelier.song_passage(projet), sd=self.sd)
+            self.assertFalse(restes.exists())
+            dossier = reserve.folder
+            self.assertTrue(dossier.name.startswith("noctiluca-pistes-"))
+            self.assertEqual(dossier.parent.resolve(),
+                             Path(tempfile.gettempdir()).resolve())
+            self.assertEqual(len(list(dossier.iterdir())), len(pistes))
+            del pistes
+            gc.collect()
+        finally:
+            reserve.close()
+        self.assertFalse(dossier.exists())
+        self.assertIsNone(reserve.folder)
+
+    def test_un_dossier_disparu_se_refait(self):
+        """Le dossier temporaire se nettoie parfois tout seul — ou une
+        autre fenêtre a pris ces fichiers pour des restes : les pistes se
+        rangent quand même."""
+        import gc
+        import shutil
+
+        projet = self._projet()
+        ailleurs = self.dossier / "pas" / "encore"
+        reserve = atelier.SongTracks(ailleurs)
+        self.addCleanup(reserve.close)
+        pistes = reserve.render(atelier.song_passage(projet), sd=self.sd)
+        self.assertEqual(len(list(ailleurs.iterdir())), len(pistes))
+        del pistes
+        gc.collect()
+        reserve.close()
+        shutil.rmtree(ailleurs)
+        encore = reserve.render(atelier.song_passage(projet), sd=self.sd)
+        self.assertGreaterEqual(len(encore), 3)
+        self.assertEqual(len(list(ailleurs.iterdir())), len(encore))
+        del encore
+        gc.collect()
+
+    def test_les_restes_d_un_arret_brutal_s_en_vont(self):
+        """L'application tuée laisse ses fichiers : le lancement suivant
+        retire ceux d'hier, pas ceux d'une autre fenêtre ouverte à
+        l'instant."""
+        import os
+        import time
+
+        racine = Path(tempfile.mkdtemp(prefix="restes-", dir=BAC_A_SABLE))
+        ancien = racine / "noctiluca-pistes-ancien"
+        recent = racine / "noctiluca-pistes-recent"
+        autre = racine / "autre-chose"
+        for dossier in (ancien, recent, autre):
+            dossier.mkdir()
+            (dossier / "piste-1-1.f32").write_bytes(bytes(16))
+        hier = time.time() - 2 * 86400
+        os.utime(ancien, (hier, hier))
+        os.utime(autre, (hier, hier))
+        atelier.SongTracks.purge(racine)
+        self.assertEqual(sorted(d.name for d in racine.iterdir()),
+                         ["autre-chose", "noctiluca-pistes-recent"])
+
+    def test_deux_rendus_ne_se_croisent_pas(self):
+        """L'écoute du morceau entier et sa mesure demandent ses pistes
+        chacune dans son fil : le second attend que le premier ait fini."""
+        from unittest import mock
+
+        projet = self._projet()
+        entre, sortir = threading.Event(), threading.Event()
+        dedans, vus = [0], []
+        vrai = atelier.raw_tracks
+
+        def lent(*args, **kwargs):
+            dedans[0] += 1
+            vus.append(dedans[0])
+            entre.set()
+            sortir.wait(10.0)
+            try:
+                return vrai(*args, **kwargs)
+            finally:
+                dedans[0] -= 1
+
+        with mock.patch.object(atelier, "raw_tracks", lent):
+            fils = [threading.Thread(
+                target=self.reserve.render,
+                args=(atelier.song_passage(projet),), kwargs={"sd": self.sd})
+                for _ in range(2)]
+            fils[0].start()
+            self.assertTrue(entre.wait(10.0))
+            fils[1].start()
+            time.sleep(0.2)             # le second attend à la porte
+            self.assertEqual(vus, [1])
+            sortir.set()
+            for fil in fils:
+                fil.join(60.0)
+                self.assertFalse(fil.is_alive())
+        self.assertEqual(vus, [1, 1])
+
+    def test_le_debut_de_chaque_section(self):
+        projet = self._projet()
+        mesure = 4 * 60.0 / projet.style.tempo() * 44100
+        self.assertEqual(atelier.section_frames(projet, 0), 0)
+        self.assertEqual(atelier.section_frames(projet, 1),
+                         round(2 * mesure))
+        # Au-delà de la dernière : la fin du morceau.
+        self.assertEqual(atelier.section_frames(projet, 2),
+                         round(4 * mesure))
+        self.assertEqual(atelier.section_frames(projet, 9),
+                         round(4 * mesure))
+        self.assertEqual(atelier.section_frames(projet, -3), 0)
+
+
+class TestJouerUneSource(unittest.TestCase):
+    """``Player.play_source`` : le moteur de mixage fabrique le son à
+    mesure ; un fil le tire en avance, le rappel de PortAudio copie. Aucun
+    flux audio réel n'est ouvert : ``sounddevice`` est remplacé, et le
+    rappel appelé à la main."""
+
+    BLOC = 2048
+
+    def setUp(self):
+        from unittest import mock
+
+        from delugeapp.core import audio_out
+
+        self.audio_out = audio_out
+        self.lecteur = audio_out.Player()
+        self._backend = self.lecteur._backend
+        self.lecteur._backend = "sounddevice"
+        self.lecteur._output_channels = lambda wanted: 2
+        self.lecteur.set_volume(1.0)
+        self.sd = _FauxSD()
+        self.sd.en_file = lambda: self.lecteur._queued
+        remplace = mock.patch.object(audio_out, "_sd", self.sd)
+        remplace.start()
+        self.addCleanup(remplace.stop)
+        self.addCleanup(self._rendre)
+
+    def _rendre(self):
+        # Sans sortie : l'arrêt ne touche à aucun pilote.
+        self.lecteur._stream = None
+        self.lecteur._backend = "none"
+        self.lecteur.stop()
+        self.lecteur._backend = self._backend
+
+    @staticmethod
+    def _attendre(condition, delai=3.0) -> bool:
+        fin = time.monotonic() + delai
+        while time.monotonic() < fin:
+            if condition():
+                return True
+            time.sleep(0.002)
+        return bool(condition())
+
+    def _sortie(self, trames=None, canaux=2):
+        """Un rappel de PortAudio : ce qu'il a écrit."""
+        trames = self.BLOC if trames is None else trames
+        sortie = np.full((trames, canaux), 9.0, dtype=np.float32)
+        self.lecteur._callback(sortie, trames, None, None)
+        return sortie
+
+    def test_la_source_est_tiree_en_avance(self):
+        source = _SourceDEssai()
+        self.assertEqual((self.lecteur.SOURCE_BLOCK,
+                          self.lecteur.SOURCE_AHEAD), (2048, 3))
+        self.assertTrue(self.lecteur.play_source(source, 44100))
+        # Trois blocs d'avance, prêts avant que le flux s'ouvre : le
+        # premier rappel ne sort pas du silence.
+        self.assertEqual(self.sd.flux[0].reglages["en_file"], 3 * self.BLOC)
+        self.assertEqual(source.demandes[:3], [self.BLOC] * 3)
+        self.assertTrue(self.lecteur.is_playing)
+        self.assertTrue(np.allclose(self._sortie(), 0.01))
+        # Le fil refait l'avance : un bloc de plus, pas davantage.
+        self.assertTrue(self._attendre(lambda: len(source.demandes) == 4))
+        time.sleep(0.05)
+        self.assertEqual(source.demandes, [self.BLOC] * 4)
+        self.assertEqual(self.lecteur.underruns, 0)
+        self.assertTrue(np.allclose(self._sortie(), 0.02))
+
+    def test_le_flux_s_ouvre_et_se_lance(self):
+        source = _SourceDEssai()
+        self.assertTrue(self.lecteur.play_source(source, 48000))
+        self.assertEqual(len(self.sd.flux), 1)
+        flux = self.sd.flux[0]
+        self.assertEqual((flux.reglages["samplerate"],
+                          flux.reglages["channels"], flux.reglages["dtype"]),
+                         (48000, 2, "float32"))
+        self.assertEqual(flux.reglages["callback"], self.lecteur._callback)
+        self.assertEqual(flux.reglages["finished_callback"],
+                         self.lecteur._on_finished)
+        self.assertTrue(flux.lance)
+        self.assertIs(self.lecteur._stream, flux)
+        self.assertEqual((self.lecteur._stream_sr, self.lecteur._stream_ch),
+                         (48000, 2))
+        # L'arrêt le fait taire tout de suite — sans laisser finir ce qui
+        # attend dans les tampons : 0,2 s que l'interface passait à
+        # attendre — et le ferme.
+        self.lecteur.stop()
+        self.assertEqual(flux.gestes, ["lancer", "abandonner", "fermer"])
+        self.assertIsNone(self.lecteur._stream)
+
+    def test_un_flux_qui_ne_sait_pas_abandonner_s_arrete(self):
+        self.sd.sans_abort = True
+        self.assertTrue(self.lecteur.play_source(_SourceDEssai(), 44100))
+        flux = self.sd.flux[0]
+        self.lecteur.stop()
+        self.assertEqual(flux.gestes, ["lancer", "arrêter", "fermer"])
+
+    def test_la_source_suivante_reprend_le_flux_ouvert(self):
+        """Ouvrir un flux prend 0,2 s : une écoute relancée garde celui qui
+        est là, s'il convient."""
+        self.assertTrue(self.lecteur.play_source(_SourceDEssai(), 44100))
+        flux = self.sd.flux[0]
+        self._sortie()
+        suivante = _SourceDEssai()
+        self.assertTrue(self.lecteur.play_source(suivante, 44100))
+        self.assertEqual(len(self.sd.flux), 1, "un flux ouvert pour rien")
+        self.assertEqual(flux.gestes, ["lancer", "abandonner", "lancer"])
+        self.assertIs(self.lecteur._stream, flux)
+        # L'avance de la nouvelle source est prête avant que le flux
+        # reparte, et c'est elle qu'on entend.
+        self.assertEqual(self.lecteur._queued, 3 * self.BLOC)
+        self.assertTrue(np.allclose(self._sortie(), 0.01))
+        # Une autre fréquence, une autre sortie : un autre flux, l'ancien
+        # fermé.
+        self.assertTrue(self.lecteur.play_source(_SourceDEssai(), 48000))
+        self.assertEqual(len(self.sd.flux), 2)
+        self.assertEqual(flux.gestes[-2:], ["abandonner", "fermer"])
+        self.assertEqual(self.sd.flux[1].reglages["samplerate"], 48000)
+        self.lecteur._device_index = 3
+        self.assertTrue(self.lecteur.play_source(_SourceDEssai(), 48000))
+        self.assertEqual(len(self.sd.flux), 3)
+        self.assertEqual(self.sd.flux[2].reglages["device"], 3)
+        self.lecteur._output_channels = lambda wanted: 1
+        self.assertTrue(self.lecteur.play_source(_SourceDEssai(), 48000))
+        self.assertEqual(len(self.sd.flux), 4)
+
+    def test_ce_qui_jouait_avant_la_source_est_oublie(self):
+        """Une boucle, un flux qui s'allonge : la source qui les remplace
+        n'en garde rien."""
+        boucle = np.full((100, 2), 0.25, dtype=np.float32)
+        with self.lecteur._state_lock:
+            self.lecteur._data = boucle
+            self.lecteur._loop = True
+            self.lecteur._streaming = True
+            self.lecteur._playing = True
+            self.lecteur._duration = 100 / 44100.0
+            self.lecteur._pos = 40
+        self.assertTrue(self.lecteur.play_source(_SourceDEssai(), 44100))
+        self.assertFalse(self.lecteur.replace_array(boucle, 44100))
+        self.assertFalse(self.lecteur.extend_stream(boucle))
+        self.assertEqual((self.lecteur._loop, self.lecteur._streaming),
+                         (False, False))
+        # La source finie, rien de l'ancien tableau ne joue.
+        self.lecteur.stop()
+        self.assertIsNone(self.lecteur._data)
+
+    def test_la_position_suit_ce_qui_est_sorti(self):
+        source = _SourceDEssai()
+        self.assertEqual(self.lecteur.source_position(), 0)
+        self.assertTrue(self.lecteur.play_source(source, 48000))
+        self.assertEqual(self.lecteur.source_position(), 0)
+        self.assertTrue(np.allclose(self._sortie(1000), 0.01))
+        # Les rappels n'ont pas la taille des blocs : la suite enchaîne.
+        suite = self._sortie(self.BLOC)
+        self.assertTrue(np.allclose(suite[:1048], 0.01))
+        self.assertTrue(np.allclose(suite[1048:], 0.02))
+        self.assertEqual(self.lecteur.source_position(), 3048)
+        self.assertAlmostEqual(self.lecteur.position(), 3048 / 48000.0)
+        # Le volume d'écoute s'applique à la sortie.
+        self.lecteur.set_volume(0.5)
+        self.assertTrue(np.allclose(self._sortie(1000), 0.01))
+        self.lecteur.stop()
+        self.assertEqual(self.lecteur.source_position(), 0)
+
+    def test_une_source_en_retard_donne_du_silence_puis_reprend(self):
+        source = _SourceDEssai()
+        self.assertTrue(self.lecteur.play_source(source, 44100))
+        source.barrage.clear()                  # elle ne rend plus rien
+        for _ in range(3):
+            self.assertGreater(float(np.min(self._sortie())), 0.0)
+        self.assertEqual(self.lecteur.underruns, 0)
+        self.assertTrue(np.allclose(self._sortie(), 0.0))
+        self.assertEqual(self.lecteur.underruns, 1)
+        self.assertTrue(self.lecteur.is_playing,
+                        "un retard n'arrête pas la lecture")
+        self.assertEqual(self.lecteur.source_position(), 3 * self.BLOC)
+        source.barrage.set()
+        self.assertTrue(self._attendre(
+            lambda: self.lecteur._queued >= self.BLOC))
+        self.assertGreater(float(np.min(self._sortie())), 0.0)
+        self.assertEqual(self.lecteur.source_position(), 4 * self.BLOC)
+        self.assertEqual(self.lecteur.underruns, 1)
+        # Une nouvelle source repart d'un compte neuf.
+        self.assertTrue(self.lecteur.play_source(_SourceDEssai(), 44100))
+        self.assertEqual(self.lecteur.underruns, 0)
+
+    def test_une_source_finie_arrete_la_lecture(self):
+        source = _SourceDEssai(blocs=2, dernier=1000)
+        with self.assertNoLogs("delugeapp.core.audio_out", level="ERROR"):
+            self.assertTrue(self.lecteur.play_source(source, 44100))
+            # Elle a tout rendu : son fil n'a plus rien à tirer.
+            self.assertTrue(self._attendre(
+                lambda: not self.lecteur._feeder.is_alive()))
+        self.assertEqual(len(source.demandes), 3)       # le dernier : rien
+        self.assertEqual(self.lecteur._queued, self.BLOC + 1000)
+        self.assertTrue(np.allclose(self._sortie(), 0.01))
+        self.assertTrue(self.lecteur.is_playing)
+        fin = np.full((self.BLOC, 2), 9.0, dtype=np.float32)
+        with self.assertRaises(self.sd.CallbackStop):
+            self.lecteur._callback(fin, self.BLOC, None, None)
+        self.assertTrue(np.allclose(fin[:1000], 0.02))
+        self.assertTrue(np.allclose(fin[1000:], 0.0))
+        self.assertFalse(self.lecteur.is_playing)
+        # La fin n'est pas un retard.
+        self.assertEqual(self.lecteur.underruns, 0)
+        self.assertEqual(self.lecteur.source_position(), self.BLOC + 1000)
+        # Un rappel de plus, s'il venait : du silence, et l'arrêt.
+        with self.assertRaises(self.sd.CallbackStop):
+            self.lecteur._callback(fin, self.BLOC, None, None)
+        self.assertTrue(np.allclose(fin, 0.0))
+
+    def test_une_source_finie_n_empeche_pas_la_suivante(self):
+        self.assertTrue(self.lecteur.play_source(_SourceDEssai(blocs=1),
+                                                 44100))
+        self.assertTrue(self.lecteur._source_done)
+        neuve = _SourceDEssai()
+        self.assertTrue(self.lecteur.play_source(neuve, 44100))
+        self.assertEqual(neuve.demandes, [self.BLOC] * 3)
+        self.assertTrue(np.allclose(self._sortie(), 0.01))
+
+    def test_un_bloc_vide_vaut_la_fin(self):
+        class Vide:
+            appels = 0
+
+            def read(self, n):
+                self.appels += 1
+                if self.appels > 3:
+                    return None
+                return np.zeros((0, 2), dtype=np.float32)
+
+        source = Vide()
+        self.assertTrue(self.lecteur.play_source(source, 44100))
+        self.assertEqual(source.appels, 1, "un bloc vide n'est pas la suite")
+        self.assertTrue(self.lecteur._source_done)
+        self.assertEqual(len(self.lecteur._queue), 0)
+
+    def test_arreter_arrete_le_fil(self):
+        source = _SourceDEssai()
+        source.retenu, source.attente = 4, 0.15     # un calcul qui traîne
+        self.assertTrue(self.lecteur.play_source(source, 44100))
+        fil = self.lecteur._feeder
+        self._sortie()
+        self.assertTrue(self._attendre(lambda: len(source.demandes) == 4))
+        self.assertTrue(fil.is_alive())
+        # L'arrêt attend le fil : après lui, plus personne ne tire.
+        self.lecteur.stop()
+        self.assertFalse(fil.is_alive())
+        self.assertFalse(self.lecteur.is_playing)
+        time.sleep(0.05)
+        self.assertEqual(len(source.demandes), 4,
+                         "la source est encore tirée après l'arrêt")
+        self.assertIsNone(self.lecteur._source)
+        self.assertEqual(self.lecteur._queued, 0)
+        self.assertEqual(len(self.lecteur._queue), 0)
+
+    def test_un_fil_reste_pris_ne_nourrit_pas_la_lecture_suivante(self):
+        """Un calcul qui dure plus que la patience de l'arrêt : son bloc
+        arrive après qu'une autre lecture a commencé, et ne s'y mêle pas."""
+        self.lecteur.SOURCE_JOIN = 0.05
+        source = _SourceDEssai()
+        source.retenu = 4
+        self.assertTrue(self.lecteur.play_source(source, 44100))
+        ancien = self.lecteur._feeder
+        self._sortie()
+        self.assertTrue(self._attendre(lambda: len(source.demandes) == 4))
+        # La même source, rejouée : c'est ce que fait la page avec son
+        # moteur.
+        self.assertTrue(self.lecteur.play_source(source, 44100))
+        self.assertTrue(ancien.is_alive())
+        self.assertEqual(source.demandes, [self.BLOC] * 7)
+        source.lacher.set()
+        self.assertTrue(self._attendre(lambda: not ancien.is_alive()))
+        self.assertEqual(self.lecteur._queued, 3 * self.BLOC)
+        for attendu in (0.05, 0.06, 0.07):
+            self.assertTrue(np.allclose(self._sortie(), attendu), attendu)
+
+    def test_une_lecture_ordinaire_arrete_la_source(self):
+        joues = []
+        self.lecteur._play_sounddevice = lambda *a: joues.append(a)
+        source = _SourceDEssai()
+        self.assertTrue(self.lecteur.play_source(source, 44100))
+        fil = self.lecteur._feeder
+        self.lecteur.play_array(np.zeros((441, 2), np.float32), 44100)
+        self.assertEqual(len(joues), 1)
+        self.assertFalse(fil.is_alive())
+        self.assertIsNone(self.lecteur._source)
+        # Et une source en remplace une autre, même arrêtée au milieu d'un
+        # bloc : la nouvelle part de son début.
+        self.assertTrue(self.lecteur.play_source(source, 44100))
+        premier = self.lecteur._feeder
+        self._sortie(1000)
+        autre = _SourceDEssai()
+        self.assertTrue(self.lecteur.play_source(autre, 44100))
+        self.assertFalse(premier.is_alive())
+        self.assertIs(self.lecteur._source, autre)
+        self.assertTrue(np.allclose(self._sortie(), 0.01))
+
+    def test_un_fichier_arrete_la_source(self):
+        self.lecteur._backend = "none"
+        source = _SourceDEssai()
+        self.assertTrue(self.lecteur.play_source(source, 44100))
+        fil = self.lecteur._feeder
+        self.lecteur.play_file(Path(tempfile.gettempdir()) / "absent.wav")
+        self.assertFalse(fil.is_alive())
+        self.assertIsNone(self.lecteur._source)
+
+    def test_sans_sortie_la_source_est_tiree_au_rythme_de_l_horloge(self):
+        self.lecteur._backend = "none"
+        source = _SourceDEssai(blocs=30)            # 30 blocs : 1,4 s
+        avant = self.lecteur.silent_plays
+        self.assertTrue(self.lecteur.play_source(source, 44100))
+        self.assertEqual(self.lecteur.silent_plays, avant + 1)
+        self.assertEqual(self.sd.flux, [], "aucun flux à ouvrir")
+        self.assertTrue(self.lecteur.is_playing)
+        self.assertLess(self.lecteur.source_position(), 44100)
+        with self.lecteur._state_lock:
+            self.lecteur._start_time -= 1.0         # une seconde a passé
+        self.assertTrue(self._attendre(
+            lambda: self.lecteur.source_position() >= 44100))
+        self.assertTrue(self.lecteur.is_playing)
+        self.assertLess(len(source.demandes), 30)
+        self.assertTrue(all(n <= self.BLOC for n in source.demandes))
+        self.assertAlmostEqual(self.lecteur.position(),
+                               self.lecteur.source_position() / 44100.0,
+                               delta=0.05)
+        with self.lecteur._state_lock:
+            self.lecteur._start_time -= 1.0         # et une autre : la fin
+        self.assertTrue(self._attendre(lambda: not self.lecteur.is_playing))
+        self.assertEqual(len(source.demandes), 31)
+        self.assertTrue(self._attendre(
+            lambda: not self.lecteur._feeder.is_alive()))
+
+    def test_winsound_ne_sait_pas(self):
+        self.lecteur._backend = "winsound"
+        source = _SourceDEssai()
+        self.assertFalse(self.lecteur.play_source(source, 44100))
+        self.assertEqual(source.demandes, [])
+        self.assertFalse(self.lecteur._playing)
+        self.assertIsNone(self.lecteur._feeder)
+
+    def test_portaudio_refuse_rien_ne_joue(self):
+        for refus in ("ouvrir", "lancer"):
+            self.sd.refus = refus
+            source = _SourceDEssai()
+            with self.assertLogs("delugeapp.core.audio_out",
+                                 level="WARNING"):
+                self.assertFalse(self.lecteur.play_source(source, 44100),
+                                 refus)
+            self.assertFalse(self.lecteur.is_playing, refus)
+            self.assertIsNone(self.lecteur._source, refus)
+            self.assertIsNone(self.lecteur._feeder, refus)
+            self.assertIsNone(self.lecteur._stream, refus)
+            lus = len(source.demandes)
+            time.sleep(0.03)
+            self.assertEqual(len(source.demandes), lus, refus)
+        # Un flux ouvert mais pas lancé est refermé.
+        self.assertTrue(self.sd.flux[-1].ferme)
+
+    def test_ce_qui_n_est_pas_une_source_ne_joue_pas(self):
+        with self.assertNoLogs("delugeapp.core.audio_out", level="ERROR"):
+            self.assertFalse(self.lecteur.play_source(object(), 44100))
+            self.assertFalse(self.lecteur.play_source(None, 44100))
+        self.assertFalse(self.lecteur.is_playing)
+
+    def test_une_source_qui_leve_se_tait(self):
+        class Fautive:
+            def __init__(self):
+                self.appels = 0
+
+            def read(self, n):
+                self.appels += 1
+                if self.appels > 1:
+                    raise RuntimeError("panne")
+                return np.full((n, 2), 0.25, dtype=np.float32)
+
+        source = Fautive()
+        with self.assertLogs("delugeapp.core.audio_out", level="ERROR"):
+            self.assertTrue(self.lecteur.play_source(source, 44100))
+        self.assertEqual(source.appels, 2)
+        self.assertTrue(np.allclose(self._sortie(), 0.25))
+        self.assertTrue(self.lecteur._source_done)
+
+    def test_une_sortie_mono_recoit_un_canal(self):
+        self.lecteur._output_channels = lambda wanted: 1
+        source = _SourceDEssai()
+        self.assertTrue(self.lecteur.play_source(source, 44100))
+        self.assertEqual(self.sd.flux[0].reglages["channels"], 1)
+        sortie = self._sortie(canaux=1)
+        self.assertEqual(sortie.shape, (self.BLOC, 1))
+        self.assertTrue(np.allclose(sortie, 0.01))
+
+    def test_une_frequence_absurde_prend_celle_d_usage(self):
+        self.assertTrue(self.lecteur.play_source(_SourceDEssai(), 0))
+        self.assertEqual(self.sd.flux[0].reglages["samplerate"], 44100)
+        self.assertEqual(self.lecteur._sr, 44100)
+
+
 class TestLesBrouillonsDeLAtelier(unittest.TestCase):
     """Les morceaux rangés sur l'ordinateur : chacun se rouvre tel quel."""
 
@@ -2841,6 +5097,275 @@ class TestLesBrouillonsDeLAtelier(unittest.TestCase):
         repris, _meta = atelier.load_draft(atelier.dump_draft(projet))
         self.assertRegex(repris.ident, r"^[0-9a-f]{32}$")
         self.assertEqual((repris.edits, repris.tracks[0].level), (0, None))
+
+
+# --------------------------------------------------------------------------- #
+# Le mixage reporté sur le Deluge (chantier 2, tâche 13)
+# --------------------------------------------------------------------------- #
+
+class TestReporterLeMixage(CarteCase):
+    """Le mixage de la console, reporté sur le Deluge à l'écriture : le
+    niveau de chaque tranche et la marge de la sortie deviennent le volume
+    de la piste, au cran de la machine ; sa place, son panoramique. Tout se
+    pose sur une copie du son : le projet ne bouge pas."""
+
+    def _projet(self, **natures):
+        from delugeapp.core import mixer, soundedit
+
+        projet = atelier.new_project(
+            atelier.Style(genre="house", seed=2), natures or None,
+            sd=self.sd, lib=self.lib)
+        projet.sections = projet.sections[:2]
+        for section in projet.sections:
+            section.bars = 2
+        # Une console au neutre, sans la marge de départ, et des sons au
+        # centre, au cran 35 : chaque essai pose ce qu'il veut voir reporté.
+        projet.mix = mixer.Mix()
+        for piste in projet.tracks:
+            if piste.kind == "synth" and piste.preset is not None:
+                soundedit.set_value(piste.preset.sound, "pan", 0)
+            atelier.set_track_volume(projet, piste.uid, 35)
+        return projet
+
+    def _piste(self, projet, partie):
+        return next(t for t in projet.tracks if t.part == partie)
+
+    def _ecrit(self, projet, **options):
+        """Le morceau du projet : ``{uid: (volume, place)}`` de chaque piste
+        écrite, au cran de la machine — le volume exact, la place entière."""
+        from delugeapp.core.fixedpoint import (parse_fixed, to_display,
+                                               to_unit)
+
+        spec = atelier.to_song_spec(projet, "X", sd=self.sd, lib=self.lib,
+                                    **options)
+        jouees = [t for t in projet.tracks
+                  if any(s.cells.get(t.uid) for s in projet.sections)]
+        self.assertEqual(len(spec.tracks), len(jouees))
+        ecrit = {}
+        for piste, ecrite in zip(jouees, spec.tracks):
+            volume = ecrite.params.get("volume")
+            if volume is None:
+                ecrit[piste.uid] = (None, None)
+                continue
+            ecrit[piste.uid] = (
+                to_unit(parse_fixed(volume)) * 50.0,
+                to_display(parse_fixed(ecrite.params.get("pan") or "0"),
+                           bipolar=True))
+        return spec, ecrit
+
+    def _octets(self, projet, nom, **options):
+        """Le fichier que l'écriture pose sur la carte."""
+        spec = atelier.to_song_spec(projet, nom, sd=self.sd, lib=self.lib,
+                                    **options)
+        fait = songwriter.write_song(self.sd, spec, apply=True)
+        self.assertTrue(fait.applied, fait.error)
+        return self.sd.abs(fait.rel).read_bytes()
+
+    def test_une_console_au_neutre_ne_reporte_rien(self):
+        projet = self._projet()
+        self.assertEqual(atelier.mix_report(projet), [])
+        # Le morceau écrit est le même, à l'octet, qu'on demande le report
+        # ou non — celui d'avant ce chantier.
+        self.assertEqual(self._octets(projet, "SANS"),
+                         self._octets(projet, "AVEC", report_mix=True))
+        # Un égaliseur, une compression, un envoi, le mastering : rien de
+        # cela ne se reporte.
+        basse = self._piste(projet, "Basse")
+        tranche = projet.mix.strip(basse.uid)
+        tranche.low, tranche.comp, tranche.reverb = 3.0, 0.5, 0.4
+        projet.mix.master.drive, projet.mix.master.tone = 6.0, 0.5
+        projet.mix.space.reverb_level = -3.0
+        self.assertEqual(atelier.mix_report(projet), [])
+        self.assertEqual(self._octets(projet, "SANS"),
+                         self._octets(projet, "AVEC", report_mix=True))
+
+    def test_six_decibels_de_moins_dix_crans_de_moins(self):
+        """La loi du volume de la machine : (cran / 25)² — 40 dB par
+        décade de crans. Du cran 35, −6 dB mènent au cran 25."""
+        projet = self._projet()
+        basse = self._piste(projet, "Basse")
+        projet.mix.strip(basse.uid).gain = -6.0
+        rapport = atelier.mix_report(projet)
+        self.assertEqual([(uid, cran, place) for uid, cran, place, _p
+                          in rapport], [(basse.uid, 25, None)])
+        phrase = rapport[0][3]
+        self.assertIn(atelier.track_label(basse), phrase)
+        self.assertIn("volume 35 → 25", phrase)
+        spec, ecrit = self._ecrit(projet, report_mix=True)
+        # Le volume écrit est exact — plus fin qu'un cran ; la machine
+        # l'affiche au cran le plus proche.
+        self.assertAlmostEqual(ecrit[basse.uid][0],
+                               35.0 * 10.0 ** (-6.0 / 40.0), places=3)
+        self.assertEqual(round(ecrit[basse.uid][0]), 25)
+        self.assertEqual(ecrit[basse.uid][1], 0)
+        # Les autres pistes ne bougent pas, et le projet garde son cran 35.
+        self.assertGreaterEqual(len(ecrit), 3)
+        for uid, (volume, _place) in ecrit.items():
+            if uid != basse.uid:
+                self.assertAlmostEqual(volume, 35.0, places=3)
+        self.assertEqual(atelier.track_volume(basse), 35)
+        # Sans le demander, rien n'est reporté.
+        _spec, tel_quel = self._ecrit(projet)
+        self.assertAlmostEqual(tel_quel[basse.uid][0], 35.0, places=3)
+        # Le plan le dit, piste par piste, et dit ce qui reste ici.
+        self.assertIn(phrase, spec.summary)
+        self.assertTrue(any("Restent sur l'ordinateur" in ligne
+                            for ligne in spec.summary))
+        self.assertFalse(any("Restent sur l'ordinateur" in ligne
+                             for ligne in _spec.summary))
+
+    def test_la_marge_de_la_sortie_baisse_toutes_les_pistes(self):
+        """Un morceau composé ici part avec douze décibels de marge : sans
+        la reporter, la machine le jouerait douze décibels plus fort que le
+        studio — et saturerait."""
+        projet = self._projet(Basse="midi")
+        projet.mix.master.gain = atelier.START_MARGIN_DB
+        rapport = atelier.mix_report(projet)
+        sonnent = [t for t in projet.tracks if t.kind in ("synth", "kit")
+                   and any(s.cells.get(t.uid) for s in projet.sections)]
+        self.assertGreaterEqual(len(sonnent), 2)
+        self.assertEqual([uid for uid, _c, _p, _t in rapport],
+                         [t.uid for t in sonnent])
+        attendu = 35.0 * 10.0 ** (-12.0 / 40.0)          # 17,5
+        self.assertTrue(all(cran == 18 for _u, cran, _p, _t in rapport))
+        _spec, ecrit = self._ecrit(projet, report_mix=True)
+        for piste in sonnent:
+            self.assertAlmostEqual(ecrit[piste.uid][0], attendu, places=3)
+        # La piste MIDI sonne hors du Deluge : rien à lui reporter.
+        basse = self._piste(projet, "Basse")
+        self.assertEqual(ecrit[basse.uid], (None, None))
+
+    def test_une_place_devient_un_panoramique(self):
+        """La console place à puissance constante ; le Deluge, lui, laisse
+        la voie du côté choisi à l'unité et baisse l'autre. Le report
+        convertit : la place, 1 − la plus faible voie sur la plus forte ;
+        le volume, la plus forte."""
+        import math
+
+        projet = self._projet()
+        accords = self._piste(projet, "Accords")
+        projet.mix.strip(accords.uid).pan = 0.5
+        angle = 1.5 * math.pi / 4.0
+        fort, faible = math.sqrt(2) * math.sin(angle), \
+            math.sqrt(2) * math.cos(angle)
+        place = round(25 * (1.0 - faible / fort))               # 15
+        volume = 35.0 * 10.0 ** (20.0 * math.log10(fort) / 40.0)   # 40,0
+        self.assertEqual(place, 15)
+        rapport = atelier.mix_report(projet)
+        self.assertEqual([(uid, cran, p) for uid, cran, p, _t in rapport],
+                         [(accords.uid, round(volume), 15)])
+        self.assertIn("place 0 → +15", rapport[0][3])
+        _spec, ecrit = self._ecrit(projet, report_mix=True)
+        self.assertAlmostEqual(ecrit[accords.uid][0], volume, places=3)
+        self.assertEqual(ecrit[accords.uid][1], 15)
+        # De l'autre côté, le même chemin ; et le son garde sa place à lui.
+        from delugeapp.core import soundedit
+
+        projet.mix.strip(accords.uid).pan = -0.5
+        soundedit.set_value(accords.preset.sound, "pan", 4)
+        rapport = atelier.mix_report(projet)
+        self.assertEqual(rapport[0][2], 4 - 15)
+        self.assertIn("place +4 → -11", rapport[0][3])
+        _spec, ecrit = self._ecrit(projet, report_mix=True)
+        self.assertEqual(ecrit[accords.uid][1], -11)
+        self.assertEqual(soundedit.value(accords.preset.sound, "pan"), 4)
+        # À fond d'un côté : la butée de la machine, pas au-delà.
+        projet.mix.strip(accords.uid).pan = -1.0
+        self.assertEqual(atelier.mix_report(projet)[0][2], -21)
+        soundedit.set_value(accords.preset.sound, "pan", -10)
+        self.assertEqual(atelier.mix_report(projet)[0][2], -25)
+
+    def test_la_place_d_une_batterie_reste_sur_l_ordinateur(self):
+        projet = self._projet()
+        batterie = next(t for t in projet.tracks if t.is_drums)
+        tranche = projet.mix.strip(batterie.uid)
+        tranche.gain, tranche.pan = -3.0, 0.3
+        rapport = atelier.mix_report(projet)
+        cran = round(35.0 * 10.0 ** (-3.0 / 40.0))
+        self.assertEqual([(u, c, p) for u, c, p, _t in rapport],
+                         [(batterie.uid, cran, None)])
+        self.assertIn("sa place reste sur l'ordinateur", rapport[0][3])
+        _spec, ecrit = self._ecrit(projet, report_mix=True)
+        self.assertAlmostEqual(ecrit[batterie.uid][0],
+                               35.0 * 10.0 ** (-3.0 / 40.0), places=3)
+        self.assertEqual(ecrit[batterie.uid][1], 0)
+        self.assertEqual(atelier.track_volume(batterie), 35)
+        # Sa place seule : rien à écrire, mais c'est dit.
+        tranche.gain = 0.0
+        rapport = atelier.mix_report(projet)
+        self.assertEqual([(u, c, p) for u, c, p, _t in rapport],
+                         [(batterie.uid, None, None)])
+        self.assertIn("sa place reste sur l'ordinateur", rapport[0][3])
+
+    def test_le_silence_et_le_maximum(self):
+        projet = self._projet()
+        basse = self._piste(projet, "Basse")
+        accords = self._piste(projet, "Accords")
+        # Tout en bas de la course, la tranche se tait : le cran 0.
+        projet.mix.strip(basse.uid).gain = -60.0
+        # Douze décibels de plus depuis le cran 35 en demanderaient 70 : la
+        # machine s'arrête à 50, et le plan le dit.
+        projet.mix.strip(accords.uid).gain = 12.0
+        rapport = {uid: (cran, phrase) for uid, cran, _p, phrase
+                   in atelier.mix_report(projet)}
+        self.assertEqual(rapport[basse.uid][0], 0)
+        self.assertEqual(rapport[accords.uid][0], 50)
+        self.assertIn("le maximum de la machine", rapport[accords.uid][1])
+        self.assertNotIn("maximum", rapport[basse.uid][1])
+        _spec, ecrit = self._ecrit(projet, report_mix=True)
+        self.assertEqual(ecrit[basse.uid][0], 0.0)
+        self.assertAlmostEqual(ecrit[accords.uid][0], 50.0, places=3)
+
+    def test_une_piste_qui_ne_joue_nulle_part_n_est_pas_au_rapport(self):
+        projet = self._projet()
+        basse = self._piste(projet, "Basse")
+        projet.mix.strip(basse.uid).gain = -6.0
+        for section in projet.sections:
+            section.cells.pop(basse.uid, None)
+        self.assertEqual(atelier.mix_report(projet), [])
+
+    def test_le_morceau_ecrit_sonne_comme_la_console(self):
+        """Écrit avec le report, puis relu comme la machine le joue : chaque
+        piste sort, voie par voie, au niveau que la console lui donnait —
+        à un demi-décibel près."""
+        from delugeapp.core import daw, mixer
+
+        projet = self._projet()
+        batterie = next(t for t in projet.tracks if t.is_drums)
+        basse = self._piste(projet, "Basse")
+        accords = self._piste(projet, "Accords")
+        projet.mix.strip(batterie.uid).gain = -2.0
+        projet.mix.strip(basse.uid).gain = -6.0
+        projet.mix.strip(accords.uid).gain = -3.0
+        projet.mix.strip(accords.uid).pan = 0.4
+        projet.mix.master.gain = -9.0
+
+        def relu(nom, **options):
+            spec = atelier.to_song_spec(projet, nom, sd=self.sd,
+                                        lib=self.lib, **options)
+            fait = songwriter.write_song(self.sd, spec, apply=True)
+            morceau = daw.from_deluge(self.sd.abs(fait.rel))
+            coups = daw.sidechain_hits(morceau)
+            return [daw._track_audio(morceau, piste, self.sd, hits=coups,
+                                     raw=True)
+                    for piste in daw._sounding_tracks(morceau)]
+
+        def niveaux(audio):
+            return 10.0 * np.log10(np.mean(np.square(audio), axis=0))
+
+        sans, avec = relu("SANS"), relu("AVEC", report_mix=True)
+        jouees = [t for t in projet.tracks
+                  if any(s.cells.get(t.uid) for s in projet.sections)]
+        self.assertEqual(len(sans), len(jouees))
+        for piste, tel_quel, reporte in zip(jouees, sans, avec):
+            tranche = projet.mix.strip(piste.uid)
+            gauche, droite = mixer.pan_gains(
+                tranche.gain + projet.mix.master.gain, tranche.pan)
+            attendu = 20.0 * np.log10([gauche, droite])
+            ecart = niveaux(reporte) - niveaux(tel_quel) - attendu
+            self.assertLess(float(np.max(np.abs(ecart))), 0.5,
+                            "%s : %s" % (atelier.track_label(piste),
+                                         np.round(ecart, 2)))
 
 
 if __name__ == "__main__":

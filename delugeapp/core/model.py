@@ -1423,6 +1423,9 @@ class SynthPreset:
     folder: str = ""
     sound: Sound = field(default_factory=Sound)
     doc: DelugeDoc | None = None
+    #: D'où vient le son quand ce n'est pas d'un fichier de preset :
+    #: « morceau » pour l'instrument d'un morceau ouvert dans l'atelier.
+    origin: str = ""
 
     @classmethod
     def load(cls, path: Path) -> "SynthPreset":
@@ -1591,6 +1594,8 @@ class Kit:
     lpf_mode: str = "24dB"
     mod_fx_type: str = "none"
     doc: DelugeDoc | None = None
+    #: Comme :attr:`SynthPreset.origin`.
+    origin: str = ""
 
     @classmethod
     def from_xml(cls, el: ET.Element, dialect: str = "attr") -> "Kit":

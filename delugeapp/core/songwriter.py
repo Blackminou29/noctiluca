@@ -955,6 +955,21 @@ def _clean_notes(notes: list[Note], length: int) -> list[Note]:
     return kept
 
 
+def file_velocity(item) -> int:
+    """La vélocité d'une note ou d'un coup dans le fichier, 1 à 127.
+
+    Celle qu'il avait dans le morceau d'où il vient (``raw_velocity``), tant
+    que son pour-cent est resté le sien ; sinon le pour-cent converti. Sans
+    cela, un morceau ouvert puis récrit perdait un cran à presque toutes ses
+    notes : 64, la vélocité d'usine, fait 50 %, et 50 % refont 63.
+    """
+    percent = int(item.velocity)
+    raw = int(getattr(item, "raw_velocity", 0) or 0)
+    if raw > 0 and max(1, min(100, raw * 100 // 127)) == percent:
+        return max(1, min(127, raw))
+    return max(1, min(127, percent * 127 // 100))
+
+
 def events_to_rows(events, length: int, offset: float = 0.0
                    ) -> dict[int, list[Note]]:
     """Notes d'une partie (:class:`~delugeapp.core.accomp.NoteEvent`, en pas
@@ -969,7 +984,7 @@ def events_to_rows(events, length: int, offset: float = 0.0
     for event in events or ():
         pos = int(round((float(event.start) - offset) * STEP))
         span = max(1, int(round(float(event.length) * STEP)))
-        velocity = max(1, min(127, int(int(event.velocity) * 127 // 100)))
+        velocity = file_velocity(event)
         rows.setdefault(int(event.note), []).append(
             Note(pos=pos, length=span, velocity=velocity,
                  condition=conditions.probability_byte(
@@ -1012,11 +1027,16 @@ def pattern_rows(pattern, row_map: dict[str, int], length: int | None = None,
             # « remplissage » (conditions.probability_byte).
             condition = conditions.probability_byte(
                 getattr(step, "probability", 100) or 100)
+            # La durée exacte d'un coup lu dans un morceau, tant que sa
+            # durée en pas est restée la sienne.
+            steps_long = float(getattr(step, "length", 1) or 1)
+            exact = float(getattr(step, "span", 0.0) or 0.0)
+            if exact > 0 and max(1, int(round(exact))) == int(steps_long):
+                steps_long = exact
             rows.setdefault(int(row), []).append(Note(
                 pos=int(round((pos_steps - first) * per_step)),
-                length=max(1, int(round(float(getattr(step, "length", 1)
-                                              or 1) * per_step))),
-                velocity=max(1, min(127, int(step.velocity * 127 // 100))),
+                length=max(1, int(round(steps_long * per_step))),
+                velocity=file_velocity(step),
                 condition=condition, lift=64,
                 iterance=int(getattr(step, "iterance", 0) or 0),
                 fill=int(getattr(step, "fill", 0) or 0)))
@@ -1024,7 +1044,7 @@ def pattern_rows(pattern, row_map: dict[str, int], length: int | None = None,
     return {y: notes for y, notes in out.items() if notes}, int(length)
 
 
-def fold(rows: dict[int, list[Note]], length: int
+def fold(rows: dict[int, list[Note]], length: int, period: int = 0
          ) -> tuple[dict[int, list[Note]], int]:
     """Plus courte boucle qui rejoue exactement le clip.
 
@@ -1033,21 +1053,26 @@ def fold(rows: dict[int, list[Note]], length: int
     un clip court qui boucle, comme on les fait sur la machine. La période
     doit diviser la longueur, et aucune note ne doit en déborder ; sinon le
     clip garde sa longueur.
+
+    Les périodes essayées sont des mesures entières. ``period`` (en ticks)
+    en propose une autre d'abord — la boucle d'origine d'un clip du Deluge
+    plus court qu'une mesure, que l'atelier a déroulé : une demi-mesure
+    retrouve sa demi-mesure.
     """
-    bars = length // BAR
-    if bars <= 1 or bars * BAR != length:
-        return rows, length
     # Une itération compte les répétitions du clip : replié, il en ferait
     # quatre fois plus, et « 1 sur 2 » ne voudrait plus dire la même chose.
     last = conditions.ALWAYS + len(conditions.LEGACY_ITERANCES)
     if any(n.iterance or conditions.ALWAYS < n.condition <= last
            for notes in rows.values() for n in notes):
         return rows, length
-    for period_bars in range(1, bars):
-        if bars % period_bars:
-            continue
-        period = period_bars * BAR
-        if _repeats(rows, period, bars // period_bars):
+    periods = []
+    if 0 < int(period) < length and length % int(period) == 0:
+        periods.append(int(period))
+    bars = length // BAR
+    if bars > 1 and bars * BAR == length:
+        periods += [p * BAR for p in range(1, bars) if bars % p == 0]
+    for period in periods:
+        if _repeats(rows, period, length // period):
             folded = {y: [Note(pos=n.pos, length=n.length,
                                velocity=n.velocity, condition=n.condition,
                                lift=n.lift, iterance=n.iterance, fill=n.fill)

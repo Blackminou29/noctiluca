@@ -36,7 +36,7 @@ from . import wav
 log = logging.getLogger(__name__)
 
 __all__ = ["EXTENSIONS", "CompressedInfo", "available", "format_name",
-           "probe", "to_wav"]
+           "probe", "read", "to_wav"]
 
 #: Ce que le décodeur lit. Le M4A, l'AAC, le WMA et l'Opus restent dehors.
 EXTENSIONS = (".mp3", ".flac", ".ogg")
@@ -94,9 +94,10 @@ def probe(path: Path) -> CompressedInfo:
                           profondeur)
 
 
-def to_wav(src: Path, dst: Path) -> CompressedInfo:
-    """Décode ``src`` en WAV dans ``dst``, à ses canaux, sa fréquence et sa
-    profondeur d'origine. Lève ``ValueError`` s'il ne se décode pas."""
+def _decode(src: Path) -> tuple[CompressedInfo, np.ndarray, int]:
+    """``(en-tête, trames (n, canaux) en flottants, fréquence)`` de ``src``,
+    à ses canaux et à sa fréquence d'origine. Lève ``ValueError`` s'il ne
+    se décode pas."""
     info = probe(src)
     if not info.ok:
         raise ValueError(info.error)
@@ -111,8 +112,23 @@ def to_wav(src: Path, dst: Path) -> CompressedInfo:
         -1, son.nchannels)
     if trames.shape[0] == 0:
         raise ValueError(tr("vide"))
-    wav.write(dst, trames, son.sample_rate, info.bit_depth)
+    return info, trames, int(son.sample_rate)
+
+
+def read(src: Path) -> tuple[np.ndarray, int]:
+    """Le son de ``src`` : ``(trames (n, canaux) en flottants de 32 bits,
+    fréquence)``, à ses canaux et à sa fréquence d'origine. Lève
+    ``ValueError`` s'il ne se décode pas."""
+    _info, trames, frequence = _decode(src)
+    return trames, frequence
+
+
+def to_wav(src: Path, dst: Path) -> CompressedInfo:
+    """Décode ``src`` en WAV dans ``dst``, à ses canaux, sa fréquence et sa
+    profondeur d'origine. Lève ``ValueError`` s'il ne se décode pas."""
+    info, trames, frequence = _decode(src)
+    wav.write(dst, trames, frequence, info.bit_depth)
     log.info("%s décodé : %d trames, %d Hz, %d canal(aux), %d bits",
-             Path(src).name, trames.shape[0], son.sample_rate, son.nchannels,
+             Path(src).name, trames.shape[0], frequence, trames.shape[1],
              info.bit_depth)
     return info

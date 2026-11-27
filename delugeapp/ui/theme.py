@@ -151,6 +151,30 @@ GRID = "#23272F"
 CHROME = "#0E1218"
 CHROME_EDGE = "#1E2530"
 
+#: **Les surfaces du studio** (conception du 25 novembre 2026, §6.2) : des
+#: surfaces, pas des cadres. Trois tons — le creux d'une zone, la zone, ce
+#: qui s'y relève ; un filet clair d'un pixel en haut de chaque zone tient
+#: lieu de bordure.
+SURFACE_LO = "#10141B"
+SURFACE = "#161B24"
+SURFACE_HI = "#1D2430"
+#: Le filet du haut d'une zone, et le rayon de ses coins.
+SURFACE_EDGE = "#2E3847"
+SURFACE_RADIUS = 14
+
+#: La couleur de chacune des six étapes du studio — Idée, Développer,
+#: Structurer, Mixer, Masteriser, Sortir : les commandes de l'écran prennent
+#: celle de l'étape affichée.
+STAGE_COLORS = (PAD_AMBER, PAD_GREEN, PAD_BLUE, PAD_PURPLE, PAD_MAGENTA,
+                PAD_CYAN)
+
+#: La couleur de chaque verdict du guide (``core.guide.verdict``) : le rouge
+#: pour l'erreur probable, l'ambre pour ce qu'il demande d'écouter, le vert
+#: pour ce qu'il reconnaît voulu, le cyan pour un réglage qui n'a pas suivi.
+#: L'or reste à ce qu'il propose.
+VERDICT_COLORS = {"erreur": PAD_RED, "ecouter": PAD_AMBER,
+                  "voulu": PAD_GREEN, "reglage": PAD_CYAN}
+
 #: L'écran OLED du Deluge, tel que le guide le dessine (``figs_oled.py``).
 OLED_BG = "#04060A"
 OLED_FG = "#FFFFFF"
@@ -190,6 +214,8 @@ __all__ = [
     "PAD_OFF", "PAD_DIM", "PAD_WHITE", "PAD_ETEINT", "PAD_CYCLE",
     "CHROME", "CHROME_EDGE", "OLED_BG", "OLED_FG", "OLED_DIM", "OLED_HI",
     "OLED_EDGE",
+    "SURFACE_LO", "SURFACE", "SURFACE_HI", "SURFACE_EDGE", "SURFACE_RADIUS",
+    "STAGE_COLORS", "VERDICT_COLORS",
     "luminance", "contrast", "readable",
     "PAGE_COLORS", "page_color",
     "ACCENT", "ACCENT_2", "WASH", "WASH_2",
@@ -507,6 +533,13 @@ QFrame#Card, QFrame[card="true"], QGroupBox {
 }
 QFrame#Card:hover, QFrame[card="true"]:hover {
     border-color: ${BORDER}; border-top-color: ${BORDER_HI};
+}
+/* Le studio : une zone est déjà une surface ; un panneau posé dessus
+   n'en dessine pas une seconde — plus de boîte dans une boîte. */
+QFrame#Zone QFrame#Card, QFrame#Zone QFrame[card="true"],
+QFrame#Zone QFrame#Card:hover, QFrame#Zone QFrame[card="true"]:hover {
+    background: transparent;
+    border: none;
 }
 QFrame#Tile, QFrame[tile="true"] {
     background-color: ${PANEL};

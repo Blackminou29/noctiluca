@@ -41,6 +41,12 @@ class NoteEvent:
     un pourcentage (1 à 100), comme dans :class:`~delugeapp.core.rhythm.Step`.
     ``probability`` (pour cent), ``iterance`` et ``fill`` sont la condition
     de la note sur la machine (:mod:`.conditions`).
+
+    ``raw_velocity`` est la vélocité de la note **dans le fichier** (1 à
+    127) quand elle vient d'un morceau du Deluge : le pour-cent n'en a pas
+    la finesse, et 64 serait récrit 63. Elle ne vaut que tant que
+    ``velocity`` lui correspond — une force changée dans l'atelier l'emporte
+    (:func:`.songwriter.file_velocity`). 0 : aucune.
     """
 
     start: float
@@ -50,6 +56,7 @@ class NoteEvent:
     probability: int = 100
     iterance: int = 0
     fill: int = 0
+    raw_velocity: int = 0
 
 
 #: Rythmes d'accords : ``(début, durée)`` en pas, pour une mesure.

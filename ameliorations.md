@@ -36,6 +36,17 @@ Jamais essayés : la désinstallation ; le refus quand l'application est ouverte
 
 * **Une troisième langue** : l'allemand ou le japonais, où la communauté du Deluge est importante. Le guide des traducteurs est écrit (`CONTRIBUTING.md`) ; il manque quelqu'un qui joue du Deluge dans cette langue.
 
+### 3.5 La refonte : ce qui reste
+
+Les chantiers 1 — le studio et son guide — et 2 — mixer, masteriser, sortir — sont faits (REPRISE §3 unsexagies et duosexagies), **non commités**. Reste **3. le reste de l'application dans le nouveau dessin** (la colonne de douze pages ramenée à cinq, les autres pages). Le README et ses captures décrivent encore l'atelier en cinq étapes : à reprendre à la fin, avec les captures du nouvel écran. Chaque décision prise pour toi est dans `docs/superpowers/decisions/` — un document par chantier, chaque décision avec ce qu'elle coûte si elle est fausse.
+
+Relevé pendant le chantier 2, à décider avec toi :
+
+* **Composer déjà équilibré.** Les morceaux que l'application compose partent déséquilibrés (la basse 10 à 14 dB sous la batterie en médiane, sur 66 morceaux) ; le guide le répare en trois gestes à l'étape Mixer. Poser l'équilibre dès la composition serait mieux.
+* **Le rendu d'une piste demande beaucoup de mémoire** : jusqu'à 1,7 Go le temps du calcul pour une piste de trois minutes (mesuré sur ton brouillon), parce que l'écoute calcule le son d'un seul tenant. Un morceau de dix minutes en demanderait trois fois plus ; en cas de manque, le calcul devrait s'arrêter sur un message, sans rien abîmer — non essayé. Remède : rendre par tranches.
+* **À 980 px de large**, la rangée des tranches de la console défile un peu même avec trois pistes : le volet de gauche garde sa largeur.
+* **Le hasard d'une voix se tire du nom du son** : un son sans nom ne sonne pas tout à fait pareil à la page Morceaux et à l'atelier, ni en français et en anglais.
+
 ---
 
 ## 4. Ce que les essais du 9 novembre ont laissé ouvert
@@ -62,5 +73,16 @@ Jamais essayés : la désinstallation ; le refus quand l'application est ouverte
   * **Une surface et ses boutons** : [Apprendre un bouton], le poser sur « Fréquence du filtre » ; ton Takeover est en Pickup, le bouton doit croiser la valeur avant de la prendre.
   * **Deux surfaces sur deux pistes** : SHIFT + SELECT ▸ MIDI ▸ MIDI-Follow ▸ Channel ▸ Channel Track 1 et 2, laisser la carte se synchroniser, puis « La piste 1 » et « La piste 2 » dans la fiche.
   * **Avec Live** : un port en boucle (outils de Windows MIDI Services, ou loopMIDI) doit paraître dans la grille ; y brancher le clavier, le choisir comme entrée dans Live.
+* **Mixer, masteriser, sortir** (27 novembre) — rien de ce chantier n'a été **entendu**, tout est mesuré :
+  * **Écouter le studio** : une boucle à l'étape Mixer, les curseurs, la réverbération et l'écho, la pompe ; puis les propositions du guide — « Équilibré » sonne-t-il équilibré, « Une répartition légère » ouvre-t-elle le mélange ? À l'étape Masteriser : [Deluge] contre [Nette], le ton, la colle, « Atteindre -14 LUFS ».
+  * **Le fichier fini** : [Exporter le morceau fini…], puis l'écouter ailleurs — un téléphone, une voiture.
+  * **Sur la machine** : un morceau composé dans l'atelier, écrit avec [Reporter le mixage sur le Deluge] cochée (elle l'est d'office). Ses volumes sont divisés par deux au cran de la machine, pour les douze décibels de marge : sature-t-il encore, sonne-t-il trop bas à côté de tes autres morceaux ? Sans ce report, le calcul le donne 6 à 13 dB au-dessus de la pleine échelle.
+  * **La place d'une batterie** ne se reporte pas (un kit n'a pas de panoramique d'ensemble dans le morceau écrit) : à savoir.
+* **Le studio** (25 novembre), sur la machine :
+  * **Un morceau retouché** : ouvrir un morceau de la carte à l'étape Idée, corriger une note au volet Notes, [Écrire le morceau] — une copie retouchée, « NOM 2 » —, la charger sur le Deluge : elle doit sonner comme l'original, à cette note près.
+  * **Une gamme réglée** par le guide (carte « Réglage » d'un morceau resté en do majeur d'usine, SONG050 par exemple) : dans la copie, en mode gamme, la fenêtre d'un clip peut se trouver décalée d'une octave au plus — à regarder.
+  * **Un morceau 3.0.4 rebâti** : ouvrir un ancien morceau (firmware officiel), lui ajouter une section, écrire : le morceau rebâti doit garder ses sons — son arrangement en mode arrangeur, lui, n'est pas repris.
+  * **Un clip rallongé** qui porte une automation, dans une copie retouchée : la courbe tient sa dernière valeur sur la partie ajoutée — à entendre.
+  * **L'écoute des morceaux anciens** a changé (les conversions de la machine sont appliquées à la lecture : SONG049, FM sans filtres, +5,3 dB ; les morceaux arpégés — Calm Down, Truc 1, SONG027) : comparer à la machine.
 * **Relectures** : le manuel devant la machine (surtout la partie III), et l'anglais par quelqu'un qui joue du Deluge en anglais.
 * **Rappels** : *Display Param* est peut-être resté allumé (MIDI-Follow ▸ Display Param). Sur la carte restent, de nos essais : `SONGS/Cool1 DAW.XML` et `SAMPLES/RESAMPLE/ESSAI SIDECHAIN/output_000.wav`. Sur le PC, dans `Desktop\musique\Cool1 — pour le DAW` : les trois sets Live de l'essai. Sur le Deluge, SETTINGS ▸ MIDI ▸ Clock ▸ Output est sur ON, et le firmware est la 1.3.0 corrigée ; l'officiel est rangé dans `_BACKUP/firmware-20261109-111704` de la copie de travail. `C:\Users\sebas\dfw` (≈ 2 Go) sert encore si les relecteurs de #5276 demandent une retouche ; à supprimer ensuite.

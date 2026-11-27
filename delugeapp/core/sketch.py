@@ -148,10 +148,13 @@ class Sketch:
 
 
 def plan(genre: str, arp: bool | None = None,
-         melody: bool = True) -> list[Section]:
-    """Les sections du modèle du genre, avec les parties qu'elles jouent."""
+         melody: bool = True, template=None) -> list[Section]:
+    """Les sections du modèle du genre, avec les parties qu'elles jouent.
+    ``template`` — ``((nom, mesures), …)`` — impose un autre modèle que
+    celui du genre."""
     key = str(genre or "").strip().lower()
-    template = ARRANGEMENTS.get(key, ARRANGEMENTS["techno"])
+    if template is None:
+        template = ARRANGEMENTS.get(key, ARRANGEMENTS["techno"])
     with_arp = accomp.genre_styles(key)[2] if arp is None else bool(arp)
     out: list[Section] = []
     start = 0

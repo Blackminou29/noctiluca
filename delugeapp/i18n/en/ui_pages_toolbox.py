@@ -160,9 +160,8 @@ TEXTS = {
     "Gammes, tempos, roue de Camelot et valeurs du Deluge":
         "Scales, tempos, Camelot wheel and Deluge values",
     "Gammes et accords": "Scales and chords",
-    "Choisissez un accord : ses notes s'allument sur le clavier. Les "
-    "accords d'un morceau se choisissent dans l'atelier, à l'étape "
-    "Style.":
-        "Choose a chord: its notes light up on the keyboard. A song's "
-        "chords are chosen in the studio, at the Style step.",
+    "Choisissez un accord : ses notes s'allument sur le clavier. Les accords "
+    "d'un morceau se choisissent dans l'atelier, à l'étape Idée.":
+        "Choose a chord: its notes light up on the keyboard. A song's chords "
+        "are chosen in the studio, at the Idea step.",
 }

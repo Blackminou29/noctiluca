@@ -27,7 +27,7 @@ from ..i18n import tr
 
 log = logging.getLogger(__name__)
 
-__all__ = ["export_song", "export_insert"]
+__all__ = ["export_song", "export_insert", "export_patch"]
 
 
 def _replaceable(card, name: str, written: dict | None) -> tuple[str, str]:
@@ -50,7 +50,7 @@ def _replaceable(card, name: str, written: dict | None) -> tuple[str, str]:
 
 def export_song(parent, ctx, build: Callable, default_name: str,
                 say: Callable[[str], None],
-                written: dict | None = None) -> str:
+                written: dict | None = None, preface: str = "") -> str:
     """Construit, fait nommer, confirme puis écrit un morceau.
 
     :param build: ``build(carte) -> SongSpec`` ; une ``ValueError`` y porte
@@ -59,6 +59,8 @@ def export_song(parent, ctx, build: Callable, default_name: str,
     :param written: morceaux que l'appelant a écrits, chemin -> empreinte
         (``atelier.Project.written``). Si le nom choisi en désigne un que la
         carte garde tel quel, l'application propose de le remplacer.
+    :param preface: ce qu'il faut savoir avant de lire le plan — qu'un
+        morceau de la carte est rebâti, et pourquoi ; il ouvre la question.
     :returns: le chemin relatif écrit, ou ``""`` si rien ne l'a été.
     """
     from ..core import songwriter
@@ -114,7 +116,8 @@ def export_song(parent, ctx, build: Callable, default_name: str,
                        "fichier existant n'est remplacé."))
         answer = QMessageBox.question(
             parent, tr("Écrire le morceau"),
-            plan.text() + "\n\n" + question,
+            (preface + "\n\n" if preface else "") + plan.text() + "\n\n"
+            + question,
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.Yes)
         if answer != QMessageBox.StandardButton.Yes:
@@ -142,9 +145,71 @@ def export_song(parent, ctx, build: Callable, default_name: str,
     return done.rel
 
 
+def export_patch(parent, ctx, build_patch: Callable,
+                 say: Callable[[str], None], note: str = "") -> str:
+    """Écrit la copie retouchée d'un morceau de la carte : plan montré,
+    confirmé, puis écrit. ``note`` : ce qu'il faut savoir de plus avant de
+    confirmer — que le mixage de la console n'y est pas reporté ; elle
+    ferme le plan.
+
+    Le morceau d'origine n'est jamais touché : le plan
+    (:func:`delugeapp.core.songpatch.plan`) décrit un fichier **nouveau**,
+    numéroté comme le fait la machine, identique à l'original octet pour
+    octet sauf les clips retouchés — le plan en porte la preuve, et un plan
+    qui ne l'a pas passée ne s'écrit pas.
+
+    :param build_patch: ``build_patch(carte) -> Patch`` ; une ``ValueError``
+        y porte un message destiné à l'utilisateur.
+    :returns: le chemin relatif écrit, ou ``""``.
+    """
+    from ..core import songpatch
+
+    card = ctx.sd_or_warn(parent, write=True)
+    if card is None:
+        return ""
+    try:
+        patch = build_patch(card)
+    except ValueError as exc:
+        say(tr("Morceau impossible à retoucher : %s.") % exc)
+        return ""
+    except Exception as exc:  # noqa: BLE001 - rempart, cf. SPEC §6.3
+        log.exception("plan du morceau retouché impossible")
+        say(tr("Morceau impossible à retoucher : %s") % exc)
+        return ""
+    if not patch.ok:
+        say(tr("Morceau impossible à retoucher : %s.") % patch.error)
+        return ""
+    if getattr(ctx.settings, "confirm_writes", True):
+        answer = QMessageBox.question(
+            parent, tr("Écrire la copie retouchée"),
+            patch.text() + ("\n\n" + note if note else "") + "\n\n"
+            + tr("Écrire cette copie sur la carte ? Le morceau d'origine "
+                 "reste tel quel."),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes)
+        if answer != QMessageBox.StandardButton.Yes:
+            say(tr("Rien n'a été écrit."))
+            return ""
+    done = songpatch.write(card, patch, apply=True)
+    if not done.applied:
+        say(tr("Morceau non écrit : %s.") % done.error)
+        return ""
+    try:
+        from ..core.scan import index_songs
+
+        index_songs(card, ctx.lib, [card.abs(done.rel)])
+    except Exception:  # noqa: BLE001 - l'index se rattrapera à l'analyse
+        log.exception("indexation du morceau impossible")
+    say(tr("Copie retouchée écrite : %s. Chargez-la sur le Deluge ; "
+           "l'original reste tel quel.") % done.rel)
+    return done.rel
+
+
 def export_insert(parent, ctx, build_plan: Callable,
-                  say: Callable[[str], None]) -> str:
+                  say: Callable[[str], None], note: str = "") -> str:
     """Complète un morceau de la carte : plan montré, confirmé, puis écrit.
+    ``note`` : ce qu'il faut savoir de plus avant de confirmer ; elle ferme
+    le plan.
 
     Le morceau d'origine n'est jamais touché : le plan
     (:func:`delugeapp.core.songinsert.plan_insert`) décrit un fichier
@@ -176,9 +241,9 @@ def export_insert(parent, ctx, build_plan: Callable,
     if getattr(ctx.settings, "confirm_writes", True):
         answer = QMessageBox.question(
             parent, tr("Compléter le morceau"),
-            plan.text() + "\n\n" + tr("Écrire cette nouvelle version sur la "
-                                       "carte ? Le morceau d'origine n'est "
-                                       "pas touché."),
+            plan.text() + ("\n\n" + note if note else "") + "\n\n"
+            + tr("Écrire cette nouvelle version sur la carte ? Le morceau "
+                 "d'origine n'est pas touché."),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.Yes)
         if answer != QMessageBox.StandardButton.Yes:

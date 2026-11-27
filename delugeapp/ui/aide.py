@@ -362,17 +362,48 @@ EXPLICATIONS: dict[str, dict[str, str]] = {
                               "écrit y est rangé tel quel — sons, clips, "
                               "sections. En rouvrir un le remet dans "
                               "l'atelier ; la carte n'est pas touchée"),
-        "@_listen_song_button": N_("Joue huit mesures du passage le plus "
-                                   "plein du morceau, les pistes muettes en "
-                                   "moins — en boucle si « En boucle » est "
-                                   "allumé ; rien n'est écrit"),
-        "@_mute_button": N_("Fait taire la piste choisie à l'écoute de "
-                            "l'ordinateur — section, extrait, clip « avec le "
-                            "morceau » ; un second clic la rend. Le morceau "
-                            "écrit sur la carte garde toutes ses pistes"),
-        "@_solo_button": N_("N'écoute que la piste choisie ; un second clic "
-                            "rend les autres. Pour l'oreille seulement : le "
-                            "morceau écrit n'en tient pas compte"),
+        "@_listen_song_button": N_("Joue la section choisie dans la grille "
+                                   "du morceau — huit mesures au plus, les "
+                                   "pistes muettes en moins —, en boucle si "
+                                   "« En boucle » est allumé ; sans morceau, "
+                                   "les accords du style. Espace fait de "
+                                   "même, sauf à l'étape Développer, où il "
+                                   "joue le clip ou le son affiché ; rien "
+                                   "n'est écrit"),
+        "@_open_recent_button": N_("Ouvre dans l'atelier le morceau choisi "
+                                   "dans la liste : ses pistes, ses clips, "
+                                   "ses sons et ses sections deviennent ceux "
+                                   "du projet ; un double-clic sur son nom "
+                                   "fait de même. Rien n'est modifié sur la "
+                                   "carte"),
+        "@_notes_tab": N_("Le volet des notes de la piste choisie : ses "
+                          "clips, le rouleau ou la grille de batterie, les "
+                          "variations"),
+        "@_sound_tab": N_("Le volet du son de la piste choisie : l'écouter, "
+                          "en changer, le nuancer, régler son volume"),
+        "@_spectrum_tab": N_("Le volet du spectre : ce que chaque piste "
+                             "occupe, du grave à l'aigu, et en ambre la bande "
+                             "où deux pistes se recouvrent"),
+        "@_strip_tab": N_("Le volet de la tranche choisie : sa place, son "
+                          "égaliseur, sa compression, la pompe, ses envois "
+                          "vers la réverbération et l'écho. Un clic sur le "
+                          "nom d'une tranche l'ouvre"),
+        "@_whole_button": N_("Joue le morceau entier, section après "
+                             "section, depuis le début de la section "
+                             "choisie — avec le mixage et le mastering. "
+                             "Espace l'arrête"),
+        "@_measure_button": N_("Mesure le morceau entier, tel qu'il sortira : "
+                               "son niveau moyen (LUFS), sa crête vraie, sa "
+                               "plage de niveaux et son équilibre du grave à "
+                               "l'aigu. Quand le mixage change, la mesure se "
+                               "refait"),
+        "@_reference_button": N_("Choisit un morceau fini que vous aimez, en "
+                                 "fichier audio : son niveau et son équilibre "
+                                 "s'affichent à côté des vôtres, pour "
+                                 "comparer. Rien n'en est copié"),
+        "@_reference_clear_button": N_("Retire le morceau de référence : il "
+                                       "ne reste que les mesures de votre "
+                                       "morceau"),
         "@_volume": N_("Le niveau de la piste dans le morceau, au cran de la "
                        "machine (0 à 50) : celui du son pour un synthé, celui "
                        "du kit pour une batterie. Il s'entend dès l'écoute "
@@ -390,12 +421,13 @@ EXPLICATIONS: dict[str, dict[str, str]] = {
         "@_loop_section_button": N_("L'écoute tourne en boucle jusqu'à "
                                     "« Arrêter » (Espace) : la section repart "
                                     "à son début, en mesure. Éteint, elle "
-                                    "joue une fois — le même réglage qu'à "
-                                    "l'étape Clips"),
+                                    "joue une fois — le même réglage que "
+                                    "dans la barre du morceau"),
         "@_context_button": N_("Écoute le clip avec les autres pistes : "
-                               "celles de la première section où il joue, ou "
-                               "de la section choisie à l'étape Structure. "
-                               "Éteint, le clip joue seul"),
+                               "celles de la première section où il joue — "
+                               "ou, s'il ne joue nulle part, de la section "
+                               "choisie dans la grille du morceau. Éteint, "
+                               "le clip joue seul"),
         "@_empty_clip_button": N_("Un clip sans note, de la longueur choisie "
                                   "à côté, à dessiner dans la grille"),
         "@_copy_clip_button": N_("Une copie du clip choisi, ajoutée à la "
@@ -413,8 +445,6 @@ EXPLICATIONS: dict[str, dict[str, str]] = {
         "@_copy_section_button": N_("Ajoute juste après la section choisie sa "
                                     "copie — même durée, mêmes clips, nom "
                                     "numéroté —, à faire varier"),
-        "@_prev_button": N_("Revient à l'étape d'avant ; rien de ce que vous "
-                            "avez fait ne se perd"),
         "@_next_button": N_("Passe à l'étape suivante du morceau ; toutes "
                             "restent ouvertes, dans l'ordre que vous "
                             "voulez"),
@@ -508,24 +538,42 @@ EXPLICATIONS: dict[str, dict[str, str]] = {
                             "à l'endroit que vous choisirez — hors de la "
                             "carte : une piste par piste, la batterie en "
                             "piste 10, le nom des sections en repères"),
-        "@_audio_button": N_("Calcule le morceau entier, tel que "
-                             "l'ordinateur l'entend, et l'écrit en WAV "
-                             "24 bits à l'endroit que vous choisirez — le "
-                             "mélange, et à la demande une piste par "
-                             "fichier, de même gain : glissées ensemble "
-                             "dans un DAW, elles redonnent le mélange. Rien "
-                             "n'est écrit sur la carte"),
-        "@_write_button": N_("**Écrit sur la carte.** Crée dans SONGS un "
-                             "morceau neuf : une section du Deluge par "
-                             "section du projet, leurs clips, leurs "
-                             "répétitions et l'arrangement complet. ")
-                          + _PLAN,
-        "@_complete_button": N_("**Écrit sur la carte.** Écrit une nouvelle "
-                                "version du morceau d'origine (« Cool1 5 » "
-                                "après « Cool1 4 ») qui le contient octet pour "
-                                "octet, plus vos pistes, vos clips et vos "
-                                "sections neuves ; l'original n'est pas "
-                                "touché. Le plan est montré avant d'écrire"),
+        "@_export_button": N_("Écrit le morceau fini — mixé et masterisé, "
+                              "tel que vous l'entendez ici — dans un fichier "
+                              "WAV, à l'endroit que vous choisirez, hors de "
+                              "la carte. Le morceau est mesuré d'abord : son "
+                              "plan dit sa durée, son niveau, sa crête, et "
+                              "les pistes muettes, qui n'y seront pas"),
+        "@_export_bits": N_("La finesse du fichier fini : 24 bits pour le "
+                            "garder, l'envoyer, le publier ; 16 bits pour un "
+                            "CD ou un appareil qui ne lit que cela — un "
+                            "souffle imperceptible y remplace alors l'erreur "
+                            "d'arrondi (le bruit de dispersion)"),
+        "@_export_stems": N_("Ce qui s'écrit à côté du morceau : rien ; ou "
+                             "une piste par fichier, pour la retravailler "
+                             "dans un autre logiciel — mixée (sa tranche et "
+                             "ses retours, sans le mastering) ou brute "
+                             "(telle que le Deluge la joue, avant la "
+                             "console)"),
+        "@_report_check": N_("Le morceau écrit pour le Deluge emporte le "
+                             "mixage de la console : le niveau de chaque "
+                             "tranche et la marge de la sortie deviennent le "
+                             "volume de la piste, sa place son panoramique. "
+                             "Sans cela, la machine jouerait le morceau "
+                             "comme si la console était au neutre. "
+                             "L'égaliseur, la compression, les retours et le "
+                             "mastering restent sur l'ordinateur"),
+        "@_write_button": N_("**Écrit sur la carte.** Écrit le morceau dans "
+                             "SONGS, toujours dans un fichier nouveau. Un "
+                             "morceau composé ici s'écrit en entier : "
+                             "sections, clips, répétitions, arrangement. Un "
+                             "morceau ouvert depuis la carte s'écrit de la "
+                             "façon la plus fidèle qui dise tout ce que vous "
+                             "y avez fait — copie retouchée, version "
+                             "complétée ou morceau rebâti —, annoncée "
+                             "au-dessus du bouton. Le plan est montré avant "
+                             "d'écrire ; le morceau d'origine n'est jamais "
+                             "remplacé"),
         "@_root": N_("Tonique du morceau : accords, basse et mélodie restent "
                      "dans sa gamme"),
         "@_scale": N_("Gamme du morceau ; le morceau écrit la donne au mode "
@@ -545,7 +593,8 @@ EXPLICATIONS: dict[str, dict[str, str]] = {
                          "ou une piste CV vers un modulaire"),
         "@_new_part": N_("Ce que jouera la piste ajoutée"),
         "@_add_track_button": N_("Ajoute la piste au projet, avec un son du "
-                                 "style et un premier clip  (rien n'est "
+                                 "style et un premier clip, qu'elle joue "
+                                 "dans la section choisie  (rien n'est "
                                  "écrit sur la carte)"),
         "@_remove_track_button": N_("Retire la piste choisie du projet, et "
                                     "ses cases de toutes les sections"),

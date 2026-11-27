@@ -45,7 +45,7 @@ __all__ = [
     "APP_NAME", "APP_ORG", "CONFIG_ENV",
     "LEGACY_APP_NAME", "LEGACY_APP_ORG", "LEGACY_CONFIG_ENV",
     "CONFIG_DIR", "SETTINGS_PATH", "DB_PATH", "LOG_PATH", "HUB_PATH",
-    "DEFAULT_BACKUP_DIR", "Settings", "AppContext",
+    "GUIDE_PATH", "DEFAULT_BACKUP_DIR", "Settings", "AppContext",
     "load_settings", "save_settings", "ensure_config_dir",
     "config_impose", "chemin_actuel", "REPRISES",
     "INTERFACE_LEVELS", "normalize_level",
@@ -191,6 +191,9 @@ DB_PATH: Path = CONFIG_DIR / "library.db"
 LOG_PATH: Path = CONFIG_DIR / "app.log"
 #: Les branchements du hub MIDI (:mod:`delugeapp.core.midihub`).
 HUB_PATH: Path = CONFIG_DIR / "hub.json"
+#: Ce que le guide du studio a appris de l'utilisateur
+#: (:mod:`delugeapp.core.guide.memory`) : des comptes, aucune note.
+GUIDE_PATH: Path = CONFIG_DIR / "guide.json"
 DEFAULT_BACKUP_DIR: Path = CONFIG_DIR / "backups"
 
 

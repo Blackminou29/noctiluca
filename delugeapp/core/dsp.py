@@ -3589,3 +3589,244 @@ def _compressor_loop(xl, xr, a, r, thresh_db, fraction, hpf_a, er, volume,
         rms = math.log(level if level > 1.0 else 1.0)
         start = stop
     return rms
+
+
+# --------------------------------------------------------------------------- #
+# La sortie, par tranches
+# --------------------------------------------------------------------------- #
+#
+# Le moteur de mixage (:mod:`.mixer`) calcule le son par tranches, en avance
+# sur la lecture : la sortie de la machine doit s'y reprendre où elle s'est
+# arrêtée — au milieu d'un de ses blocs de 128 échantillons s'il le faut.
+# Son état : l'enveloppe, la mesure (``rms``, ``mean``), la dernière valeur
+# de travail de la saturation de chaque voie, la mémoire du passe-haut de
+# détection, le niveau en rampe, l'avancée dans le bloc, l'incrément de la
+# rampe, l'énergie cumulée du bloc.
+
+_ST_STATE, _ST_RMS, _ST_MEAN, _ST_LAST_L, _ST_LAST_R, _ST_MEM_L, _ST_MEM_R, \
+    _ST_LEVEL_L, _ST_LEVEL_R, _ST_POS, _ST_INC_L, _ST_INC_R, _ST_TOTAL \
+    = range(13)
+
+
+@_Boucle
+def _compressor_stream(xl, xr, a, r, thresh_db, fraction, hpf_a, er, volume,
+                       wet, dry, base_gain, grid, st, out_l, out_r):
+    """:func:`_compressor_loop`, repris où ``st`` le dit et arrêté où le
+    signal s'arrête."""
+    n = len(xl)
+    top, bottom = Q31 - 1.0, -Q31
+    scale = 32768.0 / 16.0           # >> (3 + 1)
+    state = st[0]
+    rms = st[1]
+    mean = st[2]
+    last_l = st[3]
+    last_r = st[4]
+    mem_l = st[5]
+    mem_r = st[6]
+    level_l = st[7]
+    level_r = st[8]
+    pos = int(st[9])
+    inc_l = st[10]
+    inc_r = st[11]
+    total = st[12]
+    blend = wet < Q31 - 1.0
+    i = 0
+    while i < n:
+        if pos == 0:
+            # Un bloc commence : ``updateER``, sur la mesure du précédent.
+            over = rms - thresh_db
+            if over < 0.0:
+                over = 0.0
+            k = a if over > state else r
+            state = over + math.exp(k * BLOCK) * (state - over)
+            gain = math.exp(base_gain + er - state * fraction)
+            if gain > 31.0:
+                gain = 31.0
+            target = gain * volume
+            inc_l = float(int((target - math.floor(level_l / 256.0))
+                              / BLOCK)) * 256.0
+            inc_r = float(int((target - math.floor(level_r / 256.0))
+                              / BLOCK)) * 256.0
+            total = 0.0
+        stop = i + BLOCK - pos
+        if stop > n:
+            stop = n
+        for j in range(i, stop):
+            level_l += inc_l
+            work = xl[j] * level_l * 16.0 / Q32 * 8.0
+            work = top if not work <= top else (
+                bottom if work < bottom else work)
+            work += Q31
+            cx = work / 33554432.0
+            ix = int(cx)
+            if ix > 127:
+                ix = 127
+            fx = cx - ix
+            cy = last_l / 67108864.0
+            iy = int(cy)
+            if iy > 63:
+                iy = 63
+            fy = cy - iy
+            row = grid[iy]
+            v1 = row[ix] + (row[ix + 1] - row[ix]) * fx
+            row = grid[iy + 1]
+            v2 = row[ix] + (row[ix + 1] - row[ix]) * fx
+            yl = (v1 + (v2 - v1) * fy) * scale
+            last_l = work
+            if blend:
+                yl = (yl * wet / Q32 + xl[j] * dry / Q32) * 2.0
+            out_l[j] = yl
+            level_r += inc_r
+            work = xr[j] * level_r * 16.0 / Q32 * 8.0
+            work = top if not work <= top else (
+                bottom if work < bottom else work)
+            work += Q31
+            cx = work / 33554432.0
+            ix = int(cx)
+            if ix > 127:
+                ix = 127
+            fx = cx - ix
+            cy = last_r / 67108864.0
+            iy = int(cy)
+            if iy > 63:
+                iy = 63
+            fy = cy - iy
+            row = grid[iy]
+            v1 = row[ix] + (row[ix + 1] - row[ix]) * fx
+            row = grid[iy + 1]
+            v2 = row[ix] + (row[ix + 1] - row[ix]) * fx
+            yr = (v1 + (v2 - v1) * fy) * scale
+            last_r = work
+            if blend:
+                yr = (yr * wet / Q32 + xr[j] * dry / Q32) * 2.0
+            out_r[j] = yr
+            d = (yl - mem_l) * hpf_a / Q31
+            low = d + mem_l
+            mem_l = low + d
+            hl = abs(yl - low)
+            d = (yr - mem_r) * hpf_a / Q31
+            low = d + mem_r
+            mem_r = low + d
+            hr = abs(yr - low)
+            s = hl if hl > hr else hr
+            total += math.floor(s * s / Q32)
+        pos += stop - i
+        i = stop
+        if pos == BLOCK:
+            # Le bloc est fini : ``calcRMS``.
+            ns = 2.0 * BLOCK
+            mean = ((total / Q31) / ns * ns + mean) / (1.0 + ns)
+            level = Q31 * math.sqrt(mean)
+            rms = math.log(level if level > 1.0 else 1.0)
+            pos = 0
+    st[0] = state
+    st[1] = rms
+    st[2] = mean
+    st[3] = last_l
+    st[4] = last_r
+    st[5] = mem_l
+    st[6] = mem_r
+    st[7] = level_l
+    st[8] = level_r
+    st[9] = pos
+    st[10] = inc_l
+    st[11] = inc_r
+    st[12] = total
+
+
+def _compressor_resume(x, a, r, thresh_db, fraction, hpf_a, er, volume, wet,
+                       dry, base_gain, st, out) -> None:
+    """:func:`_compressor_stream` sans numba : chaque morceau de bloc d'un
+    coup, comme :func:`_compressor_blocks`."""
+    n = x.shape[1]
+    i = 0
+    while i < n:
+        pos = int(st[_ST_POS])
+        if pos == 0:
+            st[_ST_STATE] = _envelope(
+                st[_ST_STATE], max(0.0, st[_ST_RMS] - thresh_db), a, r,
+                BLOCK)
+            gain = min(math.exp(base_gain + er - st[_ST_STATE] * fraction),
+                       31.0)
+            target = gain * volume
+            for inc, level in ((_ST_INC_L, _ST_LEVEL_L),
+                               (_ST_INC_R, _ST_LEVEL_R)):
+                st[inc] = float(int((target - math.floor(st[level] / 256.0))
+                                    / BLOCK)) * 256.0
+            st[_ST_TOTAL] = 0.0
+        stop = min(n, i + BLOCK - pos)
+        count = stop - i
+        steps = np.arange(1, count + 1, dtype=np.float64)
+        heard = []
+        for c, (inc, level, last, mem) in enumerate((
+                (_ST_INC_L, _ST_LEVEL_L, _ST_LAST_L, _ST_MEM_L),
+                (_ST_INC_R, _ST_LEVEL_R, _ST_LAST_R, _ST_MEM_R))):
+            ramp = st[level] + st[inc] * steps
+            st[level] = float(ramp[-1])
+            y, st[last] = tanh_antialiased(x[c, i:stop] * ramp * 16.0 / Q32,
+                                           3, st[last])
+            if wet < Q31 - 1.0:
+                y = (y * wet / Q32 + x[c, i:stop] * dry / Q32) * 2.0
+            out[c, i:stop] = y
+            if hpf_a > 0.0:
+                high = np.empty(count)
+                memory = st[mem]
+                for j in range(count):
+                    d = (y[j] - memory) * hpf_a / Q31
+                    low = d + memory
+                    memory = low + d
+                    high[j] = y[j] - low
+                st[mem] = memory
+                heard.append(np.abs(high))
+            else:
+                heard.append(np.abs(y))
+        s = np.maximum(heard[0], heard[1])
+        st[_ST_TOTAL] += float(np.sum(np.floor(s * s / Q32)))
+        st[_ST_POS] = pos + count
+        i = stop
+        if st[_ST_POS] == BLOCK:
+            ns = 2.0 * BLOCK
+            st[_ST_MEAN] = ((st[_ST_TOTAL] / Q31) / ns * ns
+                            + st[_ST_MEAN]) / (1.0 + ns)
+            st[_ST_RMS] = math.log(max(Q31 * math.sqrt(st[_ST_MEAN]), 1.0))
+            st[_ST_POS] = 0.0
+
+
+class OutputStage:
+    """:func:`output_stage`, rendu par tranches : :meth:`process` reçoit la
+    suite du mélange (``(2, n)``, échelle entière), de la longueur qu'on
+    veut, et rend la suite de la sortie (pleine échelle 1). Bout à bout, les
+    tranches font le son qu'aurait rendu :func:`output_stage` d'un seul
+    tenant — à ceci près que rien n'y est jamais « le dernier bloc » : un
+    bloc incomplet attend sa suite au lieu de se clore."""
+
+    def __init__(self, compressor: MasterCompressor | None = None) -> None:
+        comp = compressor or MasterCompressor()
+        self._constants = _compressor_constants(comp)
+        self._base_gain = comp.base_gain
+        (_a, _r, _thresh, _fraction, _hpf, er, volume, _wet,
+         _dry) = self._constants
+        gain = min(math.exp(comp.base_gain + er), 31.0)
+        current = math.floor(gain * volume) * 256.0
+        self._st = np.zeros(13)
+        self._st[_ST_LAST_L] = self._st[_ST_LAST_R] = Q31
+        self._st[_ST_LEVEL_L] = self._st[_ST_LEVEL_R] = current
+
+    def process(self, stereo) -> np.ndarray:
+        x = np.asarray(stereo, dtype=np.float64)
+        n = x.shape[-1]
+        out = np.empty((2, n))
+        if n == 0:
+            return out
+        (a, r, thresh_db, fraction, hpf_a, er, volume, wet,
+         dry) = self._constants
+        if compiled():
+            _compressor_stream(
+                np.ascontiguousarray(x[0]), np.ascontiguousarray(x[1]), a, r,
+                thresh_db, fraction, hpf_a, er, volume, wet, dry,
+                self._base_gain, _tanh_grid(), self._st, out[0], out[1])
+        else:
+            _compressor_resume(x, a, r, thresh_db, fraction, hpf_a, er,
+                               volume, wet, dry, self._base_gain, self._st,
+                               out)
+        return out * (128.0 / Q31)

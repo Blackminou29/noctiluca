@@ -7,6 +7,10 @@ Trois backends, choisis automatiquement dans cet ordre :
   * ``none``        : silencieux mais non bloquant (l'interface continue de
     fonctionner, la position avance comme si le son était joué).
 
+On lui donne un fichier, un tableau — entier, ou qui s'allonge
+(:meth:`Player.play_stream`) — ou une **source** qui fabrique le son à
+mesure (:meth:`Player.play_source`) : le moteur de mixage du studio.
+
 La classe :class:`Player` est sûre vis-à-vis des threads : deux verrous sont
 utilisés, ``_api_lock`` pour les appels PortAudio (jamais pris par le callback)
 et ``_state_lock`` pour l'état partagé avec le callback. L'ordre d'acquisition
@@ -22,6 +26,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections import deque
 from pathlib import Path
 
 import numpy as np
@@ -99,6 +104,14 @@ class Player:
     (WAV 16 bits temporaire), sinon un backend muet mais non bloquant.
     """
 
+    #: Une source se tire par blocs de 2 048 trames (46 ms), avec trois
+    #: blocs d'avance sur ce qui sort : assez pour qu'un calcul qui traîne
+    #: ne s'entende pas, assez peu pour qu'un geste s'entende aussitôt.
+    SOURCE_BLOCK = 2048
+    SOURCE_AHEAD = 3
+    #: Ce qu'on attend, au plus, le fil d'une source qu'on arrête (s).
+    SOURCE_JOIN = 1.0
+
     def __init__(self) -> None:
         self._api_lock = threading.RLock()      # protège les appels PortAudio
         self._state_lock = threading.RLock()    # partagé avec le callback
@@ -123,6 +136,22 @@ class Player:
         self._max_ch_cache: dict[int | None, int] = {}
         #: Lectures jouées en silence, faute de sortie audio.
         self.silent_plays = 0
+        #: La source en cours (:meth:`play_source`) ; ce qu'elle a déjà
+        #: rendu attend dans une file que le rappel de PortAudio vide.
+        self._source = None
+        #: Le numéro de la lecture d'une source : un fil resté pris dans une
+        #: lecture d'avant ne nourrit pas la suivante.
+        self._ticket = 0
+        self._queue: deque = deque()
+        self._queue_offset = 0      # ce qui est déjà sorti du premier bloc
+        self._queued = 0            # trames en attente
+        self._source_done = False   # la source a dit qu'elle n'a plus rien
+        self._source_out = 0        # trames sorties
+        self._source_ch = 2
+        self._feeder: threading.Thread | None = None
+        #: Rappels servis de silence, faute de son prêt, depuis le début de
+        #: la source en cours.
+        self.underruns = 0
         self._backend = self._pick_backend()
         atexit.register(self._shutdown)
 
@@ -181,7 +210,7 @@ class Player:
         with self._state_lock:
             if not self._playing:
                 return False
-            if self._backend == "sounddevice":
+            if self._backend == "sounddevice" or self._source is not None:
                 return True
             if self._loop or self._streaming:
                 return True
@@ -257,6 +286,7 @@ class Player:
     def play_file(self, path: Path, loop: bool = False) -> None:
         """Joue un fichier audio. N'échoue jamais bruyamment."""
         p = Path(path)
+        self._stop_source()
         try:
             if self._backend == "winsound":
                 self._play_file_winsound(p, loop)
@@ -278,6 +308,7 @@ class Player:
     def play_array(self, data: np.ndarray, sample_rate: int,
                    loop: bool = False) -> None:
         """Joue un tableau numpy (float dans [-1, 1] ou entier)."""
+        self._stop_source()
         with self._state_lock:
             self._streaming = False
         try:
@@ -394,8 +425,206 @@ class Player:
         with self._state_lock:
             self._streaming = False
 
+    # -- lecture d'une source ----------------------------------------------
+
+    def play_source(self, source, sample_rate: int = DEFAULT_SR) -> bool:
+        """Joue une **source** — un objet dont ``read(n)`` rend la suite du
+        son, ``(n, 2)`` en flottants, ou ``None`` quand il n'y en a plus :
+        le moteur de mixage, qui fabrique le son pendant qu'on règle la
+        console.
+
+        Un fil tire la source avec trois blocs d'avance ; le rappel de
+        PortAudio ne fait que copier ce qui est prêt, et sort du silence —
+        compté dans :attr:`underruns` — si la source a pris du retard. Sans
+        sortie audio, elle est tirée au rythme de l'horloge, pour que
+        l'écran suive. Rend faux, sans rien jouer, quand la sortie ne sait
+        pas (``winsound`` joue un fichier entier ; PortAudio refuse
+        d'ouvrir) : l'appelant calcule alors le passage avant de le jouer
+        (:meth:`play_array`)."""
+        if self._backend == "winsound" \
+                or not callable(getattr(source, "read", None)):
+            return False
+        sr = int(sample_rate) if int(sample_rate) > 0 else DEFAULT_SR
+        self._stop_source()
+        with self._api_lock:
+            heard = self._backend == "sounddevice"
+            channels = self._output_channels(2) if heard else 2
+            if heard:
+                # Ouvrir un flux prend 0,2 s : celui qui est là ressert,
+                # s'il convient.
+                if (self._stream_sr, self._stream_ch, self._stream_dev) \
+                        == (sr, channels, self._device_index):
+                    self._stop_stream_only()
+                else:
+                    self._close_stream()
+            with self._state_lock:
+                ticket = self._ticket       # neuf : l'arrêt l'a avancé
+                self._data = None
+                self._loop = False
+                self._streaming = False
+                self._source = source
+                self._source_done = False
+                self._source_ch = channels
+                self.underruns = 0
+                self._sr = sr
+                self._start_time = time.monotonic()
+                self._playing = True
+                if not heard:
+                    self.silent_plays += 1
+            if heard:
+                # L'avance d'abord : le premier rappel ne sort pas du
+                # silence.
+                while self._feed_once(source, ticket):
+                    pass
+                if not self._open_source_stream(sr, channels):
+                    self._stop_source()
+                    with self._state_lock:
+                        self._playing = False
+                    return False
+            thread = threading.Thread(target=self._feed,
+                                      args=(source, ticket, heard),
+                                      name="source-audio", daemon=True)
+            with self._state_lock:
+                self._feeder = thread
+            thread.start()
+        return True
+
+    def source_position(self) -> int:
+        """Les trames de la source en cours déjà sorties ; 0 sans source."""
+        with self._state_lock:
+            return int(self._source_out)
+
+    def _feed_once(self, source, ticket: int) -> bool:
+        """Tire un bloc de la source si la file en manque ; rend vrai s'il
+        en a tiré un."""
+        with self._state_lock:
+            if self._source_done \
+                    or self._queued >= self.SOURCE_AHEAD * self.SOURCE_BLOCK:
+                return False
+            channels = self._source_ch
+        block = self._read_source(source, self.SOURCE_BLOCK)
+        if block is not None:
+            block = _fit_channels(block, channels)
+        with self._state_lock:
+            if self._ticket != ticket:
+                return False            # une autre lecture a commencé
+            if block is None:
+                self._source_done = True
+                return False
+            self._queue.append(block)
+            self._queued += block.shape[0]
+            return True
+
+    @staticmethod
+    def _read_source(source, frames: int) -> np.ndarray | None:
+        """``frames`` trames de la source, ou ``None`` si elle n'a plus rien
+        — ou si elle lève : une source en panne se tait, elle ne fait pas
+        tomber le fil qui la tire."""
+        try:
+            data = source.read(frames)
+            if data is None:
+                return None
+            block = _as_frames(data)
+        except Exception:      # noqa: BLE001
+            log.exception("la source audio a levé : la lecture s'arrête")
+            return None
+        return block if block.shape[0] else None
+
+    def _feed(self, source, ticket: int, heard: bool) -> None:
+        """Le fil d'une source : il tient la file pleine — ou, sans sortie,
+        tire la source au rythme de l'horloge."""
+        while True:
+            if heard:
+                self._feed_once(source, ticket)
+                with self._state_lock:
+                    alive = self._ticket == ticket and not self._source_done
+            else:
+                alive = self._pull_silently(source, ticket)
+            if not alive:
+                return
+            time.sleep(0.005)
+
+    def _pull_silently(self, source, ticket: int) -> bool:
+        """Sans sortie : tire de la source ce que l'horloge a laissé passer,
+        et l'oublie. Rend faux quand elle a fini."""
+        with self._state_lock:
+            due = int((time.monotonic() - self._start_time) * self._sr) \
+                - self._source_out
+        while due > 0:
+            frames = min(due, self.SOURCE_BLOCK)
+            block = self._read_source(source, frames)
+            with self._state_lock:
+                if self._ticket != ticket:
+                    return False
+                if block is None:
+                    self._playing = False
+                    return False
+                self._source_out += frames
+            due -= frames
+        return True
+
+    def _copy_source(self, outdata, frames: int) -> bool:
+        """Le rappel de PortAudio, pour une source : copie ce qui est prêt,
+        complète de silence. Rend vrai quand la source a fini et que tout
+        est sorti. Appelé sous ``_state_lock``."""
+        vol = np.float32(self._volume)
+        filled = 0
+        while filled < frames and self._queue:
+            block = self._queue[0]
+            take = min(frames - filled, block.shape[0] - self._queue_offset)
+            outdata[filled:filled + take, :] = \
+                block[self._queue_offset:self._queue_offset + take] * vol
+            filled += take
+            self._queue_offset += take
+            if self._queue_offset == block.shape[0]:
+                self._queue.popleft()
+                self._queue_offset = 0
+        self._queued -= filled
+        self._source_out += filled
+        if filled < frames:
+            outdata[filled:, :] = 0.0
+            if self._source_done:
+                return True
+            self.underruns += 1
+        return False
+
+    def _open_source_stream(self, sr: int, channels: int) -> bool:
+        """Lance le flux PortAudio d'une source — celui qui est ouvert, ou
+        un neuf ; faux si PortAudio refuse. Appelé sous ``_api_lock``."""
+        try:
+            if self._stream is None:
+                self._stream = _sd.OutputStream(
+                    samplerate=sr, channels=channels, dtype="float32",
+                    device=self._device_index, callback=self._callback,
+                    finished_callback=self._on_finished)
+                self._stream_sr = sr
+                self._stream_ch = channels
+                self._stream_dev = self._device_index
+            self._stream.start()
+        except Exception as exc:
+            log.warning("Flux audio impossible pour une source : %s", exc)
+            self._close_stream()
+            return False
+        return True
+
+    def _stop_source(self) -> None:
+        """Arrête la source en cours, s'il y en a une : son fil ne la tire
+        plus — on l'attend une seconde au plus —, la file est vidée."""
+        with self._state_lock:
+            thread = self._feeder
+            self._feeder = None
+            self._ticket += 1
+            self._source = None
+            self._source_out = 0
+            self._queue.clear()
+            self._queue_offset = 0
+            self._queued = 0
+        if thread is not None:
+            thread.join(self.SOURCE_JOIN)
+
     def stop(self) -> None:
         """Arrête immédiatement la lecture et libère les ressources."""
+        self._stop_source()
         with self._api_lock:
             if self._backend == "sounddevice":
                 self._close_stream()
@@ -417,6 +646,8 @@ class Player:
         with self._state_lock:
             if not self._playing:
                 return 0.0
+            if self._source is not None:
+                return float(self._source_out) / float(self._sr)
             if self._backend == "sounddevice":
                 if self._sr <= 0:
                     return 0.0
@@ -495,6 +726,18 @@ class Player:
         """Callback PortAudio : ne prend que ``_state_lock`` (jamais bloquant)."""
         if status:
             log.debug("état du flux audio : %s", status)
+        over = False
+        with self._state_lock:
+            from_source = self._source is not None and self._playing
+            if from_source:
+                # Une source : son fil a préparé le son, on le copie.
+                over = self._copy_source(outdata, frames)
+                if over:
+                    self._playing = False
+        if from_source:
+            if over:
+                raise _sd.CallbackStop()
+            return
         done = False
         with self._state_lock:
             data = self._data
@@ -531,13 +774,21 @@ class Player:
         with self._state_lock:
             self._playing = False
 
+    @staticmethod
+    def _hush(stream) -> None:
+        """Fait taire un flux tout de suite. ``stop`` laisse finir ce qui
+        attend dans ses tampons — 0,2 s mesurés, que l'interface passait à
+        attendre à chaque arrêt et à chaque écoute relancée ; ``abort`` les
+        jette (9 ms)."""
+        (getattr(stream, "abort", None) or stream.stop)()
+
     def _stop_stream_only(self) -> None:
         """Arrête le flux sans le fermer (réutilisation immédiate)."""
         stream = self._stream
         if stream is None:
             return
         try:
-            stream.stop()
+            self._hush(stream)
         except Exception as exc:
             log.debug("stop du flux : %s", exc)
             self._close_stream()
@@ -552,7 +803,7 @@ class Player:
         if stream is None:
             return
         try:
-            stream.stop()
+            self._hush(stream)
         except Exception as exc:
             log.debug("arrêt du flux : %s", exc)
         try:

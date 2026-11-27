@@ -16,7 +16,7 @@ Son nom est celui d'un plancton de la mer, *Noctiluca scintillans* : la nuit, il
 
 ## Ce que fait l'application {#ce-que-fait}
 
-- **Composer** dans l'atelier, en cinq étapes — un style, des sons, des clips, une structure, puis le Deluge : un morceau entier, joué en direct sur la machine, écrit en morceau neuf, ou ajouté à un des vôtres dans une nouvelle version.
+- **Composer** dans l'atelier, en six étapes — une idée, la développer, la structurer, la mixer, la masteriser, la sortir —, avec un guide qui lit le morceau et dit ce qui accroche : un morceau composé selon un genre, ou une boucle faite sur le Deluge et menée au bout, dans une nouvelle version.
 - **Créer des sons** : des presets de synthé par genre musical, des kits de batterie tirés de votre bibliothèque, à essayer aussitôt dans le morceau en cours.
 - **Parcourir la carte** : les échantillons avec leur forme d'onde, leur tempo et leur tonalité ; les presets de synthé avec leurs oscillateurs, filtres et modulations ; les kits rangée par rangée ; les morceaux, clip par clip.
 - **Écouter** chaque son d'un clic — calculé par l'ordinateur, ou joué par le Deluge lui-même s'il est branché.
@@ -27,8 +27,8 @@ L'application s'adresse autant à qui découvre le Deluge qu'au producteur aguer
 
 ## Ce qu'elle ne fait pas {#ce-quelle-ne-fait-pas}
 
-- Elle **ne remplace pas le séquenceur** du Deluge : l'atelier compose, vous choisissez, variez et dessinez la batterie ; le jeu note à note reste celui de la machine.
-- Elle **ne réécrit jamais un morceau** existant : le format est trop riche pour qu'une relecture-réécriture soit sûre. Elle en crée de nouveaux, à côté. Seule exception, à votre demande : une version que l'atelier a écrite lui-même et que rien n'a changée depuis (voir [Le Deluge](#atelier-ecrire)).
+- Elle **ne remplace pas le séquenceur** du Deluge : l'atelier compose, vous choisissez, variez et retouchez à la souris ; le jeu, lui, reste celui de la machine.
+- Elle **ne remplace jamais un morceau** existant : une nouvelle version s'écrit toujours à côté. Retouchée ou complétée, elle garde l'original octet pour octet ; rebâtie, elle ne garde que ce que l'atelier sait lire, et le dit avant d'écrire. Seule exception, à votre demande : une version que l'atelier a écrite lui-même et que rien n'a changée depuis (voir [6. Sortir](#atelier-ecrire)).
 - Elle **ne peut pas charger un preset sur la machine à distance** : aucun message MIDI ne le permet. Le Deluge joue toujours l'instrument sélectionné sur lui.
 - Elle n'a besoin **ni d'Internet, ni d'un compte** : tout se passe sur votre ordinateur. Elle ne va sur le réseau que si vous le lui demandez : pour savoir s'il existe une nouvelle version d'elle-même, ou pour chercher et télécharger le firmware du Deluge ([Mettre le firmware à jour](#firmware)).
 
@@ -270,11 +270,11 @@ Les écritures de l'application mettent l'index à jour d'elles-mêmes, comme le
 1. **Indiquez la carte.** Si l'application vous a proposé une carte détectée, acceptez. Sinon, sur l'accueil, [Indiquer le dossier] mène aux réglages : désignez la racine de la carte — ou, si votre Deluge a le firmware 1.3, branchez-le et créez la copie de travail (voir [Créer la copie de travail](#creer-copie)).
 2. **Lisez-la.** Sur l'accueil, [Analyser la carte]. La barre d'état montre l'avancement ; la première lecture prend quelques minutes sur une grosse carte.
 3. **Sauvegardez.** Si le bandeau « À faire maintenant » le propose, suivez-le : [Sauvegarder] mène à l'onglet des sauvegardes de la page Santé, où [Sauvegarder maintenant] copie vos morceaux, presets et kits en moins d'une seconde.
-4. **Composez un morceau.** Sur l'accueil, [Créer un morceau] ouvre l'atelier sur sa première étape. Choisissez un genre — Techno, par exemple —, puis [Composer le morceau] : batterie, basse, accords et mélodie sont prêts, avec la structure du genre.
-5. **Écoutez-le.** [Écouter un extrait], en haut de l'atelier, joue son passage le plus plein. [[Espace]] arrête.
-6. **Affinez-le, étape par étape.** [Étape suivante] mène aux sons — [Écouter le son], [Autre son] —, puis aux clips — un clic dans la grille de la batterie ajoute un coup —, puis à la structure.
+4. **Composez un morceau.** Sur l'accueil, [Créer un morceau] ouvre l'atelier sur sa première étape, [Idée]. Choisissez un genre — Techno, par exemple —, puis [Composer le morceau] : batterie, basse, accords et mélodie sont prêts, avec la structure du genre.
+5. **Écoutez-le.** Le pad vert, en haut de l'atelier, joue la section choisie dans la grille du morceau. [[Espace]] arrête.
+6. **Affinez-le, étape par étape.** À l'étape [Développer], un clic sur le nom d'une piste montre ses notes — un clic dans la grille de la batterie ajoute un coup — et, au volet [Son], son son : [Écouter le son], [Autre son]. Le guide, à droite, dit ce qui accroche ; [Étape suivante] mène à la structure.
 7. **Changez un son.** Ouvrez le [Générateur](app:Generator), choisissez un genre et un rôle — Basse —, [Générer], puis [Essayer dans l'atelier] : le son prend la basse de votre morceau.
-8. **Écrivez-le pour le Deluge.** Dernière étape, [Deluge] : [Écrire le morceau]. Il part sur la carte ; chargez-le sur la machine et appuyez sur PLAY.
+8. **Écrivez-le pour le Deluge.** Dernière étape, [Sortir] : [Écrire le morceau]. Il part sur la carte ; chargez-le sur la machine et appuyez sur PLAY.
 9. **Branchez le Deluge.** Câble USB, et la pastille « Deluge » de la barre du haut passe à l'or puis au vert. Le chapitre [Brancher le Deluge](#brancher) dit les deux réglages à faire une fois sur la machine.
 
 !!! astuce F1, partout
@@ -297,7 +297,7 @@ Quatre portes, chacune à la couleur de la page où elle mène :
 
 | Porte | Où elle mène |
 |---|---|
-| [Créer un morceau] | l'[atelier](#atelier), sur sa première étape : un style, puis le morceau entier, composé en une seconde |
+| [Créer un morceau] | l'[atelier](#atelier), sur sa première étape : un genre, puis le morceau entier, composé en une seconde |
 | [Créer un son] | le [générateur](#generateur), sur son onglet des presets de synthé |
 | [Continuer un morceau du Deluge] | le choix d'un morceau de la carte — les derniers reçus du Deluge en tête —, qui s'ouvre dans l'atelier |
 | [Explorer mes sons] | la bibliothèque, en commençant par les échantillons |
@@ -357,34 +357,92 @@ En mode avancé, les dix dossiers qui contiennent le plus d'échantillons, regro
 
 # Atelier {#atelier page=Atelier}
 
-> Composer un morceau en cinq étapes — un style, des sons, des clips, une structure, puis le Deluge —, ou compléter un morceau commencé sur la machine.
+> Du premier motif au morceau fini, en six étapes — une idée, la développer, la structurer, la mixer, la masteriser, la sortir —, avec un guide qui lit votre morceau et dit ce qui accroche.
 
-[[figure atelier | Les cinq étapes de l'atelier, la grille des sections, et les trois chemins vers le Deluge. | Style ; le genre, le tempo, la tonalité et les parties : un clic compose le morceau entier ; Sons ; un son par piste, à écouter, à changer, à nuancer ; Clips ; ce que joue chaque piste, ses variations, la batterie dessinée au clic ; Structure ; les sections, et le clip que chaque piste y joue ; Deluge ; le morceau écrit sur la carte, ou le vôtre complété ; La grille des sections ; une rangée par piste, une colonne par section, une lettre par clip — une case éteinte se tait ; Jouer sur le Deluge ; en direct, dans le clip que suit MIDI Follow, calé sur sa mesure ; Écrire le morceau ; un morceau neuf dans SONGS, sections et arrangement compris ; Compléter le morceau ; une nouvelle version du vôtre, l'original intact]]
+[[figure atelier | Le studio : ses six étapes, le morceau toujours en vue, le plan de travail et le guide. | Idée ; une boucle du Deluge, ou un modèle composé selon un genre ; Développer ; piste par piste : ses notes, puis son son ; Structurer ; la boucle devient des sections ; Mixer ; la console, et les cinq points du guide ; Masteriser ; le son d'ensemble : niveau, couleur, crêtes ; Sortir ; un fichier audio fini, et le morceau du Deluge ; Le morceau ; une rangée par piste, une colonne par section, les notes de chaque clip en miniature ; Le plan de travail ; ce que demande l'étape affichée — ici, le rouleau d'un clip ; Le guide ; ce qu'il a lu, ce qui accroche, ce qu'il propose : à écouter avant de garder]]
 
-## Les cinq étapes {#atelier-etapes}
+## L'écran et ses six étapes {#atelier-etapes}
 
-La page suit l'ordre du travail. En haut, la **barre des étapes** : [Style], [Sons], [Clips], [Structure] et [Deluge], chacune un pad numéroté à sa couleur. Un clic ouvre une étape ; celles que vous avez franchies restent allumées. En bas, [Étape précédente] et [Étape suivante] font le même chemin pas à pas, et une ligne dit ce qu'on fait à l'étape affichée.
+L'atelier tient en un écran, comme un studio : **le morceau**, toujours en vue, en haut ; **le plan de travail**, dessous, qui change avec l'étape ; **le guide**, à droite. Au-dessus, la barre du morceau et le ruban des étapes.
 
-Rien n'oblige à suivre l'ordre : toutes les étapes restent ouvertes, et l'on revient sur un son après avoir travaillé la structure. Tant qu'aucun morceau n'est composé, les étapes 2 à 5 le disent — « Pas encore de morceau » — et proposent les deux façons de commencer : [Composer un morceau], qui ramène au style, et [Ouvrir un morceau du Deluge…].
+**La barre du morceau** porte ce qui vaut à toute étape :
 
-L'en-tête porte six commandes, valables à toute étape :
+- le **pad vert** joue la section choisie dans la grille du morceau — huit mesures au plus, les pistes muettes en moins ; tant qu'aucun morceau n'est composé, il joue les accords du style ;
+- le **carré** coupe l'écoute, et arrête un calcul en cours : rien ne part après lui. [[Espace]] fait de même, et relance l'écoute : la section choisie — ou, à l'étape Développer, le clip ou le son affiché ;
+- le **pad de la boucle**, allumé d'office, fait tourner l'écoute jusqu'à l'arrêt : elle repart à son début, en mesure. Éteint, elle joue une fois ;
+- l'**écran**, au milieu, dit le morceau en cours : d'où il vient, son genre ou son nom, sa tonalité, sa longueur et sa durée ;
+- les **deux flèches** défont et refont. La première revient sur le dernier geste — un son changé, un coup dessiné, un clip supprimé, une piste ou une section retirée, une correction du guide, et même un morceau recomposé —, la seconde le rejoue. [[Ctrl+Z]] et [[Ctrl+Y]] font de même ; l'infobulle de chaque flèche dit quel geste elle défait. Ce qui est déjà écrit sur la carte, lui, ne se défait pas ;
+- [Morceau] ouvre un menu de deux entrées : [Ouvrir un morceau du Deluge…] (voir [Ouvrir un morceau du Deluge, et le finir](#atelier-completer)) et [Brouillons…] (voir [Les brouillons](#atelier-brouillons)).
 
-- [Ouvrir un morceau du Deluge…] ouvre un morceau de la carte dans l'atelier (voir [Ouvrir un morceau du Deluge, et le compléter](#atelier-completer)) ;
-- [Brouillons…] ouvre la liste des morceaux de l'atelier gardés sur l'ordinateur (voir [Les brouillons](#atelier-brouillons)) ;
-- [Écouter un extrait] joue huit mesures du passage le plus plein du morceau ;
-- le **carré** coupe l'écoute, et arrête un calcul en cours : rien ne part après lui. [[Espace]] fait de même, et relance l'écoute de ce que montre l'étape : le son, le clip, la section — aux deux autres, un extrait du morceau, ou ses accords tant qu'il n'est pas composé ;
-- les **deux flèches** défont et refont. La première revient sur le dernier geste — un son changé, un coup dessiné, un clip supprimé, une piste ou une section retirée, et même un morceau recomposé —, la seconde le rejoue. [[Ctrl+Z]] et [[Ctrl+Y]] font de même ; l'infobulle de chaque flèche dit quel geste elle défait. Ce qui est déjà écrit sur la carte, lui, ne se défait pas.
+**Le ruban des étapes** les montre dans l'ordre du travail : [Idée], [Développer], [Structurer], [Mixer], [Masteriser] et [Sortir], chacune un pad numéroté à sa couleur, reliées par un trait d'or. Un clic ouvre une étape. Sous son nom, une ligne dit où elle en est — « House · 123 BPM · La mineur », « 1 point à voir », « 6 sections · 3 min 45 », « 3 points sur 5 », « -14,1 LUFS · prêt » —, et une étape faite porte une coche. Les commandes de l'écran prennent la couleur de l'étape affichée.
 
-Son sous-titre dit le morceau en cours : son genre, sa tonalité, sa longueur et sa durée. Jusqu'à l'écriture, **rien n'est écrit sur la carte** : l'atelier compose même sans carte, et ne la demande que pour écrire, ou pour bâtir un kit avec vos échantillons.
+Rien n'oblige à suivre l'ordre : toutes les étapes restent ouvertes, et l'on revient sur un son après avoir travaillé la structure. Tant qu'aucun morceau n'est composé, les étapes 2 à 6 le disent — « Pas encore de morceau » — et proposent les deux façons de commencer : [Composer un morceau], qui ramène à l'idée, et [Ouvrir un morceau du Deluge…].
+
+Jusqu'à l'écriture, **rien n'est écrit sur la carte** : l'atelier compose même sans carte, et ne la demande que pour écrire, pour ouvrir un de ses morceaux, ou pour bâtir un kit avec vos échantillons.
 
 !!! astuce Reprendre où l'on en était
     L'accueil s'en souvient : sa porte [Créer un morceau] devient [Reprendre le morceau], qui ramène à l'étape où vous étiez. Le morceau en cours survit aussi à la fermeture de l'application, et au changement de langue qui la relance : il est gardé sur l'ordinateur, et l'atelier le rouvre au lancement suivant, à la même étape.
 
-## 1. Le style {#atelier-style}
+## Le morceau, toujours en vue {#atelier-morceau}
 
-À gauche, les vingt-deux **genres** du générateur, un pad chacun ; l'infobulle décrit le caractère du genre et sa plage de tempo. En choisir un place le tempo au milieu de cette plage, et coche l'arpège quand le genre en a l'habitude. Recliquer le genre en cours ne défait rien.
+La zone **Le morceau** montre le morceau entier, comme la grille du Deluge : **une rangée par piste, une colonne par section**. Chaque case est le clip que la piste joue dans la section, à la couleur de sa partie : ses **notes en miniature**, et sa lettre. Une case éteinte, la piste se tait. Les clips repris d'un morceau de la carte portent un coin clair. En tête de la zone, des pastilles disent la longueur et la durée du morceau, et le nombre de ses sections.
 
-L'étape montre toujours **le style du morceau en cours** — repris au lancement, rouvert d'un brouillon ou rendu par les flèches, il y remet son genre, son tempo, sa tonalité et ses parties. Un morceau déjà composé garde son tempo quand vous essayez un autre genre : c'est la prochaine composition qui prendra celui du genre, à moins que vous ne régliez le compteur entre-temps — la ligne du bas le dit. Pour un morceau venu de la carte, qui ne dit pas son genre, le pad choisi devient le sien : ses sons et ses clips neufs en seront.
+- Un clic sur **une case** ouvre son clip dans le plan de travail, au volet Notes de l'étape Développer. À l'étape Structurer, il change le clip que la piste joue là (voir [3. Structurer](#atelier-structure)). Un **clic droit** ouvre la liste des clips de la piste — d'où ils viennent, leur longueur — et le silence.
+- Un clic sur **le nom d'une piste** la choisit : le plan de travail montre ses clips et son son.
+- Un clic sur **l'en-tête d'une section** la choisit : c'est elle que joue le pad vert de la barre.
+- Tant que le morceau n'a qu'une section, une colonne en pointillé — « la suite du morceau » — mène à l'étape Structurer, où la boucle devient des sections.
+
+Devant le nom de chaque piste, **son pad d'écoute**, comme la colonne de pads de la machine : allumé, la piste s'entend. Un clic l'éteint — la piste se tait, ses cases s'estompent —, un second la rend ; un clic droit, ou Maj+clic, l'**isole** : elle joue seule. Après le nom, les touches **M** — muette — et **S** — seule — font de même. Tout cela ne vaut que pour l'écoute de l'ordinateur : le morceau écrit sur la carte garde toutes ses pistes.
+
+En tête de la zone, un menu et deux boutons ajoutent ou retirent une piste : la **partie** qu'elle jouera, puis [Ajouter] — avec un son dans le style et un premier clip, qu'elle joue aussitôt dans la section choisie — ou [Retirer], qui retire la piste choisie, et ses cases de toutes les sections. Au niveau simple, la nature suit la partie : un kit pour la batterie, un synthé du Deluge pour le reste ; en mode avancé, un second menu la choisit — kit, synthé, MIDI ou CV.
+
+Sous la grille, une ligne rappelle ce que fait un clic à l'étape affichée ; les infobulles le disent aussi, endroit par endroit. Dans une fenêtre basse, la grille serre ses rangées pour laisser sa place au plan de travail.
+
+## Le guide {#atelier-guide}
+
+Le guide lit votre morceau comme le ferait un musicien assis à côté de vous : il entend son ton, ses accords, ses motifs, la façon dont il est joué, puis dit **ce qui accroche** — sans prendre un choix pour une faute. Il se refait à chaque geste.
+
+**Ce qu'il a lu** tient en quelques pastilles, en tête du panneau : le ton qu'il entend — qui n'est pas toujours la gamme réglée sur la machine —, le tempo, le jeu — « jeu calé » sur la grille, ou « joué à la main » — et le nombre de pistes. Le rouleau dore la tonique de ce ton-là.
+
+**Ses constats** viennent ensuite, une carte chacun, les plus pressants d'abord. Chaque carte porte un verdict :
+
+| Verdict | Ce qu'il veut dire |
+|---|---|
+| **Erreur probable**, en rouge | tout plaide la faute : une note isolée hors du ton, une note effleurée, un double déclenchement |
+| **À écouter**, en ambre | le doute : cela frotte, mais ce peut être un choix — à vous de trancher, à l'oreille |
+| **Voulu**, en vert | ce qu'un contrôle naïf prendrait pour une faute, et qui n'en est pas : le guide nomme le procédé — une figure transposée, une note de passage, un clip joué à la main |
+| **Réglage**, en cyan | rien à corriger dans les notes : un réglage du morceau à accorder avec elles — la gamme d'usine, jamais réglée sur la machine |
+
+Il regarde la gamme réglée, les notes hors du ton, deux versions d'un même degré qui sonnent ensemble — un Fa contre un Fa dièse —, la basse contre l'accord, les notes effleurées, les doubles déclenchements, les notes hors de la grille, la couture de la boucle, le registre de chaque partie, et la durée des sections. Seize notes d'un même ostinato font un constat, pas seize. Un morceau qui sort souvent du ton parle un langage, et la même note étrangère à trois endroits est une couleur : le guide n'y voit plus d'erreur probable, seulement des passages à écouter. De même, quatre notes très brèves dans un clip sont pour lui une manière de jouer — des notes d'ornement —, pas des pads effleurés.
+
+Sur une carte :
+
+- un clic la choisit : sa piste et son clip s'ouvrent au volet Notes, **les notes en cause cerclées**, et la piste contre laquelle elles frottent dessinée en filigrane ;
+- [Tel quel] joue le passage comme il est ; à côté, un bouton par correction — « Jouer Si », « Retirer la note » — joue le passage **ainsi corrigé, sur une copie** : rien ne change tant que vous n'avez rien gardé. « Mon avis : » dit laquelle le guide choisirait, et pourquoi ;
+- le bouton d'or — « Garder », suivi du nom de la correction écoutée — l'applique au morceau ; les flèches de la barre la défont ;
+- [C'est voulu] dit au guide que ce n'est pas une erreur : la carte s'en va, il n'en parlera plus dans ce morceau, **et s'en souviendra pour les suivants** — ce que vous dites vouloir, il cesse peu à peu de le relever. Sur un constat « voulu », le bouton se lit [Compris] : il range la remarque ;
+- [Pourquoi ?] déplie ses raisons : ce qui fait douter, et ce qui plaide pour un choix.
+
+**Ses propositions**, sous les constats, portent une pastille d'or : ce qui manque à l'étape affichée, et de quoi l'entendre. À l'étape Développer : une partie absente — batterie, basse, accords, mélodie —, composée sur les accords lus dans le morceau ; des variations, quand chaque piste n'a qu'un clip ; une suite de quatre accords, pour sortir d'une boucle d'une mesure. À l'étape Structurer : la structure du genre, pour une boucle d'une seule section ; une entrée et une sortie allégées, quand tout joue partout. Chaque proposition offre jusqu'à trois variantes, qui s'écoutent avec le morceau, sur une copie ; le bouton d'or garde celle que vous avez écoutée, et les flèches la retirent.
+
+**Aux étapes Mixer et Masteriser**, le guide ne lit plus les notes : il **mesure le son**. En tête du panneau, une liste nomme ce qu'il regarde — cinq points pour le mixage, trois pour le mastering —, chacun avec sa marque : une **coche verte**, le point est réglé ; un **rond plein**, il est à voir — ambre pour « à écouter », rouge pour une erreur probable — ; un **cercle vide**, il n'est pas encore mesuré. Un clic sur un point à voir amène sa carte sous les yeux. Tant que les points attendent leur mesure, une ligne, sous la liste, dit ce que fait le guide — « Je mesure le mélange » —, ou ce qu'il attend de vous. Le détail est aux deux étapes : [Les cinq points du guide](#atelier-points-mixage) et [Les trois points du guide](#atelier-points-mastering).
+
+Quand rien n'accroche, le guide le dit, et vous laisse continuer. Au pied du panneau, « Ensuite : » annonce ce qui vient, et [Étape suivante] y mène.
+
+La flèche, en tête du panneau, le replie en une languette au bord de l'écran, pour laisser la place au plan de travail ; un clic sur la languette le rouvre. Dans une fenêtre étroite, il est replié d'office et s'ouvre par-dessus le plan de travail.
+
+!!! retenir Le guide propose, vous décidez
+    Il ne corrige rien de lui-même et n'écrit rien sur la carte. Ses règles sont celles de la théorie musicale, des motifs de votre morceau, et de ce que vous lui avez dit vouloir : aucun service en ligne, aucun compte. Sa mémoire — vos « C'est voulu » — est un petit fichier, `guide.json`, dans le dossier de configuration de l'application.
+
+## 1. L'idée {#atelier-style}
+
+Un morceau commence de deux façons, et l'étape leur ouvre deux portes.
+
+**Partir d'une boucle du Deluge.** La liste montre les huit morceaux les plus récents de la carte, les derniers reçus du Deluge en tête — ce que vous venez d'enregistrer sur la machine est sans doute ce sur quoi vous travaillez. [Ouvrir ce morceau], ou un double-clic sur son nom, ouvre le morceau choisi ; [Ouvrir un morceau du Deluge…] les montre tous ; [Brouillons…] rouvre un morceau gardé sur l'ordinateur. La suite est dite plus bas : [Ouvrir un morceau du Deluge, et le finir](#atelier-completer). Sans carte, la porte dit où l'indiquer ; la seconde reste ouverte.
+
+**Composer un modèle.** À gauche, les vingt-deux **genres** du générateur, un pad chacun ; l'infobulle décrit le caractère du genre et sa plage de tempo. En choisir un place le tempo au milieu de cette plage, et coche l'arpège quand le genre en a l'habitude. Recliquer le genre en cours ne défait rien.
+
+L'étape montre toujours **le style du morceau en cours** — repris au lancement, rouvert d'un brouillon ou rendu par les flèches, il y remet son genre, son tempo, sa tonalité et ses parties. Un morceau déjà composé garde son tempo quand vous essayez un autre genre : c'est la prochaine composition qui prendra celui du genre, à moins que vous ne régliez le compteur entre-temps — une ligne le dit. Pour un morceau venu de la carte, qui ne dit pas son genre, le pad choisi devient le sien : ses sons et ses clips neufs en seront.
 
 **Tempo et tonalité** :
 
@@ -406,62 +464,29 @@ L'étape montre toujours **le style du morceau en cours** — repris au lancemen
 
 **Caractère des sons**, en mode avancé, reprend les six curseurs du générateur — Brillance, Mouvement, Espace, Saleté, Largeur, Complexité —, mais pour **tous** les synthés du morceau à la fois : c'est ce qui les fait sonner ensemble.
 
-[Composer le morceau] fabrique alors le projet : une piste par partie cochée, un son dans le style pour chacune, un premier clip, et la **structure du genre** — intro, montée, thème, cassure… — avec les variations qu'elle appelle : une batterie allégée pour l'intro, sans grosse caisse pour la cassure, ornée pour le sommet ; au second sommet, la mélodie répond à la première et la basse s'enrichit. L'atelier passe ensuite aux sons.
+[Composer le morceau], en tête du plan de travail, fabrique alors le projet : une piste par partie cochée, un son dans le style pour chacune, un premier clip, et la **structure du genre** — intro, montée, thème, cassure… — avec les variations qu'elle appelle : une batterie allégée pour l'intro, sans grosse caisse pour la cassure, ornée pour le sommet ; au second sommet, la mélodie répond à la première et la basse s'enrichit. L'atelier passe ensuite à l'étape Développer.
 
 Le morceau composé, le bouton devient [Recomposer le morceau] : il fait un morceau neuf à la place de celui en cours, après une question — l'ancien n'est pas perdu, il rejoint [les brouillons](#atelier-brouillons). Un réglage du style changé ensuite ne touche pas au morceau — le compteur de tempo excepté, qu'il prend aussitôt — : il vaut pour la prochaine composition, et une ligne le rappelle.
 
-## 2. Les sons {#atelier-sons}
+## 2. Développer {#atelier-clips}
 
-À gauche, la colonne **Pistes**, commune aux sons et aux clips, chaque piste à la couleur de sa partie. À droite, le son de la piste choisie, son nom et sa description.
+Le morceau se travaille piste par piste. Choisissez-en une — un clic sur son nom dans la grille du morceau, ou sur une de ses cases — : le plan de travail prend sa couleur et montre ses deux volets, [Notes] et [Son]. Le guide, à côté, dit ce qui accroche dans ses notes, et ce qui manque au morceau.
 
-- [Écouter le son] le joue — sur le Deluge si l'écoute y est réglée, sinon calculé par l'ordinateur comme le Deluge le calcule ; une batterie joue son premier clip.
-- [Autre son] en tire un autre du même style pour un synthé ; pour une batterie, un autre kit bâti dans votre bibliothèque. Le son remplacé n'est pas perdu : il rejoint la liste des **sons essayés**, sous les boutons — le plus récent en tête —, et [Reprendre ce son] le rend à la piste.
-- [Choisir sur la carte…] prend pour la piste un preset ou un kit de la carte, choisi dans l'index.
-- [Modifier le son…], en mode avancé, ouvre l'éditeur du son (voir [Modifier un son à la main](#atelier-modifier-son)).
-- **Volume** règle le niveau de la piste dans le morceau, au cran de la machine — de 0 à 50 —, avec sa valeur en décibels : celui du son pour un synthé, celui du kit pour une batterie. C'est ici que se fait l'équilibre : il s'entend dès l'écoute suivante, s'écrit avec le morceau, et **reste celui de la piste** quand elle change de son — [Autre son] ne défait pas un équilibre réglé. Une piste MIDI ou CV, dont le son est ailleurs, n'en a pas.
-- Une piste MIDI ou CV montre son **canal**, qui se change ici.
-
-Pour une batterie, **Le kit** liste ses rangées et le son de chacune. [Écouter la rangée] joue la rangée choisie telle que le kit la joue ; si l'écoute au clic est réglée ([Réglages](#reglages-ecoute)), la choisir suffit. Une rangée ne vous plaît pas ? [Autre son pour la rangée] : un autre son du même rôle la remplace — de la même machine d'abord, d'une voisine ensuite —, sans toucher au reste du kit, et s'entend aussitôt. Vous cherchez *la* bonne caisse claire ? [Choisir l'échantillon…], ou un double-clic sur la rangée, montre tous les sons de votre bibliothèque qui peuvent la jouer, la même machine en tête : un clic en écoute un, [Utiliser ce son] le prend (voir [Construire un kit](#construire-kit)). La flèche de retour, ou [[Ctrl+Z]], rend l'ancien.
-
-**Variantes dans le style** : [Proposer 8 variantes] en propose huit du son de la piste. Chacune ne touche qu'**un** aspect : soit un aspect tiré à nouveau — le timbre, le filtre, les enveloppes, le mouvement, l'espace, la largeur, les modulations —, soit un curseur poussé — plus brillant, plus sombre, plus sale, plus large, plus d'espace… Le reste du son ne bouge pas, et rien ne sort du genre. Un clic écoute une variante ; un double-clic, ou [Adopter], la donne à la piste.
-
-!!! retenir Plus sale, c'est le même son en plus sale
-    Chaque décision du son — la coupure, la saturation, la forme des LFO — a son propre tirage. Pousser la saleté ne change donc que ce qui dépend d'elle : on obtient le même son, en plus sale, et non un autre son.
-
-Sous la liste des pistes, [Muet] fait taire la piste choisie à l'écoute de l'ordinateur et [Solo] n'écoute qu'elle ; un second clic rend ce qui se taisait, et la liste dit ce qui est muet. Ce sont les mêmes pads que devant chaque rangée de [la grille des sections](#atelier-morceau) : ils ne valent que pour l'oreille, le morceau écrit garde toutes ses pistes.
-
-Plus bas, un menu et deux boutons ajoutent ou retirent une piste : la **partie** qu'elle jouera, puis [Ajouter] — avec un son dans le style et un premier clip — ou [Retirer], qui la retire aussi de toutes les sections. Au niveau simple, la nature suit la partie : un kit pour la batterie, un synthé du Deluge pour le reste ; en mode avancé, un second menu la choisit — kit, synthé, MIDI ou CV.
-
-## Modifier un son à la main {#atelier-modifier-son}
-
-[Modifier le son…], en mode avancé, ouvre l'éditeur du son de la piste choisie, un synthé neuf ; le son d'une piste du morceau d'origine lui appartient et ne se modifie pas ici. Le même éditeur s'ouvre depuis le [Générateur](#generer).
-
-Ses sept onglets suivent les menus du Deluge : **Voix** (moteur, jeu, transposition, glissé, volume, panoramique, unisson), **Oscillateurs** (formes, accords, niveaux, largeur d'impulsion, bruit ; les modulateurs en FM), **Filtres** (passe-bas et passe-haut, avec leur courbe), **Enveloppes**, **LFO**, **Effets** (réverbération, délai, mod FX, saturation, réductions, égaliseur) et **Modulations**. Passer en FM éteint les filtres, comme sur la machine.
-
-Chaque encodeur montre le cran que vous liriez sur la machine, de 0 à 50, et dessous **ce qu'il vaut sur le Deluge**, calculé par les lois de son firmware : « 1,8 s » pour un decay de 13, « 237 Hz » pour une coupure de 19. Un encodeur se règle en glissant vers le haut ou vers le bas, à la molette ou aux flèches du clavier ; Maj affine le geste, un double-clic le ramène au milieu. Les enveloppes se tirent aussi à la souris, sur leur courbe.
-
-Dans **Modulations**, chaque ligne relie une source à un réglage, avec une profondeur de −50 à +50 et une polarité ; à côté, ce que fait la modulation : « ±4,0 octave(s) », « ±0,34 demi-ton ». [Ajouter une modulation] en crée une, [Retirer] l'enlève.
-
-!!! retenir Au repos, une enveloppe tire le réglage vers le bas
-    Sans polarité, une source va de −1 à +1 : une enveloppe vaut −1 au repos et tire la coupure sous son cran. Unipolaire, elle va de 0 à 1 et ne fait qu'ouvrir.
-
-[Écouter] joue le son tel qu'il est réglé ; avec [Écouter en réglant], il se rejoue un instant après chaque geste. Sous les onglets, une ligne résume ce qui a changé. [Revenir au son de départ] oublie tout, [Annuler] ferme sans rien changer, [Garder ce son] donne le son à la piste. Rien n'est écrit sur la carte : le son le sera avec le morceau. La piste se dit alors retouchée à la main, et ses **variantes dans le style gardent vos retouches** : chacune change au son retouché ce qu'elle aurait changé au son généré. Un réglage que vous avez tourné l'est d'autant ; une forme d'onde ou un type de filtre que vous avez choisis restent, sauf si la variante a pour objet de les changer (« Autre timbre », « Autre filtre ») ; une modulation que vous avez ajoutée reste, une modulation retirée le reste. Une variante qui ne changerait plus rien — la coupure déjà au maximum pour « Plus brillant » — laisse sa place à la suivante.
-
-## 3. Les clips {#atelier-clips}
-
-Une piste a ses clips, nommés A, B, C… : la liste dit d'où vient chacun — généré, variation ou copie d'un autre, vide, ou repris du morceau d'origine — et sa longueur. Dessous, le clip lui-même, ses mesures numérotées : les rangées d'une batterie, de bas en haut, ou les notes d'un synthé sur leur hauteur. Une ligne dit combien il a de notes et dans quelles sections il joue.
+Au volet [Notes], la piste a ses clips, nommés A, B, C… : la liste dit d'où vient chacun — généré, variation ou copie d'un autre, vide, ou repris du morceau d'origine — et sa longueur. Dessous, le clip lui-même, ses mesures numérotées. Pour une batterie, ses rangées, de bas en haut. Pour un synthé, **le rouleau** : à gauche un clavier, dont la tonique est dorée et les notes de la gamme éclaircies ; les notes sur leur hauteur ; dessous, une bande de barres qui dit la force de chacune. Une ligne dit combien le clip a de notes et dans quelles sections il joue.
 
 L'écoute est au-dessus de la grille :
 
 - [Écouter le clip] le joue sur l'ordinateur, avec le son de sa piste ; une barre blanche suit la lecture dans la grille.
-- [En boucle], allumé d'office, le fait tourner jusqu'à l'arrêt — le carré de l'en-tête, ou [[Espace]] : il repart à son début, en mesure, sa réverbération enchaînée d'un tour au suivant. Éteint, le clip joue une fois. Le même réglage vaut pour les sections ; quitter l'atelier arrête la boucle.
-- [Avec le morceau] le fait entendre **avec les autres pistes** : celles de la première section où il est placé, à défaut de la section choisie à l'étape Structure. C'est ainsi qu'on juge une variation — dans son contexte, pas toute seule. Les pistes muettes se taisent ; la sienne s'entend toujours.
+- [En boucle], allumé d'office, le fait tourner jusqu'à l'arrêt — le carré de la barre du morceau, ou [[Espace]] : il repart à son début, en mesure, sa réverbération enchaînée d'un tour au suivant. Éteint, le clip joue une fois. Le même réglage vaut pour les sections, et se lit aussi sur le pad de la boucle ; quitter l'atelier arrête la boucle.
+- [Avec le morceau] le fait entendre **avec les autres pistes** : celles de la première section où il est placé, à défaut de la section choisie dans la grille du morceau. C'est ainsi qu'on juge une variation — dans son contexte, pas toute seule. Les pistes muettes se taisent ; la sienne s'entend toujours.
 - [Varier] ouvre le menu des variations ; la variation choisie s'**ajoute** à la piste comme un clip neuf, l'original reste.
 
 !!! astuce La boucle suit vos gestes
     Pendant qu'un clip ou une section tourne, ce que vous changez s'entend une fraction de seconde plus tard, **sans relancer la boucle** : un coup allumé, une note tirée, une case de la grille, une piste coupée ou isolée, un volume retouché. Le son est recalculé un instant après votre dernier geste et prend la place de l'ancien à la même mesure. Seul un changement de durée — un clip doublé, un tempo — la fait repartir du début.
 
-**La batterie se dessine à la souris** : un clic dans la grille allume un coup, un second l'éteint ; un **clic droit** change sa force — fort, moyen, doux —, que la teinte du pad montre : de quoi poser des notes fantômes. La grille montre toujours la grosse caisse, la caisse claire, le clap et les deux charleys, même sans coup : de quoi ajouter un clap là où il manque. **Les notes d'un synthé aussi** : un clic sur une case vide pose une croche à cette hauteur ; **tirer vers la droite** avant de relâcher lui donne la longueur parcourue ; un clic sur une note la retire, un clic droit change sa force — une fausse note se corrige sans refaire le clip. Un clip repris du morceau d'origine ne se dessine pas, mais sa copie, si : [Dupliquer].
+**La batterie se dessine à la souris** : un clic dans la grille allume un coup, un second l'éteint ; un **clic droit** change sa force — fort, moyen, doux —, que la teinte du pad montre : de quoi poser des notes fantômes. La grille d'un kit de l'atelier montre toujours la grosse caisse, la caisse claire, le clap et les deux charleys, même sans coup : de quoi ajouter un clap là où il manque. **Les notes d'un synthé aussi** : un clic sur une case vide pose une croche à cette hauteur ; **tirer vers la droite** avant de relâcher lui donne la longueur parcourue ; un clic sur une note la retire, un clic droit change sa force — une fausse note se corrige sans refaire le clip.
+
+**Un clip venu du Deluge se retouche comme les autres** : la ligne sous la grille le rappelle, vos retouches iront dans une nouvelle version du morceau, et l'original reste tel quel (voir [6. Sortir](#atelier-ecrire)). Le clip de batterie d'un morceau du Deluge montre les rangées qu'il porte dans ce morceau ; pour y faire jouer un son qu'il n'a pas, passez par un clip neuf.
 
 Sous la grille, les clips de la piste :
 
@@ -513,12 +538,12 @@ Comme sur la machine, un clip de synthé peut faire bouger un réglage de son so
 - la forme — **montée** (de la première valeur à la seconde), **descente**, **vague** (jusqu'au milieu, puis retour), **par mesure** (la montée recommence à chaque mesure), **balancement** (d'une valeur à l'autre à chaque temps) ;
 - les deux valeurs, au cran de la machine ; la seconde est proposée à la valeur du son, la première vingt crans dessous.
 
-[Poser la courbe] la pose sur le clip — une courbe du même réglage est remplacée — et elle s'entend aussitôt, l'écoute suivant la courbe note par note ; [Retirer la courbe] rend au réglage la valeur du son. La grille la trace en marches blanches, son nom et ses valeurs en tête ; la ligne sous la grille la rappelle. Un clip venu du Deluge ne se retouche pas : sa copie, si ([Dupliquer]). Un clip doublé double sa courbe.
+[Poser la courbe] la pose sur le clip — une courbe du même réglage est remplacée — et elle s'entend aussitôt, l'écoute suivant la courbe note par note ; [Retirer la courbe] rend au réglage la valeur du son. La grille la trace en marches blanches, son nom et ses valeurs en tête ; la ligne sous la grille la rappelle. Un clip doublé double sa courbe.
 
-Le morceau écrit garde la courbe dans le clip, au format de la machine : la valeur, puis un nœud par double-croche où elle change. Un clip qui en porte n'est pas replié sur sa plus courte boucle, la courbe courant sur toute sa longueur. Ouvrir un morceau du Deluge reprend les courbes de ses clips — en marches comme en nœuds interpolés — et l'atelier les fait entendre.
+Le morceau écrit garde la courbe dans le clip, au format de la machine : la valeur, puis un nœud par double-croche où elle change. Un clip qui en porte n'est pas replié sur sa plus courte boucle, la courbe courant sur toute sa longueur. Ouvrir un morceau du Deluge reprend les courbes de ses clips — en marches comme en nœuds interpolés — et l'atelier les fait entendre ; en changer une fait rebâtir le morceau à l'écriture.
 
 !!! astuce Une montée d'un clic
-    À l'étape Structure, choisissez la section qui prépare le refrain, puis [Montée du filtre] : chaque synthé qui y joue reçoit une copie de son clip, à la durée de la section (seize mesures au plus), dont la coupure s'ouvre de vingt crans sous la valeur du son jusqu'à elle. Les autres sections gardent leurs clips ; la flèche de retour défait le tout.
+    À l'étape Structurer, choisissez la section qui prépare le refrain, puis [Montée du filtre] : chaque synthé qui y joue reçoit une copie de son clip, à la durée de la section (seize mesures au plus), dont la coupure s'ouvre de vingt crans sous la valeur du son jusqu'à elle. Les autres sections gardent leurs clips ; la flèche de retour défait le tout.
 
 !!! astuce Une boucle qui respire
     Partez d'un clip qui vous plaît, puis [Varier] ▸ **vivante** : rien de ce qui fait le motif ne change, mais la machine y ajoute, d'un tour à l'autre, ce qu'un batteur ajouterait. Et [Varier] ▸ **roulement FILL** donne une version à jouer en direct : laissez-la tourner, tenez FILL au moment voulu.
@@ -530,69 +555,209 @@ Pour une batterie :
 - **Groove** : swing d'échantillonneur en pourcentage (MPC 54 % à 71 %), jeu « laid-back » derrière le temps ou « en avant » ; le curseur **Swing** en ajoute librement. [Appliquer le groove] part toujours du motif droit : un second clic remplace le premier groove au lieu de s'y ajouter. Quand c'est possible, la barre d'état donne le réglage de swing équivalent sur le Deluge.
 - **Euclidien** : un nombre de **coups** répartis le plus régulièrement possible sur un nombre de **pas**, décalé par la **rotation** ; [Ajouter la rangée] l'ajoute au clip, répété sur toute sa longueur. Sur la carte, la rangée reçoit une percussion de votre bibliothèque.
 
-Pour les accords et la basse, **Style de jeu** choisit leur façon d'occuper la mesure : accords tenus, en blanches, sur les contretemps, en stabs, en charleston ; basse sur la fondamentale, pulsée, sur les contretemps, roulante, en octaves, syncopée, en marche, acide. Choisir un style fait un clip neuf, joué ainsi : comparez-le à l'ancien, puis placez-le dans une section.
+Pour les accords et la basse d'un morceau de l'atelier, **Style de jeu** choisit leur façon d'occuper la mesure : accords tenus, en blanches, sur les contretemps, en stabs, en charleston ; basse sur la fondamentale, pulsée, sur les contretemps, roulante, en octaves, syncopée, en marche, acide. Choisir un style fait un clip neuf, joué ainsi : comparez-le à l'ancien, puis placez-le dans une section.
+
+## Le son d'une piste {#atelier-sons}
+
+Le volet [Son] montre le son de la piste choisie, son nom et sa description.
+
+- [Écouter le son] le joue — sur le Deluge si l'écoute y est réglée, sinon calculé par l'ordinateur comme le Deluge le calcule ; une batterie joue son premier clip.
+- [Autre son] en tire un autre du même style pour un synthé ; pour une batterie, un autre kit bâti dans votre bibliothèque. Le son remplacé n'est pas perdu : il rejoint la liste des **sons essayés**, sous les boutons — le plus récent en tête —, et [Reprendre ce son] le rend à la piste.
+- [Choisir sur la carte…] prend pour la piste un preset ou un kit de la carte, choisi dans l'index.
+- [Modifier le son…], en mode avancé, ouvre l'éditeur du son (voir [Modifier un son à la main](#atelier-modifier-son)).
+- **Volume** règle le niveau de la piste dans le morceau, au cran de la machine — de 0 à 50 —, avec sa valeur en décibels : celui du son pour un synthé, celui du kit pour une batterie. Il s'entend dès l'écoute suivante, s'écrit avec le morceau, et **reste celui de la piste** quand elle change de son — [Autre son] ne défait pas un équilibre réglé. C'est le même curseur que la tranche de la piste, à l'étape Mixer. Une piste MIDI ou CV, dont le son est ailleurs, n'en a pas.
+- Une piste MIDI ou CV montre son **canal**, qui se change ici.
+
+**Une piste venue du Deluge garde son son** : l'atelier le lit dans le morceau et le fait entendre tel quel, à son niveau. Lui donner un autre son, d'ici, fait rebâtir le morceau à l'écriture (voir [6. Sortir](#atelier-ecrire)) ; son volume et les sons de son kit se règlent sur la machine.
+
+Pour une batterie de l'atelier, **Le kit** liste ses rangées et le son de chacune. [Écouter la rangée] joue la rangée choisie telle que le kit la joue ; si l'écoute au clic est réglée ([Réglages](#reglages-ecoute)), la choisir suffit. Une rangée ne vous plaît pas ? [Autre son pour la rangée] : un autre son du même rôle la remplace — de la même machine d'abord, d'une voisine ensuite —, sans toucher au reste du kit, et s'entend aussitôt. Vous cherchez *la* bonne caisse claire ? [Choisir l'échantillon…], ou un double-clic sur la rangée, montre tous les sons de votre bibliothèque qui peuvent la jouer, la même machine en tête : un clic en écoute un, [Utiliser ce son] le prend (voir [Construire un kit](#construire-kit)). La flèche de retour, ou [[Ctrl+Z]], rend l'ancien.
+
+**Variantes dans le style** : [Proposer 8 variantes] en propose huit du son de la piste. Chacune ne touche qu'**un** aspect : soit un aspect tiré à nouveau — le timbre, le filtre, les enveloppes, le mouvement, l'espace, la largeur, les modulations —, soit un curseur poussé — plus brillant, plus sombre, plus sale, plus large, plus d'espace… Le reste du son ne bouge pas, et rien ne sort du genre. Un clic écoute une variante ; un double-clic, ou [Adopter], la donne à la piste.
+
+!!! retenir Plus sale, c'est le même son en plus sale
+    Chaque décision du son — la coupure, la saturation, la forme des LFO — a son propre tirage. Pousser la saleté ne change donc que ce qui dépend d'elle : on obtient le même son, en plus sale, et non un autre son.
+
+## Modifier un son à la main {#atelier-modifier-son}
+
+[Modifier le son…], en mode avancé, ouvre l'éditeur du son de la piste choisie, un synthé neuf ; le son d'une piste du morceau d'origine lui appartient et ne se modifie pas ici. Le même éditeur s'ouvre depuis le [Générateur](#generer).
+
+Ses sept onglets suivent les menus du Deluge : **Voix** (moteur, jeu, transposition, glissé, volume, panoramique, unisson), **Oscillateurs** (formes, accords, niveaux, largeur d'impulsion, bruit ; les modulateurs en FM), **Filtres** (passe-bas et passe-haut, avec leur courbe), **Enveloppes**, **LFO**, **Effets** (réverbération, délai, mod FX, saturation, réductions, égaliseur) et **Modulations**. Passer en FM éteint les filtres, comme sur la machine.
+
+Chaque encodeur montre le cran que vous liriez sur la machine, de 0 à 50, et dessous **ce qu'il vaut sur le Deluge**, calculé par les lois de son firmware : « 1,8 s » pour un decay de 13, « 237 Hz » pour une coupure de 19. Un encodeur se règle en glissant vers le haut ou vers le bas, à la molette ou aux flèches du clavier ; Maj affine le geste, un double-clic le ramène au milieu. Les enveloppes se tirent aussi à la souris, sur leur courbe.
+
+Dans **Modulations**, chaque ligne relie une source à un réglage, avec une profondeur de −50 à +50 et une polarité ; à côté, ce que fait la modulation : « ±4,0 octave(s) », « ±0,34 demi-ton ». [Ajouter une modulation] en crée une, [Retirer] l'enlève.
+
+!!! retenir Au repos, une enveloppe tire le réglage vers le bas
+    Sans polarité, une source va de −1 à +1 : une enveloppe vaut −1 au repos et tire la coupure sous son cran. Unipolaire, elle va de 0 à 1 et ne fait qu'ouvrir.
+
+[Écouter] joue le son tel qu'il est réglé ; avec [Écouter en réglant], il se rejoue un instant après chaque geste. Sous les onglets, une ligne résume ce qui a changé. [Revenir au son de départ] oublie tout, [Annuler] ferme sans rien changer, [Garder ce son] donne le son à la piste. Rien n'est écrit sur la carte : le son le sera avec le morceau. La piste se dit alors retouchée à la main, et ses **variantes dans le style gardent vos retouches** : chacune change au son retouché ce qu'elle aurait changé au son généré. Un réglage que vous avez tourné l'est d'autant ; une forme d'onde ou un type de filtre que vous avez choisis restent, sauf si la variante a pour objet de les changer (« Autre timbre », « Autre filtre ») ; une modulation que vous avez ajoutée reste, une modulation retirée le reste. Une variante qui ne changerait plus rien — la coupure déjà au maximum pour « Plus brillant » — laisse sa place à la suivante.
 
 ## Jouer sur le Deluge {#atelier-direct}
 
-À l'étape des clips, [Jouer sur le Deluge] envoie le clip à la machine, en boucle, sur le canal réglé pour le Deluge — celui que suit [MIDI Follow](#midi-follow). Le Deluge le joue donc **dans le clip ouvert** sur la machine. Si elle est en lecture, le clip part au début de sa boucle suivante, calé sur son horloge ; à l'arrêt, il joue au tempo du morceau. Un nouveau clic sur le bouton l'arrête.
+Au volet Notes, [Jouer sur le Deluge] envoie le clip à la machine, en boucle, sur le canal réglé pour le Deluge — celui que suit [MIDI Follow](#midi-follow). Le Deluge le joue donc **dans le clip ouvert** sur la machine. Si elle est en lecture, le clip part au début de sa boucle suivante, calé sur son horloge ; à l'arrêt, il joue au tempo du morceau. Un nouveau clic sur le bouton l'arrête.
 
 !!! attention En enregistrement, le clip s'inscrit
     Machine en enregistrement (REC), les notes entrent dans le clip ouvert, comme si vous les jouiez : ouvrez d'abord, sur le Deluge, le clip qui doit les recevoir. Rien d'autre n'est envoyé — ni réglage, ni fichier.
 
 Le Deluge doit être branché et connecté ([Se connecter](#se-connecter)), et MIDI Follow réglé sur la machine ([Deux réglages sur la machine](#reglages-machine)).
 
-## 4. La structure {#atelier-morceau}
+## 3. Structurer {#atelier-structure}
 
-La grille montre le morceau entier : **une rangée par piste, une colonne par section**, et dans chaque case la lettre du clip que la piste y joue. Un clic sur une case fait jouer à la piste son clip suivant, puis le silence, puis à nouveau le premier. Un **clic droit** ouvre la liste de ses clips — d'où ils viennent, leur longueur — et le silence : on choisit d'un geste, au lieu de les faire défiler ; la dernière ligne ouvre le clip joué à l'étape Clips. Un clic sur l'en-tête d'une section la choisit. Les clips repris d'un morceau de la carte ont un contour pointillé.
+Une boucle devient un morceau quand elle a des sections : une entrée, un thème, une cassure, une sortie. À cette étape, la grille du morceau sert à les composer : un clic sur une case fait jouer à la piste son clip suivant, puis le silence, puis à nouveau le premier. Un **clic droit** ouvre la liste de ses clips — d'où ils viennent, leur longueur — et le silence : on choisit d'un geste, au lieu de les faire défiler ; la dernière ligne ouvre le clip joué dans le plan de travail. Un clic sur l'en-tête d'une section la choisit.
 
-Devant le nom de chaque piste, **son pad d'écoute**, comme la colonne de pads de la machine : allumé, la piste s'entend. Un clic l'éteint — la piste se tait, ses cases s'estompent —, un second la rend ; un clic droit, ou Maj+clic, l'**isole** : elle joue seule, son pad cerclé de blanc. Ces pads ne valent que pour l'écoute de l'ordinateur : le morceau écrit sur la carte garde toutes ses pistes.
-
-**La section choisie** se règle dessous : son **nom** — que ses clips portent sur le Deluge — et sa **durée** en mesures, sur laquelle ses clips bouclent.
+**La section choisie** se règle dans le plan de travail : son **nom** — que ses clips portent sur le Deluge — et sa **durée** en mesures, sur laquelle ses clips bouclent.
 
 - [Écouter la section] joue son début — huit mesures au plus —, les pistes muettes en moins ; une barre blanche traverse sa colonne. Avec [En boucle], elle tourne jusqu'à l'arrêt.
 - [Ajouter une section] en ajoute une après celle choisie, avec les mêmes clips ; [Dupliquer la section] en fait la copie exacte — durée, clips, nom numéroté —, à faire varier ; [Retirer la section] la retire.
 - Les deux flèches la déplacent d'un cran dans le morceau.
 - [Structure du genre] remplace les sections par celles du genre, avec leurs variations. Partant d'un de vos morceaux, ses sections restent, et celles du genre s'ajoutent après.
+- [Montée du filtre] prépare un sommet d'un geste (voir [L'automation d'un clip](#atelier-automation)).
 
-Une ligne résume le tout : le nombre de sections, de mesures, la durée et le tempo.
+Une ligne résume le tout : le nombre de sections, de mesures, la durée et le tempo. Le guide, lui, propose la structure du genre à une boucle d'une seule section, et une entrée et une sortie allégées à un morceau où tout joue partout : écoutez, puis gardez.
 
-## 5. Le Deluge {#atelier-ecrire}
+## 4. Mixer {#atelier-mixer}
 
-La dernière étape écrit le morceau. **Nom du morceau** propose un nom — celui du genre, ou celui du morceau d'origine —, que vous changez à votre gré ; il est assaini pour la carte, et numéroté s'il est déjà pris.
+L'étape Mixer est une **console** : l'équilibre du morceau s'y règle **en l'écoutant**. Lancez l'écoute de la section choisie — le pad vert de la barre, ou [[Espace]] — : elle tourne en boucle, et ce que vous réglez s'entend aussitôt, sans attendre un calcul.
 
-Une exception : si ce nom est celui d'un morceau **que l'atelier a écrit**, et que ni vous ni le Deluge ne l'avez changé depuis, l'application propose de le **remplacer** par la nouvelle version — [Oui] — plutôt que d'en écrire une seconde à côté — [Non]. L'ancienne est gardée dans `_BACKUP`, à la racine de la carte. Un morceau enregistré sur la machine, lui, n'est jamais remplacé.
+[[figure console | La console de l'étape Mixer, et le guide à côté d'elle. | Le spectre ; ce que chaque piste occupe, du grave à l'aigu ; Une tranche ; sa place, sa réverbération, son niveau, ses vumètres, M et S ; Les retours ; la réverbération et l'écho, que les pistes se partagent ; La sortie ; la marge, le niveau en LUFS, le limiteur ; Le guide ; ses cinq points : réglé, à voir, pas encore mesuré]]
 
-[Écrire le morceau] en fait un morceau du Deluge, dans `SONGS` : une section du Deluge par section du projet, chacune avec ses clips et son nombre de répétitions, et l'arrangement complet pour la vue SONG. Les synthés y portent leur son et leur volume ; la batterie, un kit bâti avec vos échantillons, ou celui que vous avez choisi ; les pistes MIDI et CV, leur canal. Le parcours est celui de tout [morceau écrit](#parcours-morceau) : le nom, le plan, puis l'écriture d'un fichier neuf. Une ligne dit ensuite ce qui est écrit, et [Voir dans Morceaux] l'ouvre sur la page Morceaux. Le nom sous lequel il est écrit devient celui du morceau — la prochaine écriture le propose —, et le morceau rejoint [les brouillons](#atelier-brouillons).
+**Une tranche par piste**, à sa couleur. De haut en bas : son nom ; deux petits boutons — sa **place**, de gauche à droite, et ce qu'elle envoie à la **réverbération** — ; son **curseur de niveau**, en décibels, flanqué de deux vumètres : la crête, qui tient un instant puis retombe, et le niveau moyen ; enfin [M] et [S], qui font taire la piste ou l'isolent à l'écoute, comme dans la grille du morceau. Un curseur ou un bouton se tire à la souris — [[Maj]] pour régler fin — ou se tourne à la molette ; un double-clic le remet au neutre. Tirer un curseur ne fait qu'un geste à défaire.
+
+À droite des pistes, les deux **retours**, [Réverb.] et [Écho] — l'espace que les pistes se partagent, dont le curseur dose ce qui revient dans le mélange —, puis la sortie, [Master] : sa **marge**, c'est-à-dire ce qu'on retire à tout le mélange avant la sortie, ses vumètres, le niveau en LUFS de ce qui joue, et ce que retient le limiteur quand il travaille. Un morceau composé dans l'atelier part avec douze décibels de marge ; un morceau ouvert depuis la carte part à zéro : il sonne comme la machine le joue.
+
+À gauche de la console, deux volets :
+
+- [Spectre] montre ce que chaque piste occupe, du grave à l'aigu, à sa couleur.
+- [Tranche] montre tous les réglages de la piste choisie, chacun avec sa valeur en clair : sa place, un **passe-haut** qui retire le grave d'une piste qui n'en a pas besoin, le grave, le médium et l'aigu de son égaliseur, sa **compression**, la **pompe** — la piste baisse à chaque coup grave de la batterie, et la grosse caisse passe —, ses envois vers la réverbération et vers l'écho. Un clic sur le nom d'une tranche ouvre ce volet et choisit sa piste ; un clic sur le nom d'un retour y montre ce qu'il est. En mode avancé s'ajoutent la fréquence du médium, la taille et la couleur de la réverbération, le temps et la répétition de l'écho.
+
+!!! retenir Un mixage fait sur l'ordinateur
+    Niveaux en décibels, égaliseur, compression, retours : ce mixage est celui de l'atelier. Il s'entend à l'écoute, pour toutes les pistes — celles venues du Deluge comme les pistes MIDI ou CV, qui s'écoutent avec un son du style. Le volume « au cran de la machine » d'une piste reste au volet [Son] : c'est lui que le morceau écrit emporte sur le Deluge.
+
+Dans une fenêtre basse, les tranches se serrent : elles gardent leur curseur, leurs vumètres, [M] et [S], et leurs deux boutons se retrouvent au volet [Tranche]. Quand les pistes sont nombreuses, leurs tranches défilent ; la sortie reste en vue.
+
+Une section seule ne dit pas tout : [Morceau entier], en haut du plan de travail — ici et à l'étape Masteriser —, joue le morceau section après section, depuis le début de la section choisie. Ses pistes se calculent une fois, puis la console se règle en l'écoutant, comme pour une section ; [[Espace]] l'arrête.
+
+### Les cinq points du guide {#atelier-points-mixage}
+
+En entrant à l'étape, le guide **mesure le mélange** : la section la plus pleine du morceau, passée par la console telle qu'elle est réglée, les pistes muettes en moins. Il en juge cinq points, dans l'ordre où un mixage se fait :
+
+| Point | Ce qu'il regarde | Ce qu'il propose |
+|---|---|---|
+| **Les niveaux** | le niveau de chaque piste contre celui de la batterie : la basse un peu dessous, les accords plus bas, la mélodie entre les deux | un équilibre de départ — tous les curseurs, d'un geste —, ou le même avec la batterie ou la mélodie en avant |
+| **La place** | qui joue au centre, qui joue sur les côtés ; une piste dont les deux voies s'annulent, et qui disparaîtrait en mono | écarter les pistes qui ne portent ni le grave ni le chant, peu ou beaucoup |
+| **Le grave** | deux pistes fortes en même temps sous 120 Hz ; une piste qui porte du grave sans en avoir besoin | un passe-haut sur la piste qui peut s'en passer, ou la pompe sur la basse |
+| **L'espace** | un mélange où rien ne résonne, ou qui baigne dans la réverbération | une même pièce, légère, sur ce qui n'est ni la batterie ni la basse, un écho sur la mélodie — ou moitié moins d'envoi |
+| **La marge** | la crête du mélange avant la sortie : au-dessus de zéro, elle sature | baisser l'ensemble de ce qu'il faut — ou le monter, s'il est très bas |
+
+Chaque point à voir a sa carte, comme tout constat du guide. [Tel quel] et le bouton d'une proposition — « Équilibré », « Une répartition légère » — se comparent **pendant que la boucle tourne** : le son change à l'instant, rien n'est recalculé, rien n'est gardé. Si rien ne joue, la section la plus pleine se lance avec la proposition. Le bouton d'or la garde : les curseurs et les boutons de la console prennent ses valeurs, l'écoute continue, et la flèche de la barre la défait d'un geste. [C'est voulu] range le point, sans rien changer au son.
+
+Après chaque geste — une proposition gardée, un curseur tiré, une piste rendue muette —, le guide **remesure** de lui-même, un instant plus tard : le point réglé prend sa coche, et le ruban compte — « 3 points sur 5 ». Quand un constat désigne une bande de fréquences — le grave que deux pistes se disputent —, le volet [Spectre] la trace, et la piste à traiter devient celle de la console.
+
+!!! retenir Cinq points réglés ne font pas encore votre mixage
+    Un mélange dont les cinq points sont réglés tient debout : rien ne sature, rien ne se masque, chaque piste a son niveau et sa place. Les propositions du guide sont un point de départ — les valeurs qu'on pose d'habitude pour chaque rôle —, que votre oreille ajuste ensuite.
+
+## 5. Masteriser {#atelier-masteriser}
+
+Le mastering règle **le son d'ensemble du morceau fini** : où il va, à quel niveau, avec quelle couleur. Tout s'y juge sur le **morceau entier**, pas sur une section.
+
+**La destination** fixe le niveau à viser, en **LUFS** — le niveau moyen d'un morceau, tel que l'oreille le perçoit ; plus le chiffre est proche de zéro, plus le morceau est fort :
+
+- [Écoute en ligne -14] : les plateformes d'écoute ramènent tous les morceaux à ce niveau ; un morceau plus fort y est baissé, et n'y gagne rien.
+- [Club -9] : pour être joué fort, entre d'autres morceaux, au prix d'une partie de la dynamique.
+- [Dynamique -18] : un mastering qui garde ses écarts de niveau, pour une écoute attentive.
+- [Libre] : aucune cible ; le niveau se lit, sans verdict.
+
+[Mesurer le morceau] calcule le morceau entier — ses pistes, gardées pour que la mesure suivante aille vite, puis leur mélange — et remplit trois colonnes :
+
+- **Niveau** : le niveau du morceau en LUFS, contre sa cible ; sa **crête vraie**, le plus haut point du signal, qui doit rester sous zéro ; sa **plage**, l'écart entre ses passages calmes et ses passages forts ; et, quand il travaille, ce que le **limiteur** retient en moyenne — le prix d'un niveau poussé. Avant toute mesure, la colonne dit « à mesurer ».
+- **Équilibre** : le spectre du morceau, du grave à l'aigu.
+- **Master** : la sortie. Sa **couleur** — [Deluge] garde la sortie de la machine, ses aigus adoucis et sa saturation quand le mélange est fort ; [Nette] la retire : le mélange tel quel, plus clair — et quatre boutons. **Ton** : plus sombre ou plus brillant. **Colle** : une compression douce de tout le mélange, qui soude les pistes entre elles. **Largeur** : de mono à élargi, le grave restant au centre. **Niveau** : ce qu'on pousse dans le limiteur — le morceau sonne plus fort, au prix de ses crêtes.
+
+Un réglage fait à cette étape relance la mesure de lui-même, une seconde après le dernier geste. Un changement fait ailleurs — une note, un clip, une section — laisse les chiffres en place, marqués « à remesurer » : [Mesurer le morceau] les refait. La mesure laisse de côté les pistes muettes, comme le fera le fichier fini ; le solo, lui, n'est que pour l'oreille.
+
+[Morceau entier] joue le morceau avec ce mastering : les boutons de la sortie se règlent en l'écoutant.
+
+En mode avancé, [Morceau de référence…] choisit un morceau fini que vous aimez, en fichier audio : la barre d'état dit son niveau, et son équilibre se dessine en gris derrière le vôtre, ramené au même niveau — c'est la forme qu'on compare, pas la force. Rien n'en est copié. [Sans référence] le retire.
+
+### Les trois points du guide {#atelier-points-mastering}
+
+Une fois le morceau mesuré, le guide en juge trois points :
+
+| Point | Ce qu'il regarde | Ce qu'il propose |
+|---|---|---|
+| **La couleur** | la pente du spectre, du grave à l'aigu, contre celle d'un morceau équilibré — ou contre celle de votre morceau de référence, si vous en avez choisi un | un ton plus brillant, ou plus sombre |
+| **Le niveau** | le niveau du morceau contre la cible de sa destination | « Atteindre -14 LUFS » : ce qu'il faut pousser dans le limiteur pour y arriver, calculé sur le morceau entier |
+| **Les crêtes** | ce que le limiteur retient : au-delà de quatre décibels en moyenne, les attaques s'écrasent | pousser moins, ou viser une destination moins forte |
+
+Tant que le morceau n'est pas mesuré, les trois points attendent, et le guide nomme le bouton : [Mesurer le morceau]. Garder une proposition règle la sortie — le bouton **Ton** ou **Niveau** tourne, la destination change — et la mesure repart d'elle-même : le point réglé prend sa coche, et le ruban dit le niveau atteint — « -14,1 LUFS · prêt ». Changé à une autre étape, le morceau demande une nouvelle mesure : les points attendent de nouveau, et le guide le dit. [C'est voulu], lui, range un point sans rien remesurer.
+
+« Atteindre -14 LUFS » se calcule juste après la mesure, en arrière-plan : une dizaine de secondes pour un morceau de quatre minutes. Gardée avant la fin de ce calcul, la proposition pose une estimation, que la mesure suivante affine.
+
+## 6. Sortir {#atelier-ecrire}
+
+La dernière étape donne au morceau ses deux sorties : un **fichier audio fini**, à écouter partout, et un **morceau du Deluge**, à jouer sur la machine.
+
+### Le fichier fini {#atelier-fichier-fini}
+
+[Exporter le morceau fini…] écrit le morceau **mixé et masterisé, tel que vous l'entendez dans le studio**, dans un fichier WAV à 44,1 kHz, hors de la carte. Il commence par le mesurer, si ce n'est déjà fait ; puis son plan dit, avant d'écrire : le fichier, sa durée, son niveau en LUFS contre la cible de sa destination, sa crête vraie — et les pistes muettes, **qui n'y seront pas**. Le solo, lui, ne compte pas : il n'est que pour l'oreille. Un fichier qui existe déjà n'est remplacé qu'après cette question.
+
+Deux finesses, au choix dans la liste à côté du bouton : **WAV 24 bits**, pour garder le morceau, l'envoyer, le publier ; **WAV 16 bits**, pour un CD ou un appareil qui ne lit que cela — un bruit de dispersion, imperceptible, y remplace l'erreur d'arrondi.
+
+En mode avancé, une seconde liste écrit le morceau **avec ses pistes**, une par fichier à côté de lui (« NOM - Basse.wav », « NOM - Batterie.wav »…) : **mixées** — chacune passée par sa tranche et ses retours, sans le mastering : leur somme est le mélange d'avant la sortie — ou **brutes**, telles que le Deluge les joue, avant la console. Ce sont des fichiers de travail pour un autre logiciel, en 32 bits flottants : rien n'y écrête.
+
+Le calcul part en arrière-plan, et vous pouvez continuer à travailler ; rien n'est écrit sur la carte. Les conditions des notes y jouent comme à l'écoute, leur hasard changeant d'une section à l'autre ; une note de remplissage se tait. Une piste MIDI ou CV, dont le vrai son est hors du Deluge, y joue avec un son du style.
+
+Le morceau s'en souvient : sous [Sortir], le ruban dit « audio exporté » — ou « écrit et exporté », quand il est aussi sur la carte —, et l'étape porte sa coche.
+
+### Le morceau du Deluge {#atelier-morceau-deluge}
+
+**Nom du morceau** propose un nom — celui du genre, ou celui du morceau d'origine —, que vous changez à votre gré ; il est assaini pour la carte, et numéroté s'il est déjà pris.
+
+[Écrire le morceau] est la seule commande d'écriture : elle choisit d'elle-même la façon la plus fidèle d'écrire ce que vous avez fait, et **l'annonce au-dessus du bouton** avant que vous ne cliquiez. Dans tous les cas, c'est un fichier nouveau dans `SONGS`, écrit après vous avoir montré le plan.
+
+| Le morceau | Ce qu'écrit [Écrire le morceau] |
+|---|---|
+| composé dans l'atelier | un **morceau neuf** : une section du Deluge par section du projet, chacune avec ses clips et son nombre de répétitions, et l'arrangement complet pour la vue SONG |
+| ouvert depuis la carte, sans rien y changer | rien : il est déjà sur la carte, tel que vous l'avez ouvert |
+| ouvert depuis la carte, des notes retouchées ou sa gamme réglée | une **copie retouchée** : l'original octet pour octet, sauf les clips retouchés — quel que soit son firmware |
+| ouvert depuis la carte, des pistes, des clips ou des sections ajoutés après les siens | une **version complétée** : l'original octet pour octet, vos retouches, plus vos ajouts |
+| ouvert depuis la carte, et changé autrement — un tempo, un son, une section retirée, déplacée ou insérée avant les siennes | le morceau **rebâti** depuis le projet, avec ses sons, dans un fichier neuf ; l'annonce dit pourquoi |
+
+Dans un morceau neuf, les synthés portent leur son et leur volume ; la batterie, un kit bâti avec vos échantillons, ou celui que vous avez choisi ; les pistes MIDI et CV, leur canal. Le parcours est celui de tout [morceau écrit](#parcours-morceau) : le nom, le plan, puis l'écriture. Une ligne dit ensuite ce qui est écrit, et [Voir dans Morceaux] l'ouvre sur la page Morceaux. Le nom sous lequel il est écrit devient celui du morceau — la prochaine écriture le propose —, et le morceau rejoint [les brouillons](#atelier-brouillons).
+
+[Reporter le mixage sur le Deluge] — la case paraît dès que la console a un niveau ou une place à donner — fait suivre au morceau écrit le mixage du studio : le niveau de chaque tranche et la marge de la sortie deviennent le **volume** de la piste, au cran de la machine ; sa place, son **panoramique**. Le plan le dit piste par piste. Un morceau composé dans l'atelier part avec douze décibels de marge : sans ce report, la machine le jouerait douze décibels plus fort que le studio, et saturerait. L'égaliseur, la compression, la pompe, les retours et le mastering restent sur l'ordinateur — la place d'une batterie aussi — ; le projet, lui, garde ses volumes. Une copie retouchée ou une version complétée gardent les sons du morceau d'origine tels quels : rien n'y est reporté, et l'étape le dit.
+
+Une exception à « un fichier nouveau » : si le nom est celui d'un morceau **que l'atelier a écrit**, et que ni vous ni le Deluge ne l'avez changé depuis, l'application propose de le **remplacer** par la nouvelle version — [Oui] — plutôt que d'en écrire une seconde à côté — [Non]. L'ancienne est gardée dans `_BACKUP`, à la racine de la carte. Un morceau enregistré sur la machine, lui, n'est jamais remplacé.
 
 Le panneau **Le Deluge** dit où partira le morceau : sur la copie de travail, il monte sur la machine de lui-même, quelques secondes après l'écriture. [Deluge en direct…] ouvre la fenêtre de la machine ; [Synchroniser] échange tout de suite avec elle.
 
 En mode avancé, [Morceau en MIDI…] écrit le morceau entier dans un fichier `.mid`, hors de la carte : une piste par piste, la batterie en piste 10, le nom des sections en repères.
 
-[Morceau en audio…], en mode avancé lui aussi, calcule le morceau entier **tel que l'ordinateur l'entend** — les mêmes calculs que l'écoute de l'atelier, ceux du firmware — et l'écrit en WAV 24 bits à l'endroit que vous choisirez : **le mélange seul**, ou **le mélange et une piste par fichier** (« NOM - Basse.wav », « NOM - Batterie.wav »…). Toutes reçoivent le même gain, celui qui ramène le mélange sous la pleine échelle : glissées ensemble dans un DAW, les pistes redonnent le mélange. Les conditions des notes y jouent comme à l'écoute, leur hasard changeant d'une section à l'autre ; une note de remplissage se tait. Le calcul part en arrière-plan — une quinzaine de secondes pour trois minutes — et vous pouvez continuer à travailler ; rien n'est écrit sur la carte. Une piste MIDI ou CV, dont le vrai son est hors du Deluge, y joue avec un son du style.
+## Ouvrir un morceau du Deluge, et le finir {#atelier-completer}
 
-## Ouvrir un morceau du Deluge, et le compléter {#atelier-completer}
+C'est le chemin le plus court vers un morceau fini : une boucle faite sur la machine, en voyage, que l'atelier aide à mener au bout. La première porte de l'étape Idée, [Ouvrir un morceau du Deluge…] dans le menu [Morceau], [Ouvrir dans l'atelier] sur la page Morceaux et la porte [Continuer un morceau du Deluge] de l'accueil y mènent tous.
 
-[Ouvrir un morceau du Deluge…] ouvre dans l'atelier un morceau de la carte — les derniers reçus du Deluge en tête de liste ; [Ouvrir dans l'atelier], sur la page Morceaux, et la porte [Continuer un morceau du Deluge] de l'accueil y mènent aussi. L'atelier l'ouvre à l'étape Structure. Ses pistes, ses clips, son tempo et sa gamme deviennent ceux du projet ; sa progression d'accords est lue dans ses notes, pour que les clips neufs s'y accordent. Ses clips se varient comme les autres — une variation est toujours un clip neuf — ou se dupliquent, la copie se dessinant à la main ; et l'on ajoute des pistes, des clips et des sections. Le morceau que vous quittiez rejoint [les brouillons](#atelier-brouillons).
+L'atelier ouvre le morceau à l'étape Développer. Ses pistes, ses clips, **ses sons**, son tempo et sa gamme deviennent ceux du projet ; sa progression d'accords est lue dans ses notes, pour que les clips neufs s'y accordent. Le guide le lit aussitôt : il dit ce qui accroche — une gamme d'usine jamais réglée, deux notes qui frottent —, et ce qui en ferait un morceau : une partie qui manque, des variations, une structure. Ses clips se retouchent à la souris et se varient comme les autres ; et l'on ajoute des pistes, des clips et des sections. Le morceau que vous quittiez rejoint [les brouillons](#atelier-brouillons).
 
-[Compléter le morceau], à l'étape Deluge, écrit alors une **nouvelle version** : « Cool1 5 » après « Cool1 4 ». Elle contient le morceau d'origine **octet pour octet**, plus ce que vous avez ajouté : les pistes neuves, leurs clips, et les sections neuves avec les leurs. Le plan détaille chaque ajout avant d'écrire. Le fichier écrit est relu aussitôt : si le morceau d'origine n'y est pas intact, rien n'est écrit.
+À l'étape Sortir, [Écrire le morceau] en écrit alors une **nouvelle version** — « Cool1 5 » après « Cool1 4 » —, de la façon la plus fidèle (voir [6. Sortir](#atelier-ecrire)). Une copie retouchée ou une version complétée contiennent le morceau d'origine **octet pour octet**, hors ce que vous avez changé ; le plan détaille chaque retouche et chaque ajout avant d'écrire, et le fichier écrit est relu aussitôt : si le morceau d'origine n'y est pas intact, rien n'est écrit.
 
 !!! retenir Le morceau d'origine n'est jamais réécrit
-    La nouvelle version est un fichier à côté de l'ancien ; chargez-la sur le Deluge comme tout morceau. Les sections existantes gardent leur durée et leurs clips ; elles reçoivent ceux des pistes neuves, et d'une piste qui n'y jouait rien. Une piste qui y a déjà son clip le garde : en disposition grille, le Deluge n'en montre qu'un par piste et par section. Placez le nouveau dans une section neuve — le plan signale chaque cas.
+    La nouvelle version est un fichier à côté de l'ancien ; chargez-la sur le Deluge comme tout morceau. Dans une version complétée, les sections existantes gardent leur durée et leurs clips ; elles reçoivent ceux des pistes neuves, et d'une piste qui n'y jouait rien. Une piste qui y a déjà son clip le garde : en disposition grille, le Deluge n'en montre qu'un par piste et par section. Placez le nouveau dans une section neuve — le plan signale chaque cas.
 
-Le morceau doit venir d'un firmware 1.2 ou plus récent. Un morceau plus ancien, ou au format 2.x, est refusé : enregistrez-le une fois sur le Deluge, qui le convertit, puis recommencez. Les notes neuves sont écrites dans le format du morceau ; le Deluge connaît 24 sections au plus en firmware 1.3, 12 avant.
+Compléter demande un morceau d'un firmware 1.2 ou plus récent. Un morceau plus ancien se retouche — la copie retouchée s'écrit quel que soit le firmware — ; lui ajouter des pistes ou des sections le fait rebâtir, ce que l'annonce dit. Un morceau rebâti ne garde pas ce que l'atelier ne lit pas dans un morceau — son arrangement en mode arrangeur. Les notes neuves sont écrites dans le format du morceau ; le Deluge connaît 24 sections au plus en firmware 1.3, 12 avant.
 
 ## Les brouillons {#atelier-brouillons}
 
 L'atelier ne tient qu'un morceau à la fois, mais n'en perd aucun. Chaque morceau qu'il **remplace** — vous recomposez, vous ouvrez un morceau du Deluge ou un autre brouillon — et chaque morceau qu'il **écrit** sur la carte est rangé sur l'ordinateur, tel quel : ses sons, retouchés ou non, ses clips, ses sections, le volume de chaque piste.
 
-[Brouillons…], dans l'en-tête, en ouvre la liste, le plus récent en tête : le nom du morceau, son genre, sa tonalité et sa durée, s'il a été écrit sur la carte, et quand il a été rangé.
+[Brouillons…], dans le menu [Morceau] et à l'étape Idée, en ouvre la liste, le plus récent en tête : le nom du morceau, son genre, sa tonalité et sa durée, s'il a été écrit sur la carte, et quand il a été rangé.
 
-- [Ouvrir] — ou un double-clic — remet le brouillon choisi dans l'atelier, à l'étape où vous l'aviez laissé ; le morceau en cours prend sa place dans la liste. Les flèches de l'en-tête défont aussi ce geste.
+- [Ouvrir] — ou un double-clic — remet le brouillon choisi dans l'atelier, à l'étape où vous l'aviez laissé ; le morceau en cours prend sa place dans la liste. Les flèches de la barre du morceau défont aussi ce geste.
 - [Supprimer] l'efface de l'ordinateur, après une question : c'est le seul geste de l'atelier qui ne se défait pas.
 - [Fermer] ferme la liste sans rien changer.
 
 !!! retenir Un brouillon n'est pas le morceau de la carte
-    Rouvrir un morceau **écrit** par [Ouvrir un morceau du Deluge…] le rend tel que la machine le lit : ses pistes lui appartiennent, ses sons ne se retouchent plus, on ne peut que le compléter. Son brouillon, lui, est resté un projet de l'atelier : tout s'y modifie encore, et [Écrire le morceau] propose de remplacer la version écrite. La carte n'est jamais touchée par les brouillons ; les supprimer n'efface aucun morceau du Deluge.
+    Rouvrir un morceau **écrit** par [Ouvrir un morceau du Deluge…] le rend tel que la machine le lit : ses pistes et leurs sons lui appartiennent, et l'atelier en écrira une nouvelle version. Son brouillon, lui, est resté un projet de l'atelier : tout s'y modifie encore, et [Écrire le morceau] propose de remplacer la version écrite. La carte n'est jamais touchée par les brouillons ; les supprimer n'efface aucun morceau du Deluge.
 
 Les brouillons vivent dans le dossier de configuration de l'application. Quarante sont gardés ; au-delà, les plus anciens partent — d'abord ceux qui n'ont été ni retouchés ni écrits.
 
@@ -606,7 +771,7 @@ Le générateur, les presets et les kits de la carte rejoignent le morceau d'un 
 | Presets | [Utiliser dans l'atelier] | le preset choisi, sur la piste de sa catégorie |
 | Kits | [Utiliser dans l'atelier] | le kit choisi, comme batterie |
 
-L'atelier vient alors devant, à l'étape des sons, la piste concernée choisie : écoutez-la dans le morceau. Sans morceau, le son est **retenu pour le prochain** : l'étape Style le dit, et la composition le donne à sa partie. Rien n'est écrit sur la carte : le son le sera avec le morceau.
+L'atelier vient alors devant, au volet Son de l'étape Développer, la piste concernée choisie : écoutez-la dans le morceau. Sans morceau, le son est **retenu pour le prochain** : l'étape Idée le dit, et la composition le donne à sa partie. Rien n'est écrit sur la carte : le son le sera avec le morceau.
 
 !!! retenir Un kit ancien est mis au format du morceau
     Un kit d'un firmware 2.x borne ses échantillons en millisecondes ; la machine ignore ces bornes dans un morceau. À l'écriture, l'atelier les convertit en trames, comme le Deluge le fait en chargeant le kit — avant d'y ajouter les rangées qui lui manquent. Le kit de la carte, lui, n'est pas touché.
@@ -616,7 +781,7 @@ L'atelier vient alors devant, à l'étape des sons, la piste concernée choisie 
 L'atelier et le Deluge travaillent sur le même morceau de deux façons, qui se complètent :
 
 1. **En direct** — un clip fait dans l'atelier part sur la machine avec [Jouer sur le Deluge], calé sur sa mesure ; en enregistrement, il entre dans le clip ouvert. Le morceau grandit sur la machine elle-même.
-2. **Par le fichier** — enregistrez le morceau sur le Deluge ; il arrive dans l'application par la [synchronisation](#carte-dans-le-deluge). Ouvrez-le avec [Ouvrir un morceau du Deluge…], composez, puis [Compléter le morceau] : la nouvelle version repart vers la carte, et se charge sur la machine.
+2. **Par le fichier** — enregistrez le morceau sur le Deluge ; il arrive dans l'application par la [synchronisation](#carte-dans-le-deluge). Ouvrez-le à l'étape Idée, travaillez-le avec le guide, puis [Écrire le morceau] : la nouvelle version repart vers la carte, et se charge sur la machine.
 
 # Générateur {#generateur page=Generator}
 
@@ -961,7 +1126,7 @@ L'écoute est celle de l'atelier, vérifiée contre des exports de pistes de la 
 
 ## Ouvrir dans l'atelier {#morceau-atelier}
 
-[Ouvrir dans l'atelier] ouvre le morceau choisi dans l'[atelier](#atelier-completer) : ses pistes, ses clips et ses sections deviennent ceux du projet, que vous complétez de pistes, de clips et de sections neufs. L'atelier écrit ensuite une nouvelle version, à côté : le morceau choisi reste tel quel.
+[Ouvrir dans l'atelier] ouvre le morceau choisi dans l'[atelier](#atelier-completer) : ses pistes, ses clips, ses sons et ses sections deviennent ceux du projet ; le guide dit ce qui accroche, vous retouchez, et vous ajoutez des pistes, des clips et des sections. L'atelier écrit ensuite une nouvelle version, à côté : le morceau choisi reste tel quel.
 
 ## Exporter {#exporter-morceau}
 
@@ -1350,7 +1515,7 @@ Avec la case [Synchroniser d'office quand le Deluge est branché], l'application
 - **au retour dans la fenêtre**, au plus toutes les trente secondes, pour recevoir ce que vous avez enregistré sur la machine ;
 - et **jamais pendant que la machine joue** : sa carte sert à jouer. Un transfert en cours s'arrête entre deux blocs, et reprend à l'arrêt.
 
-À tout moment : [Synchroniser] sur l'accueil ou à l'étape Deluge de l'atelier, [Synchroniser maintenant] dans les réglages, ou Outils ▸ Synchroniser avec le Deluge [[Ctrl+Maj+D]]. L'écran dit ce qui attend : « COPIE DE TRAVAIL · 3 À ENVOYER », ou « SYNCHRONISATION… ».
+À tout moment : [Synchroniser] sur l'accueil ou à l'étape Sortir de l'atelier, [Synchroniser maintenant] dans les réglages, ou Outils ▸ Synchroniser avec le Deluge [[Ctrl+Maj+D]]. L'écran dit ce qui attend : « COPIE DE TRAVAIL · 3 À ENVOYER », ou « SYNCHRONISATION… ».
 
 ## Les règles des échanges {#regles-echanges}
 
@@ -1430,7 +1595,7 @@ Les fichiers partent ensuite en arrière-plan sur le Deluge, ou à sa prochaine 
 
 > Une fenêtre à garder à côté de l'application : l'écran de la machine, son tempo, les notes de ses pistes MIDI, et le son sélectionné.
 
-Elle s'ouvre par Outils ▸ Deluge en direct [[Ctrl+D]], par [Deluge en direct…] dans les réglages ou à l'étape Deluge de l'atelier, ou d'un clic sur la pastille verte. Elle ne fait que **lire** : rien n'est écrit sur la machine.
+Elle s'ouvre par Outils ▸ Deluge en direct [[Ctrl+D]], par [Deluge en direct…] dans les réglages ou à l'étape Sortir de l'atelier, ou d'un clic sur la pastille verte. Elle ne fait que **lire** : rien n'est écrit sur la machine.
 
 ## Ses quatre panneaux {#panneaux-direct}
 
@@ -1462,8 +1627,8 @@ Fermer la fenêtre arrête la recopie de l'écran.
 
 | Où | Bouton | Ce que contient le morceau |
 |---|---|---|
-| Atelier ▸ Deluge | [Écrire le morceau] | le morceau composé : une section du Deluge par section, leurs clips, leurs répétitions et l'arrangement complet |
-| Atelier ▸ Deluge | [Compléter le morceau] | votre morceau octet pour octet, plus les pistes, les clips et les sections ajoutés — dans une nouvelle version |
+| Atelier ▸ Sortir | [Écrire le morceau] | un morceau composé : une section du Deluge par section, leurs clips, leurs répétitions et l'arrangement complet |
+| Atelier ▸ Sortir, pour un morceau ouvert depuis la carte | [Écrire le morceau] | une nouvelle version : votre morceau octet pour octet, plus vos retouches et vos ajouts — ou, quand cela ne suffit pas, le morceau rebâti depuis le projet |
 | Échantillons ▸ Découper… | [Écrire en morceau] | le kit des tranches, et un clip qui rejoue la boucle |
 
 Un son du générateur, un preset ou un kit de la carte passent par l'atelier : [Essayer dans l'atelier] et [Utiliser dans l'atelier] les donnent au morceau en cours, qui les écrit avec lui (voir [Des sons venus d'autres pages](#atelier-venus)).
@@ -1471,7 +1636,7 @@ Un son du générateur, un preset ou un kit de la carte passent par l'atelier : 
 ## Le parcours {#parcours-morceau}
 
 1. L'application construit le morceau ; une erreur d'usage — rien à écrire, pas de carte — s'annonce avant toute question.
-2. Elle demande son **nom**, assaini pour la carte.
+2. Elle demande son **nom**, assaini pour la carte ; la nouvelle version d'un morceau de la carte garde le sien, numéroté comme le fait la machine.
 3. Elle montre le **plan** : le fichier, les instruments, les clips, les échantillons absents de la carte.
 4. Elle écrit, puis indexe le nouveau morceau : il apparaît aussitôt sur la page Morceaux.
 5. Sur la copie de travail, le Deluge branché le reçoit **de lui-même** : deux secondes après l'écriture, la synchronisation relit les seuls dossiers touchés — quelques centièmes de seconde —, puis envoie le fichier à environ 60 Ko/s : une demi-seconde pour un morceau de 33 Ko, trois pour une esquisse de 165 Ko. Il se charge ensuite sur la machine comme tout autre morceau.
@@ -1498,7 +1663,7 @@ Un morceau à sections se joue de deux façons sur la machine. **PLAY** fait tou
 - **Tout est simulé d'abord.** Rangement, réparation, suppression, traitement, envoi : le plan s'affiche opération par opération, et rien n'est touché avant un clic de confirmation. Un plan qui supprime ou qui change la longueur de fichiers le signale en rouge.
 - **Chaque XML réécrit laisse un `.bak` daté** à côté de lui (Réglages ▸ Sûreté des écritures).
 - **Un doublon n'est supprimé que s'il est identique octet par octet**, jamais sur la foi d'une empreinte partielle.
-- **Les morceaux ne sont jamais réécrits.** L'application en crée de nouveaux ; elle ne modifie pas les vôtres. Même [Compléter le morceau] écrit une nouvelle version, à côté de l'ancienne.
+- **Les morceaux ne sont jamais réécrits.** L'application en crée de nouveaux ; elle ne modifie pas les vôtres. L'atelier écrit toujours une nouvelle version, à côté de l'ancienne.
 - **Le dialecte d'origine est conservé** : un fichier d'un ancien firmware est réécrit dans son format, et le Deluge continue de le lire.
 - **Rien ne se perd** : l'archivage déplace dans `_UNUSED`, les traitements audio gardent les originaux dans `_BACKUP`, la restauration garde les versions remplacées, la synchronisation range dans l'historique ce qu'elle retire.
 - **La sauvegarde de la carte n'est que lue**, et ne reçoit jamais de suppression.
@@ -1512,7 +1677,7 @@ Voici réunies toutes les commandes qui écrivent sur la carte. Chacune montre s
 | Échantillons | [Traiter…], [Annuler un traitement…], [Écrire le kit], [Exporter en fichiers…], [Écrire en morceau], [Envoyer au Deluge…], [Créer un instrument…], [Table d'onde…], [Sur un pad du Deluge] |
 | Presets | [Dupliquer] |
 | Générateur | [Enregistrer dans SYNTHS], [Générer un lot dans un dossier…], [Enregistrer dans KITS] |
-| Atelier | [Écrire le morceau], [Compléter le morceau] |
+| Atelier | [Écrire le morceau] |
 | Santé | [Corriger automatiquement], [Supprimer les doublons], [Relier automatiquement], [Archiver dans _UNUSED], [Restaurer] |
 | Réglages | [Créer la copie de travail], [Synchroniser maintenant], [Suppressions à confirmer…], [Mettre à jour la sauvegarde] — cette dernière écrit dans votre sauvegarde |
 | Outils | [Firmware du Deluge…], qui pose un `.bin` à la racine |
@@ -1657,20 +1822,26 @@ Rien d'écrit à moitié ne reste sur la carte : une sauvegarde interrompue est 
 | Clip | une boucle de notes d'un instrument, sur la grille de session |
 | Composante continue | un décalage de la forme d'onde au-dessus ou au-dessous de zéro ; elle gaspille de la marge |
 | Copie de travail | la copie de la carte que l'application tient à son image par USB |
+| Crête vraie | le plus haut point du signal tel qu'un appareil le jouera, entre deux échantillons compris ; au-dessus de zéro, il sature |
 | Diagnostic | la recherche d'anomalies dans l'index ; il ne relit pas la carte |
 | Doublon | un fichier rigoureusement identique à un autre, octet par octet |
 | Écrêtage | un son saturé, dont les sommets ont été coupés à l'enregistrement |
 | Empreinte | un résumé du contenu d'un fichier, qui reconnaît les doublons |
-| Étape | une des cinq parties de l'atelier : style, sons, clips, structure, Deluge |
+| Étape | une des six parties du travail dans l'atelier : idée, développer, structurer, mixer, masteriser, sortir |
 | Firmware communautaire | le firmware ouvert du Deluge (versions c1.x) ; il répond aux messages de l'application |
 | Graine | le nombre qui rend une génération reproductible |
+| Guide | dans l'atelier, le panneau qui lit le morceau, relève ce qui accroche et propose la suite |
 | Hub MIDI | la page qui relie par l'ordinateur les claviers, le Deluge et le DAW |
 | Index | la base de données de l'application sur la carte ; elle vit sur l'ordinateur |
 | Kit | un instrument de batterie : une rangée par son |
+| LUFS | la mesure du niveau d'un morceau tel que l'oreille le perçoit ; plus le chiffre est proche de zéro, plus le morceau est fort |
+| Marge | ce qu'on retire au mélange avant la sortie, pour que ses crêtes ne saturent pas |
 | MIDI Follow | le mode du firmware communautaire où les contrôleurs reçus pilotent l'instrument sélectionné |
 | Mode avancé | le niveau de l'interface qui montre toutes les commandes ; le niveau simple n'en garde que l'essentiel |
 | Orphelin | un échantillon qu'aucun preset, kit ni morceau ne cite |
+| Passe-haut | un filtre qui retire le grave d'une piste, sous une fréquence, et laisse passer le reste |
 | Plan | la liste exacte des opérations, montrée avant toute écriture |
+| Pompe (sidechain) | une piste qui baisse à chaque coup de grosse caisse, pour lui laisser la place |
 | Port virtuel | un port MIDI sans appareil, créé par un logiciel : ce qu'un programme y envoie, un autre le reçoit |
 | Preset | un son de synthé enregistré dans `SYNTHS` |
 | Rangée | une ligne d'un kit : un son, et ses réglages |
@@ -1687,6 +1858,7 @@ Rien d'écrit à moitié ne reste sur la carte : une sauvegarde interrompue est 
 |---|---|
 | Réglages | `settings.json`, dans le dossier de configuration |
 | Index | `library.db`, dans le dossier de configuration |
+| Mémoire du guide | `guide.json`, dans le dossier de configuration |
 | Journal | `app.log`, dans le dossier de configuration (un Mo au plus, et les trois précédents à côté : `app.log.1` à `app.log.3`) |
 | Sauvegardes de la page Santé | le dossier choisi dans les réglages ; par défaut `backups`, dans le dossier de configuration |
 | Copie de travail | `%LOCALAPPDATA%\Noctiluca\Carte`, sauf réglage contraire |

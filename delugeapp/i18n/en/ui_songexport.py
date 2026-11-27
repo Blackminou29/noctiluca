@@ -42,4 +42,14 @@ TEXTS = {
     "reste tel quel.":
         "New version written: %s. Load it on the Deluge; the original stays "
         "as it is.",
+    # La copie retouchée d'un morceau de la carte.
+    "Morceau impossible à retoucher : %s.": "Song cannot be edited: %s.",
+    "Morceau impossible à retoucher : %s": "Song cannot be edited: %s",
+    "Écrire la copie retouchée": "Write the edited copy",
+    "Écrire cette copie sur la carte ? Le morceau d'origine reste tel quel.":
+        "Write this copy to the card? The original song stays as it is.",
+    "Copie retouchée écrite : %s. Chargez-la sur le Deluge ; l'original "
+    "reste tel quel.":
+        "Edited copy written: %s. Load it on the Deluge; the original stays "
+        "as it is.",
 }

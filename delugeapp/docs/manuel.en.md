@@ -16,7 +16,7 @@ Its name is that of a sea plankton, *Noctiluca scintillans*: at night it lights 
 
 ## What the application does {#ce-que-fait}
 
-- **Compose** in the studio, in five steps — a style, sounds, clips, a structure, then the Deluge: a whole song, played live on the machine, written as a new song, or added to one of yours in a new version.
+- **Compose** in the studio, in six steps — an idea, developing it, structuring it, mixing it, mastering it, releasing it —, with a guide that reads the song and says what catches the ear: a song composed in a genre, or a loop made on the Deluge and seen through, in a new version.
 - **Create sounds**: synth presets by musical genre, drum kits drawn from your library, to try at once in the song in progress.
 - **Browse the card**: samples with their waveform, tempo and key; synth presets with their oscillators, filters and modulation; kits row by row; songs clip by clip.
 - **Listen** to every sound with one click — computed by the computer, or played by the Deluge itself when it is connected.
@@ -27,8 +27,8 @@ The application is meant as much for someone discovering the Deluge as for the s
 
 ## What it does not do {#ce-quelle-ne-fait-pas}
 
-- It **does not replace the Deluge's sequencer**: the studio composes, you choose, vary and draw the drums; playing note by note remains the machine's job.
-- It **never rewrites an existing song**: the format is too rich for a read-and-rewrite to be safe. It creates new ones alongside. The only exception, at your request: a version the studio wrote itself and that nothing has changed since (see [The Deluge](#atelier-ecrire)).
+- It **does not replace the Deluge's sequencer**: the studio composes, you choose, vary and edit with the mouse; playing remains the machine's job.
+- It **never replaces an existing song**: a new version is always written alongside. Edited or completed, it keeps the original byte for byte; rebuilt, it only keeps what the studio can read, and says so before writing. The only exception, at your request: a version the studio wrote itself and that nothing has changed since (see [6. Release](#atelier-ecrire)).
 - It **cannot load a preset on the machine remotely**: no MIDI message allows it. The Deluge always plays the instrument selected on it.
 - It needs **neither the Internet nor an account**: everything happens on your computer. It only goes on the network if you ask it to: to find out whether a new version of itself exists, or to look up and download the Deluge firmware ([Updating the firmware](#firmware)).
 
@@ -270,11 +270,11 @@ The application's own writes update the index by themselves, as do files receive
 1. **Set the card.** If the application offered a detected card, accept. Otherwise, on the home page, [Choose the folder] leads to the settings: designate the card's root — or, if your Deluge has firmware 1.3, connect it and create the working copy (see [Creating the working copy](#creer-copie)).
 2. **Read it.** On the home page, [Scan card]. The status bar shows the progress; the first reading takes a few minutes on a big card.
 3. **Back up.** If the “Do this now” banner suggests it, follow it: [Back up] leads to the backups tab of the Health page, where [Back up now] copies your songs, presets and kits in under a second.
-4. **Compose a song.** On the home page, [Create a song] opens the studio at its first step. Pick a genre — Techno, for instance —, then [Compose the song]: drums, bass, chords and melody are ready, with the genre's structure.
-5. **Listen to it.** [Play an excerpt], at the top of the studio, plays its fullest passage. [[Space]] stops.
-6. **Refine it, step by step.** [Next step] leads to the sounds — [Play the sound], [Another sound] —, then to the clips — a click in the drum grid adds a hit —, then to the structure.
+4. **Compose a song.** On the home page, [Create a song] opens the studio at its first step, [Idea]. Pick a genre — Techno, for instance —, then [Compose the song]: drums, bass, chords and melody are ready, with the genre's structure.
+5. **Listen to it.** The green pad, at the top of the studio, plays the section chosen in the song grid. [[Space]] stops.
+6. **Refine it, step by step.** At the [Develop] step, a click on a track's name shows its notes — a click in the drum grid adds a hit — and, in the [Sound] pane, its sound: [Play the sound], [Another sound]. The guide, on the right, says what catches the ear; [Next step] leads to the structure.
 7. **Change a sound.** Open the [Generator](app:Generator), pick a genre and a role — Bass —, [Generate], then [Try in the studio]: the sound takes the bass of your song.
-8. **Write it for the Deluge.** Last step, [Deluge]: [Write the song]. It goes to the card; load it on the machine and press PLAY.
+8. **Write it for the Deluge.** Last step, [Release]: [Write the song]. It goes to the card; load it on the machine and press PLAY.
 9. **Connect the Deluge.** USB cable, and the “Deluge” chip in the top bar turns gold, then green. The chapter [Connecting the Deluge](#brancher) gives the two settings to make once on the machine.
 
 !!! astuce F1, everywhere
@@ -297,7 +297,7 @@ Four doors, each in the colour of the page it leads to:
 
 | Door | Where it leads |
 |---|---|
-| [Create a song] | the [studio](#atelier), at its first step: a style, then the whole song, composed in a second |
+| [Create a song] | the [studio](#atelier), at its first step: a genre, then the whole song, composed in a second |
 | [Create a sound] | the [generator](#generateur), on its synth preset tab |
 | [Continue a Deluge song] | a choice of songs from the card — the latest received from the Deluge first —, which opens in the studio |
 | [Explore my sounds] | the library, starting with the samples |
@@ -357,34 +357,92 @@ In advanced mode, the ten folders holding the most samples, grouped at the secon
 
 # Studio {#atelier page=Atelier}
 
-> Composing a song in five steps — a style, sounds, clips, a structure, then the Deluge —, or completing a song started on the machine.
+> From the first pattern to the finished song, in six steps — an idea, developing it, structuring it, mixing it, mastering it, releasing it —, with a guide that reads your song and says what catches the ear.
 
-[[figure atelier | The five steps of the studio, the section grid, and the three routes to the Deluge. | Style ; the genre, the tempo, the key and the parts: one click composes the whole song ; Sounds ; one sound per track, to listen to, change and refine ; Clips ; what each track plays, its variations, the drums drawn with a click ; Structure ; the sections, and the clip each track plays in them ; Deluge ; the song written to the card, or yours completed ; The section grid ; one row per track, one column per section, one letter per clip — an unlit cell is silent ; Play on the Deluge ; live, in the clip MIDI Follow is following, locked to its bar ; Write the song ; a new song in SONGS, sections and arrangement included ; Complete the song ; a new version of yours, the original intact]]
+[[figure atelier | The studio: its six steps, the song always in view, the workbench and the guide. | Idea ; a loop from the Deluge, or a template composed in a genre ; Develop ; track by track: its notes, then its sound ; Structure ; the loop becomes sections ; Mix ; the console, and the guide's five points ; Master ; the overall sound: loudness, colour, peaks ; Release ; a finished audio file, and the Deluge song ; The song ; one row per track, one column per section, each clip's notes in miniature ; The workbench ; what the step shown calls for — here, a clip's piano roll ; The guide ; what it read, what catches the ear, what it suggests: listen before you keep]]
 
-## The five steps {#atelier-etapes}
+## The screen and its six steps {#atelier-etapes}
 
-The page follows the order of the work. At the top, the **step bar**: [Style], [Sounds], [Clips], [Structure] and [Deluge], each a numbered pad in its colour. A click opens a step; the ones you have been through stay lit. At the bottom, [Previous step] and [Next step] travel the same path one step at a time, and a line says what you do at the step shown.
+The studio fits on one screen, like a real one: **the song**, always in view, at the top; **the workbench**, below, which changes with the step; **the guide**, on the right. Above them, the song bar and the ribbon of steps.
 
-Nothing forces you to follow the order: every step stays open, and you can come back to a sound after working on the structure. As long as no song is composed, steps 2 to 5 say so — “No song yet” — and offer the two ways to begin: [Compose a song], which leads back to the style, and [Open a Deluge song…].
+**The song bar** carries what applies at every step:
 
-The header carries six commands, valid at every step:
+- the **green pad** plays the section chosen in the song grid — eight bars at most, without the muted tracks; as long as no song is composed, it plays the chords of the style;
+- the **square** cuts the listening, and stops a computation in progress: nothing starts after it. [[Space]] does the same, and starts listening again: the chosen section — or, at the Develop step, the clip or the sound on show;
+- the **loop pad**, lit by default, keeps the listening turning until you stop: it starts again from its beginning, in time. Unlit, it plays once;
+- the **display**, in the middle, names the song in progress: where it comes from, its genre or its name, its key, its length and its duration;
+- the **two arrows** undo and redo. The first goes back on the last action — a sound changed, a hit drawn, a clip deleted, a track or a section removed, a correction from the guide, even a song composed again —, the second replays it. [[Ctrl+Z]] and [[Ctrl+Y]] do the same; each arrow's tooltip says which action it undoes. What is already written to the card cannot be undone;
+- [Song] opens a menu of two entries: [Open a Deluge song…] (see [Opening a Deluge song, and finishing it](#atelier-completer)) and [Drafts…] (see [The drafts](#atelier-brouillons)).
 
-- [Open a Deluge song…] opens a song from the card in the studio (see [Opening a Deluge song, and completing it](#atelier-completer));
-- [Drafts…] opens the list of the studio's songs kept on the computer (see [The drafts](#atelier-brouillons));
-- [Play an excerpt] plays eight bars of the song's fullest passage;
-- the **square** cuts the listening, and stops a computation in progress: nothing starts after it. [[Space]] does the same, and starts listening again to what the step shows: the sound, the clip, the section — at the other two, an excerpt of the song, or its chords while it is not composed yet;
-- the **two arrows** undo and redo. The first goes back on the last action — a sound changed, a hit drawn, a clip deleted, a track or a section removed, even a song composed again —, the second replays it. [[Ctrl+Z]] and [[Ctrl+Y]] do the same; each arrow's tooltip says which action it undoes. What is already written to the card cannot be undone.
+**The ribbon of steps** shows them in working order: [Idea], [Develop], [Structure], [Mix], [Master] and [Release], each a numbered pad in its colour, joined by a gold line. A click opens a step. Under its name, a line says where it stands — “House · 123 BPM · A minor”, “1 point to look at”, “6 sections · 3 min 45”, “3 points of 5”, “-14.1 LUFS · ready” —, and a step that is done carries a tick. The commands of the screen take the colour of the step shown.
 
-Its subtitle names the song in progress: its genre, its key, its length and its duration. Until it is written, **nothing is written to the card**: the studio composes even without a card, and only asks for it to write, or to build a kit from your samples.
+Nothing forces you to follow the order: every step stays open, and you can come back to a sound after working on the structure. As long as no song is composed, steps 2 to 6 say so — “No song yet” — and offer the two ways to begin: [Compose a song], which leads back to the idea, and [Open a Deluge song…].
+
+Until it is written, **nothing is written to the card**: the studio composes even without a card, and only asks for it to write, to open one of its songs, or to build a kit from your samples.
 
 !!! astuce Picking up where you left off
     The home page remembers: its [Create a song] door becomes [Resume the song], which leads back to the step where you were. The song in progress also survives closing the application, and the language change that restarts it: it is kept on the computer, and the studio opens it again at the next start, at the same step.
 
-## 1. The style {#atelier-style}
+## The song, always in view {#atelier-morceau}
 
-On the left, the generator's twenty-two **genres**, one pad each; the tooltip describes the genre's character and its tempo range. Choosing one puts the tempo in the middle of that range, and ticks the arpeggio when the genre usually has one. Clicking the current genre again undoes nothing.
+**The song** area shows the whole song, like the Deluge's grid: **one row per track, one column per section**. Each cell is the clip the track plays in the section, in the colour of its part: its **notes in miniature**, and its letter. An unlit cell means the track is silent. Clips taken from a song on the card carry a light corner. At the head of the area, chips give the song's length and duration, and the number of its sections.
 
-The step always shows **the style of the song in progress** — picked up at start-up, reopened from a draft or brought back by the arrows, it puts its genre, its tempo, its key and its parts back there. A song already composed keeps its tempo when you try another genre: it is the next composition that will take the genre's, unless you set the counter in the meantime — the bottom line says so. For a song that came from the card, which does not say its genre, the pad you choose becomes its own: its new sounds and clips will be in it.
+- A click on **a cell** opens its clip on the workbench, in the Notes pane of the Develop step. At the Structure step, it changes the clip the track plays there (see [3. Structure](#atelier-structure)). A **right-click** opens the list of the track's clips — where they come from, their length — and silence.
+- A click on **a track's name** chooses it: the workbench shows its clips and its sound.
+- A click on **a section's header** chooses it: it is the one the green pad of the bar plays.
+- As long as the song has a single section, a dotted column — “the rest of the song” — leads to the Structure step, where the loop becomes sections.
+
+In front of each track's name, **its listening pad**, like the machine's column of pads: lit, the track is heard. A click turns it off — the track falls silent, its cells fade —, a second click brings it back; a right-click, or Shift+click, **solos** it: it plays alone. After the name, the **M** — mute — and **S** — solo — keys do the same. All this is for listening on the computer only: the song written to the card keeps all its tracks.
+
+At the head of the area, a menu and two buttons add or remove a track: the **part** it will play, then [Add] — with a sound in the style and a first clip, which it plays at once in the chosen section — or [Remove], which removes the chosen track, and its cells from every section. At the simple level, the kind follows the part: a kit for the drums, a Deluge synth for the rest; in advanced mode, a second menu chooses it — kit, synth, MIDI or CV.
+
+Under the grid, a line recalls what a click does at the step shown; the tooltips say it too, spot by spot. In a low window, the grid tightens its rows to leave the workbench its room.
+
+## The guide {#atelier-guide}
+
+The guide reads your song the way a musician sitting next to you would: it hears its key, its chords, its motifs, the way it is played, then says **what catches the ear** — without taking a choice for a mistake. It starts over at every gesture.
+
+**What it read** fits in a few chips, at the head of the panel: the key it hears — which is not always the scale set on the machine —, the tempo, the playing — “quantised” to the grid, or “played by hand” — and the number of tracks. The piano roll gilds the tonic of that key.
+
+**Its findings** come next, one card each, the most pressing first. Each card carries a verdict:
+
+| Verdict | What it means |
+|---|---|
+| **Probable mistake**, in red | everything points to a slip: a lone note out of key, a brushed note, a double trigger |
+| **Worth a listen**, in amber | a doubt: it rubs, but it may be a choice — yours to settle, by ear |
+| **Intended**, in green | what a naive check would take for a mistake, and is not: the guide names the device — a transposed figure, a passing note, a clip played by hand |
+| **Setting**, in cyan | nothing to fix in the notes: a setting of the song to bring in line with them — the factory scale, never set on the machine |
+
+It looks at the scale that is set, the notes out of key, two versions of the same degree sounding together — an F against an F sharp —, the bass against the chord, brushed notes, double triggers, notes off the grid, the seam of the loop, the register of each part, and the length of the sections. Sixteen notes of the same ostinato make one finding, not sixteen. A song that often leaves its key speaks a language, and the same foreign note in three places is a colour: the guide no longer sees a probable mistake there, only passages worth a listen. Likewise, four very short notes in a clip are a way of playing to it — grace notes —, not brushed pads.
+
+On a card:
+
+- a click chooses it: its track and its clip open in the Notes pane, **the notes concerned ringed**, and the track they rub against drawn as a ghost;
+- [As it is] plays the passage as it stands; beside it, one button per correction — “Play B”, “Remove the note” — plays the passage **corrected that way, on a copy**: nothing changes as long as you have kept nothing. “My view:” says which one the guide would choose, and why;
+- the gold button — “Keep”, followed by the name of the correction you listened to — applies it to the song; the arrows of the bar undo it;
+- [It's intended] tells the guide this is not a mistake: the card goes away, it will not mention it again in this song, **and will remember it for the next ones** — what you say you intend, it gradually stops pointing out. On an “intended” finding, the button reads [Got it]: it puts the remark away;
+- [Why?] unfolds its reasons: what raises a doubt, and what suggests a choice.
+
+**Its suggestions**, under the findings, carry a gold chip: what the step shown is missing, and something to hear it with. At the Develop step: a missing part — drums, bass, chords, melody —, composed on the chords read in the song; variations, when each track has a single clip; a sequence of four chords, to get out of a one-bar loop. At the Structure step: the genre's structure, for a loop of a single section; a lighter way in and way out, when everything plays everywhere. Each suggestion offers up to three variants, which you hear with the song, on a copy; the gold button keeps the one you listened to, and the arrows take it away.
+
+**At the Mix and Master steps**, the guide no longer reads the notes: it **measures the sound**. At the head of the panel, a list names what it looks at — five points for the mix, three for the master —, each with its mark: a **green tick**, the point is settled; a **solid dot**, it is to look at — amber for “worth a listen”, red for a probable error —; an **empty circle**, it has not been measured yet. A click on a point to look at brings its card into view. While the points wait for their measurement, a line under the list says what the guide is doing — “I am measuring the mix” —, or what it expects from you. The detail is at the two steps: [The guide's five points](#atelier-points-mixage) and [The guide's three points](#atelier-points-mastering).
+
+When nothing catches the ear, the guide says so, and lets you carry on. At the foot of the panel, “Next:” announces what comes, and [Next step] leads there.
+
+The arrow, at the head of the panel, folds it into a tab at the edge of the screen, to leave room for the workbench; a click on the tab opens it again. In a narrow window, it is folded by default and opens over the workbench.
+
+!!! retenir The guide suggests, you decide
+    It corrects nothing by itself and writes nothing to the card. Its rules are those of music theory, of your song's own motifs, and of what you told it you intend: no online service, no account. Its memory — your “It's intended” answers — is a small file, `guide.json`, in the application's configuration folder.
+
+## 1. The idea {#atelier-style}
+
+A song starts in one of two ways, and the step opens two doors onto them.
+
+**Starting from a Deluge loop.** The list shows the eight most recent songs on the card, the latest received from the Deluge first — what you have just saved on the machine is most likely what you are working on. [Open this song], or a double-click on its name, opens the chosen song; [Open a Deluge song…] shows them all; [Drafts…] reopens a song kept on the computer. What follows is told further down: [Opening a Deluge song, and finishing it](#atelier-completer). Without a card, the door says where to point to it; the second one stays open.
+
+**Composing a template.** On the left, the generator's twenty-two **genres**, one pad each; the tooltip describes the genre's character and its tempo range. Choosing one puts the tempo in the middle of that range, and ticks the arpeggio when the genre usually has one. Clicking the current genre again undoes nothing.
+
+The step always shows **the style of the song in progress** — picked up at start-up, reopened from a draft or brought back by the arrows, it puts its genre, its tempo, its key and its parts back there. A song already composed keeps its tempo when you try another genre: it is the next composition that will take the genre's, unless you set the counter in the meantime — a line says so. For a song that came from the card, which does not say its genre, the pad you choose becomes its own: its new sounds and clips will be in it.
 
 **Tempo and key**:
 
@@ -406,62 +464,29 @@ The step always shows **the style of the song in progress** — picked up at sta
 
 **Character of the sounds**, in advanced mode, takes up the generator's six sliders — Brightness, Movement, Space, Dirt, Width, Complexity —, but for **every** synth of the song at once: that is what makes them sound together.
 
-[Compose the song] then makes the project: one track per ticked part, a sound in the style for each, a first clip, and the **genre's structure** — intro, build-up, theme, breakdown… — with the variations it calls for: lighter drums for the intro, no kick for the breakdown, ornamented for the peak; at the second peak, the melody answers the first one and the bass grows richer. The studio then moves on to the sounds.
+[Compose the song], at the head of the workbench, then makes the project: one track per ticked part, a sound in the style for each, a first clip, and the **genre's structure** — intro, build-up, theme, breakdown… — with the variations it calls for: lighter drums for the intro, no kick for the breakdown, ornamented for the peak; at the second peak, the melody answers the first one and the bass grows richer. The studio then moves on to the Develop step.
 
 Once the song is composed, the button becomes [Recompose the song]: it makes a new song in place of the one in progress, after a question — the old one is not lost, it joins [the drafts](#atelier-brouillons). A style setting changed afterwards does not touch the song — except the tempo counter, which it takes at once —: it applies to the next composition, and a line says so.
 
-## 2. The sounds {#atelier-sons}
+## 2. Develop {#atelier-clips}
 
-On the left, the **Tracks** column, shared by the sounds and the clips, each track in the colour of its part. On the right, the sound of the chosen track, its name and its description.
+The song is worked on track by track. Choose one — a click on its name in the song grid, or on one of its cells —: the workbench takes its colour and shows its two panes, [Notes] and [Sound]. The guide, beside it, says what catches the ear in its notes, and what the song is missing.
 
-- [Play the sound] plays it — on the Deluge if listening is set to it, otherwise computed by the computer the way the Deluge computes it; drums play their first clip.
-- [Another sound] draws another one in the same style for a synth; for drums, another kit built from your library. The replaced sound is not lost: it joins the list of **sounds tried**, under the buttons — newest first —, and [Take this sound back] gives it back to the track.
-- [Choose on the card…] takes a preset or a kit from the card for the track, chosen in the index.
-- [Edit the sound…], in advanced mode, opens the sound editor (see [Editing a sound by hand](#atelier-modifier-son)).
-- **Volume** sets the track's level in the song, in the machine's steps — from 0 to 50 —, with its value in decibels: the sound's for a synth, the kit's for drums. This is where the balance is made: you hear it at the next listen, it is written with the song, and it **stays the track's** when its sound changes — [Another sound] does not undo a balance you have set. A MIDI or CV track, whose sound is elsewhere, has none.
-- A MIDI or CV track shows its **channel**, which can be changed here.
-
-For drums, **The kit** lists its rows and the sound of each one. [Play the row] plays the chosen row as the kit plays it; if listening on click is set ([Settings](#reglages-ecoute)), choosing it is enough. Don't like a row? [Another sound for the row]: another sound of the same role replaces it — from the same machine first, then from a neighbouring one —, without touching the rest of the kit, and you hear it at once. Looking for *the* right snare? [Choose the sample…], or a double-click on the row, shows all the sounds in your library that can play it, the same machine first: a click plays one, [Use this sound] takes it (see [Building a kit](#construire-kit)). The back arrow, or [[Ctrl+Z]], gives the old one back.
-
-**Variations in the style**: [Suggest 8 variations] offers eight of the track's sound. Each one touches **a single** facet: either a facet drawn again — the timbre, the filter, the envelopes, the movement, the space, the width, the modulations —, or a slider pushed — brighter, darker, dirtier, wider, more space… The rest of the sound does not move, and nothing leaves the genre. A click plays a variation; a double-click, or [Adopt], gives it to the track.
-
-!!! retenir Dirtier means the same sound, dirtier
-    Each decision of the sound — the cutoff, the drive, the shape of the LFOs — has its own random draw. Pushing the dirt therefore only changes what depends on it: you get the same sound, dirtier, and not another sound.
-
-Under the list of tracks, [Mute] silences the chosen track when listening on the computer and [Solo] listens to it alone; a second click brings back what was silent, and the list says what is muted. These are the same pads as in front of each row of [the section grid](#atelier-morceau): they are for the ear only, the written song keeps all its tracks.
-
-Lower down, a menu and two buttons add or remove a track: the **part** it will play, then [Add] — with a sound in the style and a first clip — or [Remove], which also removes it from every section. At the simple level, the kind follows the part: a kit for the drums, a Deluge synth for the rest; in advanced mode, a second menu chooses it — kit, synth, MIDI or CV.
-
-## Editing a sound by hand {#atelier-modifier-son}
-
-[Edit the sound…], in advanced mode, opens the editor of the chosen track's sound, a new synth; the sound of a track of the original song belongs to it and is not edited here. The same editor opens from the [Generator](#generer).
-
-Its seven tabs follow the Deluge's menus: **Voice** (engine, play mode, transpose, glide, volume, pan, unison), **Oscillators** (shapes, tuning, levels, pulse width, noise; the modulators in FM), **Filters** (low-pass and high-pass, with their curve), **Envelopes**, **LFO**, **Effects** (reverb, delay, mod FX, saturation, reductions, equaliser) and **Modulation**. Switching to FM turns the filters off, as on the machine.
-
-Each encoder shows the step you would read on the machine, from 0 to 50, and below it **what it is worth on the Deluge**, computed with its firmware's laws: “1.8 s” for a decay of 13, “237 Hz” for a cutoff of 19. An encoder is set by dragging up or down, with the wheel or with the arrow keys; Shift makes the gesture finer, a double-click brings it back to the middle. The envelopes can also be dragged with the mouse, on their curve.
-
-In **Modulation**, each line links a source to a setting, with a depth from −50 to +50 and a polarity; beside it, what the modulation does: “±4.0 octave(s)”, “±0.34 semitone”. [Add a modulation] creates one, [Remove] takes it away.
-
-!!! retenir At rest, an envelope pulls the setting down
-    Without polarity, a source goes from −1 to +1: an envelope is worth −1 at rest and pulls the cutoff below its step. Unipolar, it goes from 0 to 1 and only opens.
-
-[Listen] plays the sound as it is set; with [Listen while adjusting], it plays again a moment after each gesture. Under the tabs, a line sums up what has changed. [Back to the original sound] forgets everything, [Cancel] closes without changing anything, [Keep this sound] gives the sound to the track. Nothing is written to the card: the sound will be, with the song. The track is then marked as edited by hand, and its **variations in the style keep your edits**: each one changes in the edited sound what it would have changed in the generated sound. A setting you turned stays turned by as much; a waveform or a filter type you chose stays, unless the variation is meant to change it (“Another timbre”, “Another filter”); a modulation you added stays, a modulation you removed stays removed. A variation that would no longer change anything — the cutoff already at its maximum for “Brighter” — gives its place to the next one.
-
-## 3. The clips {#atelier-clips}
-
-A track has its clips, named A, B, C…: the list says where each one comes from — generated, a variation or a copy of another, empty, or taken from the original song — and its length. Below, the clip itself, its bars numbered: the rows of a drum kit, from bottom to top, or a synth's notes at their pitch. A line says how many notes it has and in which sections it plays.
+In the [Notes] pane, the track has its clips, named A, B, C…: the list says where each one comes from — generated, a variation or a copy of another, empty, or taken from the original song — and its length. Below, the clip itself, its bars numbered. For drums, its rows, from bottom to top. For a synth, **the piano roll**: a keyboard on the left, its tonic gilded and the notes of the scale lightened; the notes at their pitch; below, a band of bars giving the strength of each one. A line says how many notes the clip has and in which sections it plays.
 
 Listening sits above the grid:
 
 - [Play the clip] plays it on the computer, with its track's sound; a white bar follows playback in the grid.
-- [Loop], on by default, keeps it turning until you stop — the square in the header, or [[Space]]: it starts again from its beginning, in time, its reverb carried over from one turn to the next. Off, the clip plays once. The same setting applies to the sections; leaving the studio stops the loop.
-- [With the song] lets you hear it **with the other tracks**: those of the first section where it is placed, failing that of the section chosen at the Structure step. That is how a variation is judged — in its context, not on its own. Muted tracks stay silent; its own is always heard.
+- [Loop], on by default, keeps it turning until you stop — the square of the song bar, or [[Space]]: it starts again from its beginning, in time, its reverb carried over from one turn to the next. Off, the clip plays once. The same setting applies to the sections, and also shows on the loop pad; leaving the studio stops the loop.
+- [With the song] lets you hear it **with the other tracks**: those of the first section where it is placed, failing that of the section chosen in the song grid. That is how a variation is judged — in its context, not on its own. Muted tracks stay silent; its own is always heard.
 - [Vary] opens the menu of variations; the chosen variation is **added** to the track as a new clip, and the original stays.
 
 !!! astuce The loop follows your gestures
     While a clip or a section is turning, what you change is heard a fraction of a second later, **without restarting the loop**: a hit switched on, a note dragged, a cell of the grid, a track muted or soloed, a volume adjusted. The sound is computed again a moment after your last gesture and takes the place of the old one at the same bar. Only a change of duration — a doubled clip, a tempo — makes it start again from the beginning.
 
-**The drums are drawn with the mouse**: a click in the grid lights a hit, a second click turns it off; a **right-click** changes its strength — strong, medium, soft —, which the shade of the pad shows: enough to place ghost notes. The grid always shows the kick, the snare, the clap and both hi-hats, even with no hit: enough to add a clap where one is missing. **A synth's notes too**: a click on an empty cell puts an eighth note at that pitch; **dragging to the right** before releasing gives it the length you covered; a click on a note removes it, a right-click changes its strength — a wrong note is fixed without redoing the clip. A clip taken from the original song cannot be drawn, but its copy can: [Duplicate].
+**The drums are drawn with the mouse**: a click in the grid lights a hit, a second click turns it off; a **right-click** changes its strength — strong, medium, soft —, which the shade of the pad shows: enough to place ghost notes. The grid of a studio kit always shows the kick, the snare, the clap and both hi-hats, even with no hit: enough to add a clap where one is missing. **A synth's notes too**: a click on an empty cell puts an eighth note at that pitch; **dragging to the right** before releasing gives it the length you covered; a click on a note removes it, a right-click changes its strength — a wrong note is fixed without redoing the clip.
+
+**A clip from the Deluge is edited like the others**: the line under the grid recalls it, your edits will go into a new version of the song, and the original stays as it is (see [6. Release](#atelier-ecrire)). The drum clip of a Deluge song shows the rows it carries in that song; to make it play a sound it does not have, go through a new clip.
 
 Below the grid, the track's clips:
 
@@ -513,12 +538,12 @@ As on the machine, a synth clip can move one of its sound's settings from one en
 - the shape — **build-up** (from the first value to the second), **fall**, **wave** (up to the middle, then back), **each bar** (the rise starts again each bar), **swing** (from one value to the other on each beat);
 - the two values, at the machine's step; the second is offered at the sound's value, the first twenty steps below.
 
-[Set the curve] puts it on the clip — a curve of the same setting is replaced — and you hear it at once, listening following the curve note by note; [Remove the curve] gives the setting back the sound's value. The grid draws it as white steps, its name and values on top; the line under the grid recalls it. A clip from the Deluge is not touched: its copy is ([Duplicate]). A doubled clip doubles its curve.
+[Set the curve] puts it on the clip — a curve of the same setting is replaced — and you hear it at once, listening following the curve note by note; [Remove the curve] gives the setting back the sound's value. The grid draws it as white steps, its name and values on top; the line under the grid recalls it. A doubled clip doubles its curve.
 
-The written song keeps the curve in the clip, in the machine's format: the value, then one node per sixteenth where it changes. A clip that carries one is not folded down to its shortest loop, since the curve runs over its whole length. Opening a song from the Deluge takes back its clips' curves — in steps as well as interpolated nodes — and the studio plays them.
+The written song keeps the curve in the clip, in the machine's format: the value, then one node per sixteenth where it changes. A clip that carries one is not folded down to its shortest loop, since the curve runs over its whole length. Opening a song from the Deluge takes back its clips' curves — in steps as well as interpolated nodes — and the studio plays them; changing one makes the song be rebuilt when it is written.
 
 !!! astuce A build-up in one click
-    In the Structure step, choose the section that leads into the chorus, then [Filter build-up]: each synth playing there gets a copy of its clip, as long as the section (sixteen bars at most), whose cutoff opens from twenty steps below the sound's value up to it. The other sections keep their clips; the back arrow undoes it all.
+    At the Structure step, choose the section that leads into the chorus, then [Filter build-up]: each synth playing there gets a copy of its clip, as long as the section (sixteen bars at most), whose cutoff opens from twenty steps below the sound's value up to it. The other sections keep their clips; the back arrow undoes it all.
 
 !!! astuce A loop that breathes
     Start from a clip you like, then [Vary] ▸ **alive**: nothing that makes the pattern changes, but the machine adds to it, from one loop to the next, what a drummer would add. And [Vary] ▸ **FILL roll** gives a version to play live: let it run, hold FILL when you want.
@@ -530,69 +555,209 @@ For drums:
 - **Groove**: sampler swing in percent (MPC 54 % to 71 %), “laid-back” playing behind the beat or “ahead” of it; the **Swing** slider adds more freely. [Apply the groove] always starts from the straight pattern: a second click replaces the first groove instead of adding to it. When possible, the status bar gives the equivalent swing setting on the Deluge.
 - **Euclidean**: a number of **hits** spread as evenly as possible over a number of **steps**, shifted by the **rotation**; [Add the row] adds it to the clip, repeated over its whole length. On the card, the row gets a percussion sound from your library.
 
-For the chords and the bass, **Playing style** chooses how they fill the bar: chords held, in half notes, off-beat, as stabs, charleston; bass on the root, pulsing, off-beat, rolling, in octaves, syncopated, walking, acid. Choosing a style makes a new clip, played that way: compare it with the old one, then place it in a section.
+For the chords and the bass of a studio song, **Playing style** chooses how they fill the bar: chords held, in half notes, off-beat, as stabs, charleston; bass on the root, pulsing, off-beat, rolling, in octaves, syncopated, walking, acid. Choosing a style makes a new clip, played that way: compare it with the old one, then place it in a section.
+
+## A track's sound {#atelier-sons}
+
+The [Sound] pane shows the sound of the chosen track, its name and its description.
+
+- [Play the sound] plays it — on the Deluge if listening is set to it, otherwise computed by the computer the way the Deluge computes it; drums play their first clip.
+- [Another sound] draws another one in the same style for a synth; for drums, another kit built from your library. The replaced sound is not lost: it joins the list of **sounds tried**, under the buttons — newest first —, and [Take this sound back] gives it back to the track.
+- [Choose on the card…] takes a preset or a kit from the card for the track, chosen in the index.
+- [Edit the sound…], in advanced mode, opens the sound editor (see [Editing a sound by hand](#atelier-modifier-son)).
+- **Volume** sets the track's level in the song, in the machine's steps — from 0 to 50 —, with its value in decibels: the sound's for a synth, the kit's for drums. You hear it at the next listen, it is written with the song, and it **stays the track's** when its sound changes — [Another sound] does not undo a balance you have set. It is the same slider as the track's strip, at the Mix step. A MIDI or CV track, whose sound is elsewhere, has none.
+- A MIDI or CV track shows its **channel**, which can be changed here.
+
+**A track that came from the Deluge keeps its sound**: the studio reads it in the song and plays it as it is, at its level. Giving it another sound, from here, makes the song be rebuilt when it is written (see [6. Release](#atelier-ecrire)); its volume and the sounds of its kit are set on the machine.
+
+For the drums of a studio song, **The kit** lists its rows and the sound of each one. [Play the row] plays the chosen row as the kit plays it; if listening on click is set ([Settings](#reglages-ecoute)), choosing it is enough. Don't like a row? [Another sound for the row]: another sound of the same role replaces it — from the same machine first, then from a neighbouring one —, without touching the rest of the kit, and you hear it at once. Looking for *the* right snare? [Choose the sample…], or a double-click on the row, shows all the sounds in your library that can play it, the same machine first: a click plays one, [Use this sound] takes it (see [Building a kit](#construire-kit)). The back arrow, or [[Ctrl+Z]], gives the old one back.
+
+**Variations in the style**: [Suggest 8 variations] offers eight of the track's sound. Each one touches **a single** facet: either a facet drawn again — the timbre, the filter, the envelopes, the movement, the space, the width, the modulations —, or a slider pushed — brighter, darker, dirtier, wider, more space… The rest of the sound does not move, and nothing leaves the genre. A click plays a variation; a double-click, or [Adopt], gives it to the track.
+
+!!! retenir Dirtier means the same sound, dirtier
+    Each decision of the sound — the cutoff, the drive, the shape of the LFOs — has its own random draw. Pushing the dirt therefore only changes what depends on it: you get the same sound, dirtier, and not another sound.
+
+## Editing a sound by hand {#atelier-modifier-son}
+
+[Edit the sound…], in advanced mode, opens the editor of the chosen track's sound, a new synth; the sound of a track of the original song belongs to it and is not edited here. The same editor opens from the [Generator](#generer).
+
+Its seven tabs follow the Deluge's menus: **Voice** (engine, play mode, transpose, glide, volume, pan, unison), **Oscillators** (shapes, tuning, levels, pulse width, noise; the modulators in FM), **Filters** (low-pass and high-pass, with their curve), **Envelopes**, **LFO**, **Effects** (reverb, delay, mod FX, saturation, reductions, equaliser) and **Modulation**. Switching to FM turns the filters off, as on the machine.
+
+Each encoder shows the step you would read on the machine, from 0 to 50, and below it **what it is worth on the Deluge**, computed with its firmware's laws: “1.8 s” for a decay of 13, “237 Hz” for a cutoff of 19. An encoder is set by dragging up or down, with the wheel or with the arrow keys; Shift makes the gesture finer, a double-click brings it back to the middle. The envelopes can also be dragged with the mouse, on their curve.
+
+In **Modulation**, each line links a source to a setting, with a depth from −50 to +50 and a polarity; beside it, what the modulation does: “±4.0 octave(s)”, “±0.34 semitone”. [Add a modulation] creates one, [Remove] takes it away.
+
+!!! retenir At rest, an envelope pulls the setting down
+    Without polarity, a source goes from −1 to +1: an envelope is worth −1 at rest and pulls the cutoff below its step. Unipolar, it goes from 0 to 1 and only opens.
+
+[Listen] plays the sound as it is set; with [Listen while adjusting], it plays again a moment after each gesture. Under the tabs, a line sums up what has changed. [Back to the original sound] forgets everything, [Cancel] closes without changing anything, [Keep this sound] gives the sound to the track. Nothing is written to the card: the sound will be, with the song. The track is then marked as edited by hand, and its **variations in the style keep your edits**: each one changes in the edited sound what it would have changed in the generated sound. A setting you turned stays turned by as much; a waveform or a filter type you chose stays, unless the variation is meant to change it (“Another timbre”, “Another filter”); a modulation you added stays, a modulation you removed stays removed. A variation that would no longer change anything — the cutoff already at its maximum for “Brighter” — gives its place to the next one.
 
 ## Playing on the Deluge {#atelier-direct}
 
-At the clips step, [Play on the Deluge] sends the clip to the machine, looping, on the channel set for the Deluge — the one [MIDI Follow](#midi-follow) follows. The Deluge therefore plays it **in the clip open** on the machine. If it is playing, the clip starts at the beginning of its next loop, locked to its clock; when it is stopped, the clip plays at the song's tempo. Another click on the button stops it.
+In the Notes pane, [Play on the Deluge] sends the clip to the machine, looping, on the channel set for the Deluge — the one [MIDI Follow](#midi-follow) follows. The Deluge therefore plays it **in the clip open** on the machine. If it is playing, the clip starts at the beginning of its next loop, locked to its clock; when it is stopped, the clip plays at the song's tempo. Another click on the button stops it.
 
 !!! attention When recording, the clip is written in
     With the machine recording (REC), the notes go into the open clip, as if you were playing them: on the Deluge, first open the clip that should receive them. Nothing else is sent — no setting, no file.
 
 The Deluge must be plugged in and connected ([Connecting](#se-connecter)), and MIDI Follow set up on the machine ([Two settings on the machine](#reglages-machine)).
 
-## 4. The structure {#atelier-morceau}
+## 3. Structure {#atelier-structure}
 
-The grid shows the whole song: **one row per track, one column per section**, and in each cell the letter of the clip the track plays there. A click on a cell makes the track play its next clip, then silence, then the first one again. A **right-click** opens the list of its clips — where they come from, their length — and silence: you choose in one gesture, instead of cycling through them; the last line opens the clip being played at the Clips step. A click on a section's header chooses it. Clips taken from a song on the card have a dotted outline.
+A loop becomes a song when it has sections: a way in, a theme, a breakdown, a way out. At this step, the song grid is used to compose them: a click on a cell makes the track play its next clip, then silence, then the first one again. A **right-click** opens the list of its clips — where they come from, their length — and silence: you choose in one gesture, instead of cycling through them; the last line opens the clip being played on the workbench. A click on a section's header chooses it.
 
-In front of each track's name, **its listening pad**, like the machine's column of pads: lit, the track is heard. A click turns it off — the track falls silent, its cells fade —, a second click brings it back; a right-click, or Shift+click, **solos** it: it plays alone, its pad ringed in white. These pads are for listening on the computer only: the song written to the card keeps all its tracks.
-
-**The chosen section** is set below: its **name** — which its clips carry on the Deluge — and its **length** in bars, over which its clips loop.
+**The chosen section** is set on the workbench: its **name** — which its clips carry on the Deluge — and its **length** in bars, over which its clips loop.
 
 - [Play the section] plays its beginning — eight bars at most —, without the muted tracks; a white bar crosses its column. With [Loop], it keeps turning until you stop.
 - [Add a section] adds one after the chosen one, with the same clips; [Duplicate the section] makes its exact copy — length, clips, numbered name —, for you to vary; [Remove the section] removes it.
 - The two arrows move it one step in the song.
 - [Genre structure] replaces the sections with the genre's, with their variations. Starting from one of your songs, its sections stay, and the genre's are added after them.
+- [Filter build-up] prepares a peak in one gesture (see [A clip's automation](#atelier-automation)).
 
-A line sums it all up: the number of sections, of bars, the duration and the tempo.
+A line sums it all up: the number of sections, of bars, the duration and the tempo. The guide, for its part, offers the genre's structure to a loop of a single section, and a lighter way in and way out to a song where everything plays everywhere: listen, then keep.
 
-## 5. The Deluge {#atelier-ecrire}
+## 4. Mix {#atelier-mixer}
 
-The last step writes the song. **Song name** suggests a name — the genre's, or the original song's —, which you change as you like; it is cleaned up for the card, and numbered if already taken.
+The Mix step is a **console**: the song's balance is set **while listening to it**. Start listening to the chosen section — the green pad of the bar, or [[Space]] —: it loops, and what you set is heard at once, with no computation to wait for.
 
-One exception: if that name is a song **the studio wrote**, and neither you nor the Deluge has changed it since, the application offers to **replace** it with the new version — [Yes] — rather than write a second one next to it — [No]. The old one is kept in `_BACKUP`, at the root of the card. A song saved on the machine is never replaced.
+[[figure console | The console of the Mix step, and the guide beside it. | The spectrum ; what each track takes up, from lows to highs ; A strip ; its pan, its reverb, its level, its meters, M and S ; The returns ; the reverb and the echo, which the tracks share ; The output ; the headroom, the level in LUFS, the limiter ; The guide ; its five points: settled, to look at, not measured yet]]
 
-[Write the song] turns it into a Deluge song, in `SONGS`: one Deluge section per project section, each with its clips and its number of repeats, and the complete arrangement for the SONG view. The synths carry their sound and their volume; the drums, a kit built from your samples, or the one you chose; the MIDI and CV tracks, their channel. The route is that of any [written song](#parcours-morceau): the name, the plan, then the writing of a new file. A line then says what was written, and [Show in Songs] opens it on the Songs page. The name it is written under becomes the song's own — the next write suggests it —, and the song joins [the drafts](#atelier-brouillons).
+**One strip per track**, in its colour. From top to bottom: its name; two small knobs — its **pan**, from left to right, and what it sends to the **reverb** —; its **level fader**, in decibels, flanked by two meters: the peak, which holds for a moment then falls back, and the average level; then [M] and [S], which mute the track or solo it when listening, as in the song grid. A fader or a knob is dragged with the mouse — [[Shift]] for fine steps — or turned with the wheel; a double-click resets it. Dragging a fader makes a single action to undo.
+
+To the right of the tracks, the two **returns**, [Reverb] and [Echo] — the space the tracks share, whose fader sets how much comes back into the mix —, then the output, [Master]: its **headroom**, that is, what is taken off the whole mix before the output, its meters, the level in LUFS of what is playing, and what the limiter holds back when it works. A song composed in the studio starts with twelve decibels of headroom; a song opened from the card starts at zero: it sounds the way the machine plays it.
+
+To the left of the console, two panes:
+
+- [Spectrum] shows what each track takes up, from lows to highs, in its colour.
+- [Strip] shows every setting of the chosen track, each with its value in plain words: its pan, a **high-pass** that removes the lows from a track that does not need them, the lows, mids and highs of its EQ, its **compression**, the **pump** — the track dips on every low drum hit, and the kick comes through —, its sends to the reverb and to the echo. A click on a strip's name opens this pane and chooses its track; a click on a return's name shows what it is. Advanced mode adds the mid frequency, the size and colour of the reverb, the time and feedback of the echo.
+
+!!! retenir A mix made on the computer
+    Levels in decibels, EQ, compression, returns: this mix belongs to the studio. It is heard when listening, for every track — those that came from the Deluge as well as MIDI or CV tracks, which play with a sound of the style. A track's volume "in the machine's steps" stays in the [Sound] pane: it is the one the written song takes to the Deluge.
+
+In a low window, the strips tighten: they keep their fader, their meters, [M] and [S], and their two knobs are found in the [Strip] pane. When there are many tracks, their strips scroll; the output stays in view.
+
+One section does not tell the whole story: [Whole song], at the top of the workbench — here and at the Master step —, plays the song section after section, from the start of the chosen section. Its tracks are computed once, then the console is set while listening, as for a section; [[Space]] stops it.
+
+### The guide's five points {#atelier-points-mixage}
+
+On entering the step, the guide **measures the mix**: the fullest section of the song, run through the console as it is set, muted tracks left out. It judges five points, in the order a mix is made:
+
+| Point | What it looks at | What it suggests |
+|---|---|---|
+| **Levels** | the level of each track against the drums: the bass a little below, the chords lower, the melody between the two | a starting balance — every fader, in one action —, or the same with the drums or the melody forward |
+| **Placement** | who plays in the centre, who plays on the sides; a track whose two channels cancel out, and which would vanish in mono | spreading the tracks that carry neither the lows nor the lead, a little or a lot |
+| **Low end** | two tracks loud at the same time below 120 Hz; a track that carries lows it does not need | a high-pass on the track that can do without them, or the pump on the bass |
+| **Space** | a mix where nothing resonates, or one that is drowned in reverb | one shared room, light, on what is neither drums nor bass, an echo on the melody — or half as much send |
+| **Headroom** | the peak of the mix before the output: above zero, it saturates | turning the whole mix down by what it takes — or up, if it is very low |
+
+Each point to look at has its card, like any finding of the guide. [As it is] and the button of a suggestion — “Balanced”, “A gentle spread” — are compared **while the loop is playing**: the sound changes at once, nothing is computed again, nothing is kept. If nothing is playing, the fullest section starts with the suggestion. The gold button keeps it: the faders and knobs of the console take its values, listening goes on, and the arrow of the bar undoes it in one action. [It's intended] puts the point away, without changing the sound.
+
+After every action — a suggestion kept, a fader dragged, a track muted —, the guide **measures again** by itself, a moment later: the settled point gets its tick, and the ribbon counts — “3 points of 5”. When a finding points at a band of frequencies — the lows two tracks are fighting over —, the [Spectrum] pane draws it, and the track to treat becomes the console's.
+
+!!! retenir Five settled points are not your mix yet
+    A mix whose five points are settled stands up: nothing saturates, nothing masks anything, each track has its level and its place. The guide's suggestions are a starting point — the values usually set for each role —, which your ear then adjusts.
+
+## 5. Master {#atelier-masteriser}
+
+Mastering sets **the overall sound of the finished song**: where it is going, at what level, with what colour. Everything here is judged on the **whole song**, not on one section.
+
+**The destination** sets the level to aim for, in **LUFS** — the average level of a song, as the ear perceives it; the closer the figure is to zero, the louder the song:
+
+- [Streaming -14]: streaming platforms bring every song to this level; a louder song is turned down there, and gains nothing.
+- [Club -9]: to be played loud, between other songs, at the cost of part of the dynamics.
+- [Dynamic -18]: a master that keeps its level swings, for attentive listening.
+- [Free]: no target; the level is read, with no verdict.
+
+[Measure the song] computes the whole song — its tracks, kept so that the next measurement is quick, then their mix — and fills three columns:
+
+- **Level**: the song's level in LUFS, against its target; its **true peak**, the highest point of the signal, which must stay below zero; its **range**, the gap between its quiet passages and its loud ones; and, when it works, what the **limiter** holds back on average — the price of a pushed level. Before any measurement, the column says "to be measured".
+- **Balance**: the song's spectrum, from lows to highs.
+- **Master**: the output. Its **colour** — [Deluge] keeps the machine's output, its softened highs and its saturation when the mix is loud; [Clean] removes it: the mix as it is, clearer — and four knobs. **Tone**: darker or brighter. **Glue**: a gentle compression of the whole mix, which binds the tracks together. **Width**: from mono to widened, the lows staying in the centre. **Level**: what is pushed into the limiter — the song sounds louder, at the cost of its peaks.
+
+A setting made at this step starts the measurement again by itself, one second after the last action. A change made elsewhere — a note, a clip, a section — leaves the figures in place, marked "measure again": [Measure the song] redoes them. The measurement leaves out muted tracks, as the finished file will; solo is only for the ear.
+
+[Whole song] plays the song with this master: the output's knobs are set while listening.
+
+In advanced mode, [Reference song…] picks a finished song you like, as an audio file: the status bar says its level, and its balance is drawn in grey behind yours, brought to the same level — it is the shape that is compared, not the loudness. Nothing is copied from it. [No reference] removes it.
+
+### The guide's three points {#atelier-points-mastering}
+
+Once the song is measured, the guide judges three points:
+
+| Point | What it looks at | What it suggests |
+|---|---|---|
+| **Colour** | the slope of the spectrum, from lows to highs, against that of a balanced song — or against that of your reference song, if you picked one | a brighter tone, or a darker one |
+| **Loudness** | the song's level against the target of its destination | “Reach -14 LUFS”: what must be pushed into the limiter to get there, worked out on the whole song |
+| **Peaks** | what the limiter holds back: beyond four decibels on average, the attacks are squashed | pushing less, or aiming for a quieter destination |
+
+Until the song is measured, the three points wait, and the guide names the button: [Measure the song]. Keeping a suggestion sets the output — the **Tone** or **Level** knob turns, the destination changes — and the measurement starts again by itself: the settled point gets its tick, and the ribbon says the level reached — “-14.1 LUFS · ready”. Changed at another step, the song asks for a new measurement: the points wait again, and the guide says so. [It's intended], for its part, puts a point away without measuring anything again.
+
+“Reach -14 LUFS” is worked out right after the measurement, in the background: about ten seconds for a four-minute song. Kept before that is done, the suggestion sets an estimate, which the next measurement refines.
+
+## 6. Release {#atelier-ecrire}
+
+The last step gives the song its two outputs: a **finished audio file**, to listen to anywhere, and a **Deluge song**, to play on the machine.
+
+### The finished file {#atelier-fichier-fini}
+
+[Export the finished song…] writes the song **mixed and mastered, the way you hear it in the studio**, to a 44.1 kHz WAV file, off the card. It starts by measuring it, if that is not done yet; then its plan states, before writing: the file, its length, its level in LUFS against the target of its destination, its true peak — and the muted tracks, **which will not be in it**. Solo does not count: it is only for the ear. A file that already exists is only replaced after this question.
+
+Two resolutions, to pick in the list next to the button: **WAV 24-bit**, to keep the song, send it, publish it; **WAV 16-bit**, for a CD or a device that reads nothing else — an imperceptible dither replaces the rounding error there.
+
+In advanced mode, a second list writes the song **with its tracks**, one per file next to it (“NAME - Bass.wav”, “NAME - Drums.wav”…): **mixed** — each one through its strip and its returns, without the master: their sum is the mix before the output — or **raw**, as the Deluge plays them, before the console. They are working files for another program, in 32-bit float: nothing clips in them.
+
+The computation runs in the background, and you can keep working; nothing is written to the card. Note conditions play as they do when listening, their chance changing from one section to the next; a fill note stays silent. A MIDI or CV track, whose real sound lives outside the Deluge, plays with a sound of the style.
+
+The song remembers it: under [Release], the ribbon says “audio exported” — or “written and exported”, when it is on the card as well —, and the step carries its tick.
+
+### The Deluge song {#atelier-morceau-deluge}
+
+**Song name** suggests a name — the genre's, or the original song's —, which you change as you like; it is cleaned up for the card, and numbered if already taken.
+
+[Write the song] is the only writing command: it chooses by itself the most faithful way to write what you have done, and **announces it above the button** before you click. In every case, it is a new file in `SONGS`, written after showing you the plan.
+
+| The song | What [Write the song] writes |
+|---|---|
+| composed in the studio | a **new song**: one Deluge section per project section, each with its clips and its number of repeats, and the complete arrangement for the SONG view |
+| opened from the card, with nothing changed | nothing: it is already on the card, as you opened it |
+| opened from the card, notes edited or its scale set | an **edited copy**: the original byte for byte, except the edited clips — whatever its firmware |
+| opened from the card, tracks, clips or sections added after its own | a **completed version**: the original byte for byte, your edits, plus your additions |
+| opened from the card, and changed otherwise — a tempo, a sound, a section removed, moved or inserted before its own | the song **rebuilt** from the project, with its sounds, in a new file; the announcement says why |
+
+In a new song, the synths carry their sound and their volume; the drums, a kit built from your samples, or the one you chose; the MIDI and CV tracks, their channel. The route is that of any [written song](#parcours-morceau): the name, the plan, then the writing. A line then says what was written, and [Show in Songs] opens it on the Songs page. The name it is written under becomes the song's own — the next write suggests it —, and the song joins [the drafts](#atelier-brouillons).
+
+[Carry the mix over to the Deluge] — the box appears as soon as the console has a level or a pan to give — makes the written song follow the studio's mix: each strip's level and the output's headroom become the track's **volume**, in the machine's steps; its pan, its **pan**. The plan says so track by track. A song composed in the studio starts with twelve decibels of headroom: without this, the machine would play it twelve decibels louder than the studio, and would saturate. The EQ, the compression, the pump, the returns and the master stay on the computer — the pan of a drum kit too —; the project keeps its volumes. An edited copy or a completed version keeps the original song's sounds as they are: nothing is carried over to it, and the step says so.
+
+One exception to “a new file”: if the name is that of a song **the studio wrote**, and neither you nor the Deluge has changed it since, the application offers to **replace** it with the new version — [Yes] — rather than write a second one next to it — [No]. The old one is kept in `_BACKUP`, at the root of the card. A song saved on the machine is never replaced.
 
 **The Deluge** panel says where the song will go: on the working copy, it goes up to the machine by itself, a few seconds after the write. [Deluge Live…] opens the machine's window; [Sync] exchanges with it right away.
 
 In advanced mode, [Song to MIDI…] writes the whole song to a `.mid` file, off the card: one track per track, the drums on track 10, the section names as markers.
 
-[Song to audio…], also in advanced mode, computes the whole song **the way the computer hears it** — the same computations as the studio's listening, the firmware's — and writes it as a 24-bit WAV wherever you choose: **the mix only**, or **the mix and one track per file** (“NAME - Bass.wav”, “NAME - Drums.wav”…). They all get the same gain, the one that brings the mix under full scale: dropped together into a DAW, the tracks give back the mix. Note conditions play as they do when listening, their chance changing from one section to the next; a fill note stays silent. The computation runs in the background — about fifteen seconds for three minutes — and you can keep working; nothing is written to the card. A MIDI or CV track, whose real sound lives outside the Deluge, plays with a sound of the style.
+## Opening a Deluge song, and finishing it {#atelier-completer}
 
-## Opening a Deluge song, and completing it {#atelier-completer}
+This is the shortest route to a finished song: a loop made on the machine, on the road, which the studio helps you see through. The first door of the Idea step, [Open a Deluge song…] in the [Song] menu, [Open in the studio] on the Songs page and the [Continue a Deluge song] door of the home page all lead there.
 
-[Open a Deluge song…] opens a song from the card in the studio — the latest received from the Deluge at the top of the list; [Open in the studio], on the Songs page, and the [Continue a Deluge song] door of the home page lead there too. The studio opens it at the Structure step. Its tracks, its clips, its tempo and its scale become the project's; its chord progression is read from its notes, so that the new clips fit it. Its clips can be varied like the others — a variation is always a new clip — or duplicated, the copy being drawn by hand; and tracks, clips and sections can be added. The song you were leaving joins [the drafts](#atelier-brouillons).
+The studio opens the song at the Develop step. Its tracks, its clips, **its sounds**, its tempo and its scale become the project's; its chord progression is read from its notes, so that the new clips fit it. The guide reads it at once: it says what catches the ear — a factory scale never set, two notes that rub —, and what would make a song of it: a missing part, variations, a structure. Its clips are edited with the mouse and varied like the others; and tracks, clips and sections can be added. The song you were leaving joins [the drafts](#atelier-brouillons).
 
-[Complete the song], at the Deluge step, then writes a **new version**: “Cool1 5” after “Cool1 4”. It contains the original song **byte for byte**, plus what you added: the new tracks, their clips, and the new sections with theirs. The plan details every addition before writing. The written file is read back at once: if the original song is not intact in it, nothing is written.
+At the Release step, [Write the song] then writes a **new version** of it — “Cool1 5” after “Cool1 4” —, in the most faithful way (see [6. Release](#atelier-ecrire)). An edited copy or a completed version contain the original song **byte for byte**, apart from what you changed; the plan details every edit and every addition before writing, and the written file is read back at once: if the original song is not intact in it, nothing is written.
 
 !!! retenir The original song is never rewritten
-    The new version is a file next to the old one; load it on the Deluge like any song. The existing sections keep their length and their clips; they receive those of the new tracks, and of a track that played nothing in them. A track that already has its clip there keeps it: in grid layout, the Deluge shows only one per track and per section. Put the new one in a new section — the plan flags each case.
+    The new version is a file next to the old one; load it on the Deluge like any song. In a completed version, the existing sections keep their length and their clips; they receive those of the new tracks, and of a track that played nothing in them. A track that already has its clip there keeps it: in grid layout, the Deluge shows only one per track and per section. Put the new one in a new section — the plan flags each case.
 
-The song must come from firmware 1.2 or later. An older song, or one in the 2.x format, is refused: save it once on the Deluge, which converts it, then try again. The new notes are written in the song's format; the Deluge knows 24 sections at most in firmware 1.3, 12 before.
+Completing takes a song from firmware 1.2 or later. An older song can be edited — the edited copy is written whatever the firmware —; adding tracks or sections to it makes it be rebuilt, which the announcement says. A rebuilt song does not keep what the studio does not read in a song — its arrangement in arranger mode. The new notes are written in the song's format; the Deluge knows 24 sections at most in firmware 1.3, 12 before.
 
 ## The drafts {#atelier-brouillons}
 
 The studio holds only one song at a time, but loses none. Every song it **replaces** — you recompose, you open a Deluge song or another draft — and every song it **writes** to the card is put away on the computer, as it is: its sounds, edited or not, its clips, its sections, the volume of each track.
 
-[Drafts…], in the header, opens the list, newest first: the song's name, its genre, its key and its duration, whether it was written to the card, and when it was put away.
+[Drafts…], in the [Song] menu and at the Idea step, opens the list, newest first: the song's name, its genre, its key and its duration, whether it was written to the card, and when it was put away.
 
-- [Open] — or a double-click — puts the chosen draft back in the studio, at the step where you left it; the song in progress takes its place in the list. The header's arrows undo this gesture too.
+- [Open] — or a double-click — puts the chosen draft back in the studio, at the step where you left it; the song in progress takes its place in the list. The arrows of the song bar undo this gesture too.
 - [Delete] erases it from the computer, after a question: it is the only gesture of the studio that cannot be undone.
 - [Close] closes the list, changing nothing.
 
 !!! retenir A draft is not the song on the card
-    Reopening a **written** song with [Open a Deluge song…] gives it back as the machine reads it: its tracks belong to it, its sounds can no longer be edited, you can only complete it. Its draft, though, has remained a studio project: everything in it can still be changed, and [Write the song] offers to replace the written version. The card is never touched by the drafts; deleting them erases no Deluge song.
+    Reopening a **written** song with [Open a Deluge song…] gives it back as the machine reads it: its tracks and their sounds belong to it, and the studio will write a new version of it. Its draft, though, has remained a studio project: everything in it can still be changed, and [Write the song] offers to replace the written version. The card is never touched by the drafts; deleting them erases no Deluge song.
 
 The drafts live in the application's configuration folder. Forty are kept; beyond that, the oldest go — first those that were neither edited nor written.
 
@@ -606,7 +771,7 @@ The generator, and the card's presets and kits, join the song with one click:
 | Presets | [Use in the studio] | the selected preset, on the track of its category |
 | Kits | [Use in the studio] | the selected kit, as the drums |
 
-The studio then comes to the front, at the sounds step, with the track concerned selected: listen to it in the song. Without a song, the sound is **kept for the next one**: the Style step says so, and the composition gives it to its part. Nothing is written to the card: the sound will be, with the song.
+The studio then comes to the front, in the Sound pane of the Develop step, with the track concerned selected: listen to it in the song. Without a song, the sound is **kept for the next one**: the Idea step says so, and the composition gives it to its part. Nothing is written to the card: the sound will be, with the song.
 
 !!! retenir An old kit is brought to the song's format
     A kit from 2.x firmware sets its sample bounds in milliseconds; the machine ignores those bounds in a song. When writing, the studio converts them into frames, as the Deluge does when loading the kit — before adding the rows it lacks. The kit on the card is not touched.
@@ -616,7 +781,7 @@ The studio then comes to the front, at the sounds step, with the track concerned
 The studio and the Deluge work on the same song in two ways, which complement each other:
 
 1. **Live** — a clip made in the studio goes to the machine with [Play on the Deluge], locked to its bar; when recording, it goes into the open clip. The song grows on the machine itself.
-2. **Through the file** — save the song on the Deluge; it reaches the application through [synchronisation](#carte-dans-le-deluge). Open it with [Open a Deluge song…], compose, then [Complete the song]: the new version goes back to the card, and loads on the machine.
+2. **Through the file** — save the song on the Deluge; it reaches the application through [synchronisation](#carte-dans-le-deluge). Open it at the Idea step, work on it with the guide, then [Write the song]: the new version goes back to the card, and loads on the machine.
 
 # Generator {#generateur page=Generator}
 
@@ -961,7 +1126,7 @@ The listening is the studio's, checked against track exports from the machine. M
 
 ## Open in the studio {#morceau-atelier}
 
-[Open in the studio] opens the selected song in the [studio](#atelier-completer): its tracks, its clips and its sections become the project's, which you complete with new tracks, clips and sections. The studio then writes a new version, alongside: the selected song stays as it is.
+[Open in the studio] opens the selected song in the [studio](#atelier-completer): its tracks, its clips, its sounds and its sections become the project's; the guide says what catches the ear, you edit, and you add tracks, clips and sections. The studio then writes a new version, alongside: the selected song stays as it is.
 
 ## Exporting {#exporter-morceau}
 
@@ -1350,7 +1515,7 @@ With the [Sync automatically when the Deluge is plugged in] box, the application
 - **on returning to the window**, at most every thirty seconds, to receive what you have recorded on the machine;
 - and **never while the machine plays**: its card is busy playing. A transfer in progress stops between two blocks, and resumes when playback stops.
 
-At any time: [Sync] on the home page or at the studio's Deluge step, [Sync now] in the settings, or Tools ▸ Sync with the Deluge [[Ctrl+Shift+D]]. The screen says what is waiting: “WORKING COPY · 3 TO SEND”, or “WORKING COPY · SYNCING…”.
+At any time: [Sync] on the home page or at the studio's Release step, [Sync now] in the settings, or Tools ▸ Sync with the Deluge [[Ctrl+Shift+D]]. The screen says what is waiting: “WORKING COPY · 3 TO SEND”, or “WORKING COPY · SYNCING…”.
 
 ## The rules of exchange {#regles-echanges}
 
@@ -1430,7 +1595,7 @@ The files then go to the Deluge in the background, or at its next connection. Th
 
 > A window to keep next to the application: the machine's screen, its tempo, the notes of its MIDI tracks, and the selected sound.
 
-It opens from Tools ▸ Deluge Live [[Ctrl+D]], from [Deluge Live…] in the settings or at the studio's Deluge step, or with a click on the green chip. It only **reads**: nothing is written to the machine.
+It opens from Tools ▸ Deluge Live [[Ctrl+D]], from [Deluge Live…] in the settings or at the studio's Release step, or with a click on the green chip. It only **reads**: nothing is written to the machine.
 
 ## Its four panels {#panneaux-direct}
 
@@ -1462,8 +1627,8 @@ Closing the window stops the screen mirroring.
 
 | Where | Button | What the song contains |
 |---|---|---|
-| Studio ▸ Deluge | [Write the song] | the composed song: one Deluge section per section, their clips, their repeats and the complete arrangement |
-| Studio ▸ Deluge | [Complete the song] | your song byte for byte, plus the tracks, clips and sections added — in a new version |
+| Studio ▸ Release | [Write the song] | a composed song: one Deluge section per section, their clips, their repeats and the complete arrangement |
+| Studio ▸ Release, for a song opened from the card | [Write the song] | a new version: your song byte for byte, plus your edits and your additions — or, when that is not enough, the song rebuilt from the project |
 | Samples ▸ Slice… | [Write as a song] | the slices' kit, and a clip replaying the loop |
 
 A sound from the generator, or a preset or kit from the card, goes through the studio: [Try in the studio] and [Use in the studio] give them to the song in progress, which writes them with it (see [Sounds from other pages](#atelier-venus)).
@@ -1471,7 +1636,7 @@ A sound from the generator, or a preset or kit from the card, goes through the s
 ## The route {#parcours-morceau}
 
 1. The application builds the song; a usage error — nothing to write, no card — is announced before any question.
-2. It asks for its **name**, cleaned up for the card.
+2. It asks for its **name**, cleaned up for the card; the new version of a song from the card keeps its own, numbered the way the machine does.
 3. It shows the **plan**: the file, the instruments, the clips, the samples missing from the card.
 4. It writes, then indexes the new song: it appears at once on the Songs page.
 5. On the working copy, the connected Deluge receives it **by itself**: two seconds after the write, the sync reads again only the folders touched — a few hundredths of a second —, then sends the file at about 60 KB/s: half a second for a 33 KB song, three for a 165 KB sketch. It then loads on the machine like any other song.
@@ -1498,7 +1663,7 @@ A sectioned song plays in two ways on the machine. **PLAY** loops the first sect
 - **Everything is simulated first.** Tidying, repairing, deleting, processing, sending: the plan is shown operation by operation, and nothing is touched before a confirmation click. A plan that deletes or changes the length of files says so in red.
 - **Every rewritten XML leaves a dated `.bak`** next to it (Settings ▸ Write safety).
 - **A duplicate is only deleted if it is identical byte for byte**, never on the strength of a partial fingerprint.
-- **Songs are never rewritten.** The application creates new ones; it doesn't change yours. Even [Complete the song] writes a new version, next to the old one.
+- **Songs are never rewritten.** The application creates new ones; it doesn't change yours. The studio always writes a new version, next to the old one.
 - **The original dialect is preserved**: a file from older firmware is rewritten in its own format, and the Deluge keeps reading it.
 - **Nothing is lost**: archiving moves into `_UNUSED`, audio treatments keep the originals in `_BACKUP`, restoring keeps the replaced versions, syncing files away what it removes in the history.
 - **The card backup is only read**, and never receives a deletion.
@@ -1512,7 +1677,7 @@ Here, all together, are the commands that write to the card. Each one shows its 
 | Samples | [Process…], [Undo a treatment…], [Write the kit], [Export as files…], [Write as a song], [Send to the Deluge…], [Create an instrument…], [Wavetable…], [On a Deluge pad] |
 | Presets | [Duplicate] |
 | Generator | [Save to SYNTHS], [Generate a batch into a folder…], [Save to KITS] |
-| Studio | [Write the song], [Complete the song] |
+| Studio | [Write the song] |
 | Health | [Fix automatically], [Delete duplicates], [Relink automatically], [Archive into _UNUSED], [Restore] |
 | Settings | [Create the working copy], [Sync now], [Deletions to confirm…], [Update the backup] — the last one writes to your backup |
 | Tools | [Deluge firmware…], which puts a `.bin` at the root |
@@ -1657,20 +1822,26 @@ Nothing half-written stays on the card: an interrupted backup is deleted so it c
 | Clip | a loop of notes for one instrument, on the session grid |
 | DC offset | a shift of the waveform above or below zero; it wastes headroom |
 | Working copy | the copy of the card the application keeps in step with it over USB |
+| True peak | the highest point of the signal as a device will play it, between two samples included; above zero, it saturates |
 | Diagnosis | the search for problems in the index; it doesn't reread the card |
 | Duplicate | a file strictly identical to another, byte by byte |
 | Clipping | a saturated sound whose peaks were cut off at recording |
 | Fingerprint | a summary of a file's content, which recognises duplicates |
-| Step | one of the five parts of the studio: style, sounds, clips, structure, Deluge |
+| Step | one of the six parts of the work in the studio: idea, develop, structure, mix, master, release |
 | Community firmware | the Deluge's open firmware (c1.x versions); it answers the application's messages |
 | Seed | the number that makes a generation reproducible |
+| Guide | in the studio, the panel that reads the song, points out what catches the ear and suggests what comes next |
 | MIDI hub | the page that links keyboards, the Deluge and the DAW through the computer |
 | Index | the application's database about the card; it lives on the computer |
 | Kit | a drum instrument: one row per sound |
+| LUFS | the measure of a song's level as the ear perceives it; the closer the figure is to zero, the louder the song |
+| Headroom | what is taken off the mix before the output, so that its peaks do not saturate |
 | MIDI Follow | the community firmware mode where incoming controllers drive the selected instrument |
 | Advanced mode | the interface level that shows every command; the simple level keeps only the essentials |
 | Orphan | a sample no preset, kit or song refers to |
+| High-pass | a filter that removes the lows of a track, below a frequency, and lets the rest through |
 | Plan | the exact list of operations, shown before any write |
+| Pump (sidechain) | a track that dips on every kick hit, to make room for it |
 | Virtual port | a MIDI port with no device, created by software: what one program sends to it, another receives |
 | Preset | a synth sound saved in `SYNTHS` |
 | Row | one line of a kit: a sound and its settings |
@@ -1687,6 +1858,7 @@ Nothing half-written stays on the card: an interrupted backup is deleted so it c
 |---|---|
 | Settings | `settings.json`, in the configuration folder |
 | Index | `library.db`, in the configuration folder |
+| The guide's memory | `guide.json`, in the configuration folder |
 | Log | `app.log`, in the configuration folder (one MB at most, with the three previous ones beside it: `app.log.1` to `app.log.3`) |
 | Backups from the Health page | the folder chosen in the settings; by default `backups`, in the configuration folder |
 | Working copy | `%LOCALAPPDATA%\Noctiluca\Carte`, unless set otherwise |

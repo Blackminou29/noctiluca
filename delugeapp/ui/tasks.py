@@ -77,9 +77,12 @@ def prepare_listening() -> None:
 
     def run() -> None:
         try:
-            from ..core import dsp
+            from ..core import dsp, mixer
 
-            dsp.prepare(stop.is_set)
+            # Le moteur de mixage ensuite : la première écoute en direct le
+            # tire depuis le fil de l'interface.
+            if dsp.prepare(stop.is_set):
+                mixer.prepare(stop.is_set)
         except Exception:  # noqa: BLE001 - l'écoute compilera elle-même
             log.exception("préparation de l'écoute en échec")
 
@@ -201,6 +204,11 @@ class Worker(QObject):
             log.debug("trace complète :\n%s", traceback.format_exc())
         else:
             self.finished.emit(result)
+        finally:
+            # Le travail est fait : ce qu'il a reçu — parfois les pistes
+            # d'un morceau entier, lues sur le disque — n'est plus tenu par
+            # un objet que Qt garde encore un moment.
+            self._fn, self._args, self._kwargs = None, (), {}
 
 
 def _status_bar(parent: Any):

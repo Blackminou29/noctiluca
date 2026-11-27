@@ -59,14 +59,13 @@ from .theme import (
     PAD_CYCLE,
     PAD_GREEN,
     PAD_MAGENTA,
-    PAD_MINT,
     PAD_ORANGE,
     PAD_PURPLE,
-    PAD_RED,
     PAD_WHITE,
     PAGE_COLORS,
     PANEL,
     PANEL_LO,
+    STAGE_COLORS,
     lit_fill,
 )
 
@@ -108,8 +107,8 @@ TOUCHES_PAGES = {"Dashboard": "1", "Atelier": "2", "Generator": "3",
                  "Songs": "8", "Daw": "9", "Hub": "M", "Health": "0",
                  "Settings": ","}
 
-#: Les couleurs des cinq étapes de l'atelier, celles de sa barre d'étapes.
-COULEURS_ETAPES = (PAD_RED, PAD_PURPLE, PAD_GREEN, PAD_BLUE, PAD_AMBER)
+#: Les couleurs des six étapes de l'atelier, celles de son ruban.
+COULEURS_ETAPES = STAGE_COLORS
 
 #: Échelle de rendu : les images sont dessinées deux fois plus grandes que
 #: leur taille logique.
@@ -971,73 +970,147 @@ def _generateur(libelles: list[str]) -> QImage:
 
 
 def _atelier(libelles: list[str]) -> QImage:
-    """L'atelier : les cinq étapes en chaîne, la grille des sections, et
-    les trois chemins vers le Deluge."""
-    largeur, hauteur = 1000.0, 500.0
-    icones = ("dice", "synth", "grid", "song", "save")
+    """Le studio : les six étapes en chaîne, puis l'écran — le morceau, le
+    plan de travail et le guide."""
+    largeur, hauteur = 1000.0, 520.0
+    icones = ("dice", "grid", "song", "filter", "wave", "save")
     # Les couleurs des parties, celles de la page : batterie, basse,
     # accords, mélodie.
     parties = (PAD_GREEN, PAD_BLUE, PAD_PURPLE, PAD_ORANGE)
     grille = ("BAACB", " AAAB", "AAAAA", "  AA ")
-    sorties = ((PAD_CYAN, "midi"), (PAD_AMBER, "save"), (PAD_MINT, "plus"))
+    # Les notes d'un clip, en miniature : (départ, hauteur), de 0 à 1.
+    miniature = ((0.06, 0.62), (0.30, 0.30), (0.54, 0.62), (0.78, 0.18))
     nombre = len(COULEURS_ETAPES)
     with _Toile(largeur, hauteur) as (p, _t):
         pas = largeur / float(nombre)
         for rang, (couleur, icone) in enumerate(zip(COULEURS_ETAPES,
                                                     icones)):
             cx = pas * rang + pas / 2.0
-            _pad_icone(p, QRectF(cx - 26, 18, 52, 52), couleur, icone, 0.4)
-            _numero(p, cx - 28, 20, rang + 1, 10)
-            _texte(p, cx, 84, _libelle(libelles, rang * 2),
-                   _police(TITRE_FIG, 800), ENCRE, "centre", pas - 16, 1)
-            _texte(p, cx, 110, _libelle(libelles, rang * 2 + 1),
-                   _police(TEXTE_FIG), ENCRE_DOUCE, "centre", pas - 18, 4)
             if rang < nombre - 1:
-                _fleche(p, cx + 36, 44, cx + pas - 36, 44, GREY, 1.8)
+                # Le trait d'or qui relie une étape à la suivante.
+                p.setPen(_crayon(GOLD, 2.0))
+                p.drawLine(QPointF(cx + 32, 42), QPointF(cx + pas - 32, 42))
+            _pad_icone(p, QRectF(cx - 24, 18, 48, 48), couleur, icone, 0.4)
+            _numero(p, cx - 26, 20, rang + 1, 10)
+            _texte(p, cx, 80, _libelle(libelles, rang * 2),
+                   _police(TITRE_FIG, 800), ENCRE, "centre", pas - 12, 1)
+            _texte(p, cx, 104, _libelle(libelles, rang * 2 + 1),
+                   _police(TEXTE_FIG), ENCRE_DOUCE, "centre", pas - 14, 4)
         p.setPen(_crayon("#DDD8CF", 1.0))
-        p.drawLine(QPointF(30, 226), QPointF(largeur - 30, 226))
+        p.drawLine(QPointF(30, 196), QPointF(largeur - 30, 196))
 
-        # La grille : une rangée par piste, une colonne par section.
-        _texte(p, 40, 240, _libelle(libelles, 10), _police(TITRE_FIG, 800),
-               ENCRE, largeur=480)
-        gauche, haut, case_l, case_h, ecart = 70.0, 276.0, 80.0, 26.0, 6.0
-        for colonne in range(5):
-            entete = QRectF(gauche + colonne * (case_l + ecart), haut,
-                            case_l, 20)
-            _boite(p, entete, CARTOUCHE, GOLD if colonne == 0 else "#3A414D",
-                   rayon=5, largeur=1.4 if colonne == 0 else 1.0)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(OLED_DIM if colonne else OLED_HI))
-            p.drawRoundedRect(QRectF(entete.left() + 12, entete.top() + 8,
-                                     case_l * 0.45, 4), 2, 2)
+        # L'écran, en petit : le morceau en haut, le plan de travail
+        # dessous, le guide à droite.
+        ecran = QRectF(30, 214, 560, 290)
+        _boite(p, ecran, CARTOUCHE, rayon=12)
+        morceau = QRectF(ecran.left() + 12, ecran.top() + 12, 380, 124)
+        travail = QRectF(morceau.left(), morceau.bottom() + 8, 380,
+                         ecran.bottom() - 12 - morceau.bottom() - 8)
+        guide = QRectF(morceau.right() + 8, morceau.top(),
+                       ecran.right() - 12 - morceau.right() - 8,
+                       ecran.height() - 24)
+        for zone in (morceau, travail, guide):
+            _boite(p, zone, "#1A2029", rayon=9)
+
+        # Le morceau : une rangée par piste, une colonne par section, les
+        # notes de chaque clip en miniature.
+        gauche, haut = morceau.left() + 34, morceau.top() + 12
+        case_l, case_h, ecart = 62.0, 20.0, 5.0
         for rangee, (couleur, motif) in enumerate(zip(parties, grille)):
-            y = haut + 32 + rangee * (case_h + ecart)
-            art.paint_pad(p, QRectF(42, y + 6, 14, 14), couleur, glow=0.0,
-                          radius=3, sheen=False)
+            y = haut + rangee * (case_h + ecart)
+            art.paint_pad(p, QRectF(morceau.left() + 12, y + 3, 14, 14),
+                          couleur, glow=0.0, radius=3, sheen=False)
             for colonne, lettre in enumerate(motif):
                 case = QRectF(gauche + colonne * (case_l + ecart), y,
                               case_l, case_h)
                 if lettre == " ":
                     # Une case muette : la piste se tait dans la section.
-                    _boite(p, case, "#EFEBE4", "#D9D3C8", rayon=6)
+                    _boite(p, case, "#232A35", rayon=5)
                     continue
-                art.paint_pad(p, case, couleur, glow=0.0, radius=6,
+                art.paint_pad(p, case, couleur, glow=0.0, radius=5,
                               sheen=False)
-                _texte(p, case.center().x(), case.top() + 4, lettre,
-                       _police(12.0, 800), lit_fill(couleur)[2], "centre")
-        _texte(p, 40, 442, _libelle(libelles, 11), _police(TEXTE_FIG),
-               ENCRE_DOUCE, largeur=480, lignes=2)
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QColor(lit_fill(couleur)[2]))
+                decale = 0.08 if lettre == "B" else 0.0
+                for depart, niveau in miniature:
+                    p.drawRoundedRect(QRectF(
+                        case.left() + 5 + depart * (case_l - 22),
+                        case.top() + 4 + ((niveau + decale) % 0.8)
+                        * (case_h - 10), 10, 2.6), 1.3, 1.3)
 
-        # Les trois chemins vers la machine.
-        droite = gauche + 5 * (case_l + ecart)
-        for rang, (couleur, icone) in enumerate(sorties):
-            y = 244 + rang * 84
-            _pad_icone(p, QRectF(620, y, 44, 44), couleur, icone, 0.3)
-            _fleche(p, droite + 6, 360, 612, y + 22, GREY, 1.4)
-            _texte(p, 678, y, _libelle(libelles, 12 + rang * 2),
-                   _police(TITRE_FIG, 800), ENCRE, largeur=300)
-            _texte(p, 678, y + 24, _libelle(libelles, 13 + rang * 2),
-                   _police(TEXTE_FIG), ENCRE_DOUCE, largeur=300, lignes=2)
+        # Le plan de travail : le rouleau d'un clip, son clavier à gauche,
+        # une note cerclée — celle que le guide désigne.
+        clavier = QRectF(travail.left() + 12, travail.top() + 12, 22,
+                         travail.height() - 24)
+        touches = 9
+        touche_h = clavier.height() / touches
+        for rang in range(touches):
+            noire = rang in (1, 3, 6, 8)
+            _boite(p, QRectF(clavier.left(), clavier.top() + rang * touche_h,
+                             clavier.width(), touche_h - 1.5),
+                   "#2B3340" if noire else "#E9E4DA", rayon=2)
+        # La tonique, dorée.
+        _boite(p, QRectF(clavier.left(), clavier.top() + 5 * touche_h,
+                         clavier.width(), touche_h - 1.5), GOLD, rayon=2)
+        rouleau = QRectF(clavier.right() + 6, clavier.top(),
+                         travail.right() - 12 - clavier.right() - 6,
+                         clavier.height())
+        p.setPen(_crayon("#2B3340", 1.0))
+        for mesure in range(1, 4):
+            x = rouleau.left() + rouleau.width() * mesure / 4.0
+            p.drawLine(QPointF(x, rouleau.top()), QPointF(x, rouleau.bottom()))
+        notes = ((0.02, 5, 0.10), (0.14, 3, 0.08), (0.27, 5, 0.10),
+                 (0.40, 2, 0.16), (0.60, 5, 0.10), (0.73, 4, 0.08),
+                 (0.86, 7, 0.10))
+        for depart, rang, duree in notes:
+            art.paint_pad(p, QRectF(rouleau.left() + depart * rouleau.width(),
+                                    rouleau.top() + rang * touche_h + 1,
+                                    duree * rouleau.width(), touche_h - 3.5),
+                          PAD_BLUE, glow=0.0, radius=3, sheen=False)
+        cerclee = QPointF(rouleau.left() + 0.77 * rouleau.width(),
+                          rouleau.top() + 4.5 * touche_h)
+        p.setPen(_crayon(PAD_AMBER, 1.8))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawEllipse(cerclee, 19, 11)
+
+        # Le guide : son orbe, puis ses cartes — une pastille de verdict,
+        # deux lignes, un bouton d'or sur celle qu'on écoute.
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(PAD_CYAN))
+        p.drawEllipse(QPointF(guide.left() + 20, guide.top() + 20), 7, 7)
+        p.setBrush(QColor(OLED_DIM))
+        p.drawRoundedRect(QRectF(guide.left() + 36, guide.top() + 17,
+                                 guide.width() - 52, 5), 2.5, 2.5)
+        verdicts = (PAD_AMBER, PAD_GREEN, GOLD)
+        carte_h = 62.0
+        for rang, teinte in enumerate(verdicts):
+            carte = QRectF(guide.left() + 10,
+                           guide.top() + 38 + rang * (carte_h + 8),
+                           guide.width() - 20, carte_h)
+            _boite(p, carte, "#232A35", rayon=7)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(teinte))
+            p.drawEllipse(QPointF(carte.left() + 12, carte.top() + 13), 4, 4)
+            p.setBrush(QColor(OLED_DIM))
+            for ligne, part in enumerate((0.62, 0.86, 0.48)):
+                p.drawRoundedRect(QRectF(
+                    carte.left() + (22 if ligne == 0 else 10),
+                    carte.top() + 11 + ligne * 11,
+                    (carte.width() - 32) * part, 4), 2, 2)
+            if rang == 0:
+                _boite(p, QRectF(carte.left() + 10, carte.bottom() - 17,
+                                 carte.width() * 0.5, 10), GOLD, rayon=5)
+
+        # Les trois zones, nommées : un numéro sur chacune, repris devant
+        # sa légende — des filets auraient traversé le guide.
+        for rang, zone in enumerate((morceau, travail, guide)):
+            y = 226 + rang * 96
+            _numero(p, zone.right() - 4, zone.top() + 4, rang + 1, 10)
+            _numero(p, 622.0, y + 12.0, rang + 1)
+            _texte(p, 644, y, _libelle(libelles, 12 + rang * 2),
+                   _police(TITRE_FIG, 800), ENCRE, largeur=330)
+            _texte(p, 644, y + 24, _libelle(libelles, 13 + rang * 2),
+                   _police(TEXTE_FIG), ENCRE_DOUCE, largeur=330, lignes=3)
     return _t.image
 
 
@@ -1118,6 +1191,168 @@ def _boucle(libelles: list[str]) -> QImage:
     return _t.image
 
 
+def _console(libelles: list[str]) -> QImage:
+    """La console de l'étape Mixer : le spectre, une tranche par piste, les
+    deux retours, la sortie — et le guide, ses cinq points en tête."""
+    largeur, hauteur = 1000.0, 356.0
+    parties = (PAD_GREEN, PAD_BLUE, PAD_PURPLE, PAD_ORANGE)
+    with _Toile(largeur, hauteur) as (p, _t):
+        ecran = QRectF(30, 16, 560, 324)
+        _boite(p, ecran, CARTOUCHE, rayon=12)
+        spectre = QRectF(ecran.left() + 12, ecran.top() + 12, 138,
+                         ecran.height() - 24)
+        console = QRectF(spectre.right() + 8, spectre.top(), 250,
+                         spectre.height())
+        guide = QRectF(console.right() + 8, spectre.top(),
+                       ecran.right() - 12 - console.right() - 8,
+                       spectre.height())
+        for zone in (spectre, console, guide):
+            _boite(p, zone, "#1A2029", rayon=9)
+
+        # Le spectre : ce que chaque piste occupe, du grave à l'aigu — une
+        # courbe pleine par piste, à sa couleur.
+        base = spectre.bottom() - 14
+        formes = (
+            ((0.0, 0.25), (0.14, 0.86), (0.32, 0.5), (0.62, 0.42),
+             (1.0, 0.3)),
+            ((0.0, 0.55), (0.14, 0.7), (0.34, 0.2), (0.5, 0.0), (1.0, 0.0)),
+            ((0.0, 0.0), (0.3, 0.1), (0.5, 0.62), (0.72, 0.3), (1.0, 0.05)),
+            ((0.0, 0.0), (0.45, 0.05), (0.7, 0.5), (0.86, 0.36),
+             (1.0, 0.1)))
+        for couleur, forme in zip(parties, formes):
+            points = [QPointF(spectre.left() + 10 + x * (spectre.width() - 20),
+                              base - y * (spectre.height() - 44))
+                      for x, y in forme]
+            chemin = QPainterPath(QPointF(spectre.left() + 10, base))
+            chemin.lineTo(points[0])
+            # D'un point au suivant, une courbe à tangentes plates : un
+            # spectre n'a pas d'angles.
+            for avant, apres in zip(points, points[1:]):
+                milieu = (avant.x() + apres.x()) / 2.0
+                chemin.cubicTo(QPointF(milieu, avant.y()),
+                               QPointF(milieu, apres.y()), apres)
+            chemin.lineTo(spectre.right() - 10, base)
+            chemin.closeSubpath()
+            fond = QColor(couleur)
+            fond.setAlphaF(0.4)
+            p.setPen(_crayon(couleur, 1.2))
+            p.setBrush(fond)
+            p.drawPath(chemin)
+
+        def tranche(x: float, couleur: str, niveau: float,
+                    piste: bool = True) -> QRectF:
+            """Une tranche : son nom, ses deux boutons, son curseur et ses
+            vumètres, M et S — un retour ou la sortie n'ont que le curseur
+            et un vumètre."""
+            haut = console.top() + 10
+            art.paint_pad(p, QRectF(x, haut, 27, 12), couleur, glow=0.0,
+                          radius=3, sheen=False)
+            if piste:
+                for rang in range(2):
+                    centre = QPointF(x + 7 + rang * 13, haut + 25)
+                    p.setPen(_crayon(OLED_DIM, 1.2))
+                    p.setBrush(QColor("#232A35"))
+                    p.drawEllipse(centre, 5.5, 5.5)
+                    p.setPen(_crayon(couleur, 1.5))
+                    p.drawLine(centre, QPointF(
+                        centre.x() + (3.0 if rang else -2.0),
+                        centre.y() - 4.2))
+            course = QRectF(x + 5, haut + 40, 4,
+                            console.bottom() - 34 - (haut + 40))
+            _boite(p, course, "#0E1218", rayon=2)
+            poignee = course.bottom() - niveau * course.height()
+            _boite(p, QRectF(course.left(), poignee, course.width(),
+                             course.bottom() - poignee), couleur, rayon=2)
+            _boite(p, QRectF(x + 1, poignee - 4, 12, 8), "#E9E4DA", rayon=2)
+            for rang in range(2 if piste else 1):
+                barre = QRectF(x + 17 + rang * 5, course.top(), 3.5,
+                               course.height())
+                _boite(p, barre, "#0E1218", rayon=1.5)
+                part = niveau * (0.92 if rang == 0 else 0.7)
+                _boite(p, QRectF(barre.left(),
+                                 barre.bottom() - part * barre.height(),
+                                 barre.width(), part * barre.height()),
+                       PAD_GREEN, rayon=1.5)
+            if piste:
+                for rang in range(2):
+                    _boite(p, QRectF(x + rang * 14, console.bottom() - 24,
+                                     12, 12), "#232A35", OLED_DIM, rayon=3)
+            return QRectF(x, haut, 27, console.height() - 20)
+
+        gauche = console.left() + 8
+        pistes = [tranche(gauche + rang * 31, couleur, niveau)
+                  for rang, (couleur, niveau) in enumerate(
+                      zip(parties, (0.74, 0.62, 0.48, 0.58)))]
+        retours = [tranche(gauche + 132 + rang * 31, couleur, 0.5,
+                           piste=False)
+                   for rang, couleur in enumerate((PAD_CYAN, PAD_MAGENTA))]
+        sortie = tranche(gauche + 204, GOLD, 0.66, piste=False)
+
+        # Le guide : son orbe, ses cinq points — réglé, à voir, pas encore
+        # mesuré —, puis la carte du point à voir.
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(PAD_CYAN))
+        p.drawEllipse(QPointF(guide.left() + 18, guide.top() + 18), 7, 7)
+        p.setBrush(QColor(OLED_DIM))
+        p.drawRoundedRect(QRectF(guide.left() + 32, guide.top() + 15,
+                                 guide.width() - 46, 5), 2.5, 2.5)
+        for rang, etat in enumerate(("ok", "voir", "ok", "ok", "attente")):
+            centre = QPointF(guide.left() + 17, guide.top() + 44 + rang * 19)
+            if etat == "ok":
+                p.setPen(_crayon(PAD_GREEN, 2.2))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                coche = QPainterPath(QPointF(centre.x() - 4.5, centre.y()))
+                coche.lineTo(centre.x() - 1, centre.y() + 3.5)
+                coche.lineTo(centre.x() + 4.5, centre.y() - 3.5)
+                p.drawPath(coche)
+            elif etat == "voir":
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QColor(PAD_AMBER))
+                p.drawEllipse(centre, 4.5, 4.5)
+            else:
+                p.setPen(_crayon(OLED_DIM, 1.4))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawEllipse(centre, 4.0, 4.0)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor("#E9E4DA" if etat == "voir" else OLED_DIM))
+            p.drawRoundedRect(QRectF(
+                centre.x() + 11, centre.y() - 2.5,
+                (guide.width() - 44) * (0.74, 0.6, 0.66, 0.7, 0.62)[rang],
+                5), 2.5, 2.5)
+        carte = QRectF(guide.left() + 8, guide.top() + 142,
+                       guide.width() - 16, 96)
+        _boite(p, carte, "#232A35", PAD_AMBER, rayon=7)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(PAD_AMBER))
+        p.drawEllipse(QPointF(carte.left() + 12, carte.top() + 13), 4, 4)
+        p.setBrush(QColor(OLED_DIM))
+        for ligne, part in enumerate((0.6, 0.9, 0.82, 0.5)):
+            p.drawRoundedRect(QRectF(
+                carte.left() + (22 if ligne == 0 else 10),
+                carte.top() + 11 + ligne * 12,
+                (carte.width() - 32) * part, 4), 2, 2)
+        _boite(p, QRectF(carte.left() + 10, carte.bottom() - 22,
+                         carte.width() * 0.62, 12), GOLD, rayon=6)
+
+        # Cinq repères : un numéro sur chaque élément, repris devant sa
+        # légende.
+        reperes = (
+            (spectre.right() - 6, spectre.top() + 6),
+            (pistes[1].center().x(), pistes[1].center().y() + 26),
+            (retours[0].right() + 2, retours[0].center().y() + 26),
+            (sortie.center().x() - 2, sortie.center().y() + 26),
+            (guide.right() - 6, guide.top() + 6))
+        for rang, (x, y) in enumerate(reperes):
+            _numero(p, x, y, rang + 1, 10)
+            ligne = 16.0 + rang * 67.0
+            _numero(p, 622.0, ligne + 12.0, rang + 1)
+            _texte(p, 644, ligne, _libelle(libelles, rang * 2),
+                   _police(TITRE_FIG, 800), ENCRE, largeur=330)
+            _texte(p, 644, ligne + 24, _libelle(libelles, rang * 2 + 1),
+                   _police(TEXTE_FIG), ENCRE_DOUCE, largeur=330, lignes=2)
+    return _t.image
+
+
 #: Les figures, et combien de libellés chacune attend.
 FIGURES: dict[str, tuple[Callable[[list[str]], QImage], int]] = {
     "fenetre": (_fenetre, 0),
@@ -1131,6 +1366,7 @@ FIGURES: dict[str, tuple[Callable[[list[str]], QImage], int]] = {
     "atelier": (_atelier, 18),
     "ecrans": (_ecrans, 9),
     "boucle": (_boucle, 3),
+    "console": (_console, 10),
 }
 
 

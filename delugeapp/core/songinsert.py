@@ -204,11 +204,16 @@ def _kind_of_clip(span: _Span) -> tuple[str, tuple]:
     return "?", ("preset", name, folder)
 
 
-def read_target(sd: SDCard, rel: str) -> SongTarget:
+def read_target(sd: SDCard, rel: str, data: bytes | None = None
+                ) -> SongTarget:
     """Lit un morceau de la carte pour le compléter ; ``reason`` dit pourquoi
-    ce n'est pas possible, le cas échéant."""
+    ce n'est pas possible, le cas échéant.
+
+    ``data`` remplace les octets du fichier : ceux du morceau déjà retouché
+    (:mod:`.songpatch`), qu'on complète sans l'avoir écrit."""
     path = sd.abs(rel)
-    data = path.read_bytes()
+    if data is None:
+        data = path.read_bytes()
     doc = dxml.loads(data, path)
     firmware = doc.firmware or ""
     root = doc.root
@@ -639,18 +644,38 @@ def plan_insert(sd: SDCard, target: SongTarget, new_tracks: list,
             plan.edits.append((entry.start, old, new))
 
     plan.edits.sort(key=lambda e: e[0])
-    pieces, cursor = [], 0
-    for position, old, new in plan.edits:
-        pieces.append(data[cursor:position])
-        pieces.append(new)
-        cursor = position + len(old)
-    pieces.append(data[cursor:])
-    plan.data = b"".join(pieces)
+    plan.data = _applied(data, plan.edits)
     plan.lines = _plan_lines(target, plan, new_tracks, clips, repeats or {})
     problem = verify(data, plan)
     if problem:
         plan.error = problem
     return plan
+
+
+def _applied(data: bytes, edits: list[tuple[int, bytes, bytes]]) -> bytes:
+    """Les octets du fichier neuf : ``data``, chaque remplacement fait. Les
+    remplacements sont triés par position et ne se chevauchent pas."""
+    pieces, cursor = [], 0
+    for position, old, new in edits:
+        pieces.append(data[cursor:position])
+        pieces.append(new)
+        cursor = position + len(old)
+    pieces.append(data[cursor:])
+    return b"".join(pieces)
+
+
+def _undone(data: bytes, edits: list[tuple[int, bytes, bytes]]) -> bytes:
+    """L'inverse de :func:`_applied` : les octets d'un fichier neuf, ses
+    ajouts retirés et ses remplacements défaits."""
+    rebuilt, cursor, shift = bytearray(), 0, 0
+    for position, old, new in edits:
+        start = position + shift
+        rebuilt += data[cursor:start]
+        rebuilt += old
+        cursor = start + len(new)
+        shift += len(new) - len(old)
+    rebuilt += data[cursor:]
+    return bytes(rebuilt)
 
 
 def verify(original: bytes, plan: InsertPlan) -> str:
@@ -660,16 +685,8 @@ def verify(original: bytes, plan: InsertPlan) -> str:
     les octets d'origine ; et le fichier se relit, avec les clips et les
     instruments d'origine identiques à eux-mêmes, dans le même ordre.
     """
-    rebuilt, cursor, shift = bytearray(), 0, 0
     data = plan.data
-    for position, old, new in plan.edits:
-        start = position + shift
-        rebuilt += data[cursor:start]
-        rebuilt += old
-        cursor = start + len(new)
-        shift += len(new) - len(old)
-    rebuilt += data[cursor:]
-    if bytes(rebuilt) != original:
+    if _undone(data, plan.edits) != original:
         return tr("le fichier ne redonne pas l'original : rien n'est écrit")
     try:
         before = dxml.loads(original).root
@@ -731,31 +748,40 @@ def write_insert(sd: SDCard, plan: InsertPlan, apply: bool = False):
     Rend un :class:`songwriter.SongWrite`. Le fichier est toujours nouveau :
     s'il est apparu entre le plan et l'écriture, rien n'est écrit.
     """
+    result = _write_new(sd, plan.rel, plan.data, plan.lines, plan.error,
+                        apply)
+    if result.applied:
+        log.info("morceau complété : %s depuis %s (%d piste(s), %d clip(s) "
+                 "ajoutés)", plan.rel, plan.source, plan.added_tracks,
+                 plan.added_clips)
+    return result
+
+
+def _write_new(sd: SDCard, rel: str, data: bytes, lines: list[str],
+               error: str = "", apply: bool = False):
+    """Écrit ``data`` dans le fichier **neuf** ``rel`` — rien sans
+    ``apply``, rien si le plan porte une erreur. Rend un
+    :class:`songwriter.SongWrite`."""
     from .songwriter import SongWrite
 
-    result = SongWrite(rel=plan.rel, lines=list(plan.lines),
-                       error=plan.error)
-    if plan.error or not plan.rel or not apply:
+    result = SongWrite(rel=rel, lines=list(lines), error=error)
+    if error or not rel or not apply:
         return result
     sd.require_writable()
-    target = sd.abs(plan.rel)
+    target = sd.abs(rel)
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
         # « x » : création exclusive — un fichier apparu entre-temps n'est
         # pas remplacé.
         with open(target, "xb") as handle:
-            handle.write(plan.data)
+            handle.write(data)
     except FileExistsError:
-        result.error = tr("%s existe déjà : rien n'a été écrit") % plan.rel
+        result.error = tr("%s existe déjà : rien n'a été écrit") % rel
         return result
     except OSError as exc:
-        log.exception("écriture du morceau complété impossible : %s",
-                      plan.rel)
+        log.exception("écriture du morceau impossible : %s", rel)
         result.error = tr("écriture impossible : %s") % exc
         return result
     sd.invalidate_cache()
     result.applied = True
-    log.info("morceau complété : %s depuis %s (%d piste(s), %d clip(s) "
-             "ajoutés)", plan.rel, plan.source, plan.added_tracks,
-             plan.added_clips)
     return result

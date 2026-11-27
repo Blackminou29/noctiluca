@@ -418,7 +418,7 @@ class Page(QWidget):
         return self.ctx.sd_or_warn(self, write=True)
 
     def write_song(self, build: Callable, default_name: str,
-                   written: dict | None = None) -> str:
+                   written: dict | None = None, preface: str = "") -> str:
         """Écrit un morceau du Deluge construit par ``build(carte)``.
 
         Le parcours est celui de :func:`delugeapp.ui.songexport.export_song`
@@ -430,7 +430,7 @@ class Page(QWidget):
         from ..songexport import export_song
 
         rel = export_song(self, self.ctx, build, default_name, self.say,
-                          written=written)
+                          written=written, preface=preface)
         if rel:
             self.songWritten.emit(rel)
         return rel

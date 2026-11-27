@@ -71,7 +71,8 @@ class DawClip:
     """Une boucle de notes. ``length`` est sa longueur de boucle, en noires.
 
     ``source`` garde, pour un clip venu du Deluge, de quoi en recalculer le
-    son : ``(élément de l'instrument, élément du clip)``.
+    son : ``(élément de l'instrument, élément du clip, magnitude du morceau,
+    sa version)`` (:func:`sound_element`).
     """
 
     name: str
@@ -457,7 +458,8 @@ def from_deluge(path: Path, name: str = "") -> DawSong:
                 name=clip.name or track.name,
                 length=max(1, int(clip.length)) / per_beat,
                 notes=_clip_notes(clip, per_beat, drums),
-                source=(track.instrument, el))
+                source=(track.instrument, el, magnitude,
+                        doc.firmware or ""))
             track.clips.append(daw_clip)
             index = len(track.clips) - 1
             codes[code] = (track, index)
@@ -512,15 +514,47 @@ def _section_repeats(root: ET.Element) -> dict[int, int]:
     return out
 
 
-def clip_sound(track: DawTrack, clip: DawClip):
-    """Le son d'un clip venu du Deluge, comme la machine le joue :
-    l'instrument du morceau et les paramètres du clip réunis — un
-    :class:`~delugeapp.core.model.Sound` pour un synthé, un
-    :class:`~delugeapp.core.model.Kit` pour un kit, ``None`` sinon."""
-    if not isinstance(clip.source, tuple):
-        return None
-    instrument, clip_el = clip.source
-    if track.kind == "kit":
+def sound_element(instrument: ET.Element, clip_el: ET.Element,
+                  kind: str, magnitude: int = 1,
+                  version: str | None = None) -> ET.Element | None:
+    """Le ``<sound>`` ou le ``<kit>`` d'un clip, **comme un preset** :
+    l'instrument du morceau, et ce que le morceau range dans le clip —
+    ses réglages (``soundParams``, ``kitParams``, ceux de chaque rangée) et
+    l'arpégiateur d'un synthé. Une copie : ni l'instrument ni le clip ne
+    sont touchés. ``None`` pour une piste qui ne sonne pas.
+
+    L'arpégiateur est **dans le clip** pour tous les firmwares : relevé le
+    25 novembre 2026 sur les 56 morceaux de la carte (138 clips, aucun
+    instrument). Sans lui, l'écoute jouait tenues les notes arpégées de
+    « Calm Down », « Truc 1 », « SONG027 »…
+
+    Sa synchronisation y est rangée en valeur **interne**, qui dépend de la
+    résolution du morceau (``magnitude``, son ``inputTickMagnitude``) : celle
+    d'un preset moins un, plus la magnitude. Mesuré sur 75 clips dont le
+    preset est sur la carte : 7 pour 7 à la magnitude 1, 6 pour 7 à la
+    magnitude 2, sans exception. Elle est rendue ici à la valeur du preset.
+
+    ``version`` — celle du morceau — fait appliquer ce que la machine fait
+    en chargeant un fichier ancien (:func:`songwriter.upgrade_sound`) : le
+    son rendu est alors au niveau du firmware actuel. Sans cela, un son FM
+    d'un morceau 3.x s'écoutait à travers des filtres que le Deluge lui
+    coupe (« SONG049 » : 5,3 dB d'écart).
+    """
+    element = _sound_element(instrument, clip_el, kind, magnitude)
+    if element is not None and version is not None:
+        from . import songwriter
+
+        if dxml.version_older(version, songwriter.FIRMWARE):
+            if kind == "kit":
+                songwriter.upgrade_kit(element, version)
+            else:
+                songwriter.upgrade_sound(element, version)
+    return element
+
+
+def _sound_element(instrument: ET.Element, clip_el: ET.Element, kind: str,
+                   magnitude: int) -> ET.Element | None:
+    if kind == "kit":
         kit_el = copy.deepcopy(instrument)
         params = dxml.get_child(clip_el, "kitParams")
         if params is not None:
@@ -538,18 +572,46 @@ def clip_sound(track: DawTrack, clip: DawClip):
                 p = copy.deepcopy(p)
                 p.tag = "defaultParams"
                 sons[indice].append(p)
-        return Kit.from_xml(kit_el)
-    if track.kind == "synth":
+        return kit_el
+    if kind == "synth":
         son_el = copy.deepcopy(instrument)
         p = dxml.get_child(clip_el, "soundParams")
         if p is not None:
             p = copy.deepcopy(p)
             p.tag = "defaultParams"
             son_el.append(p)
-        son = Sound.from_xml(son_el)
-        son.name = track.name
-        return son
+        arp = dxml.get_child(clip_el, "arpeggiator")
+        if arp is not None:
+            for ancien in [c for c in son_el if c.tag == "arpeggiator"]:
+                son_el.remove(ancien)
+            arp = copy.deepcopy(arp)
+            niveau = _int(dxml.get(arp, "syncLevel"), 0)
+            if niveau:
+                dxml.set_(arp, "syncLevel",
+                          str(max(1, min(9, niveau - 1 + int(magnitude)))))
+            son_el.append(arp)
+        return son_el
     return None
+
+
+def clip_sound(track: DawTrack, clip: DawClip):
+    """Le son d'un clip venu du Deluge, comme la machine le joue :
+    l'instrument du morceau et ce que porte le clip réunis
+    (:func:`sound_element`) — un :class:`~delugeapp.core.model.Sound` pour
+    un synthé, un :class:`~delugeapp.core.model.Kit` pour un kit, ``None``
+    sinon."""
+    if not isinstance(clip.source, tuple):
+        return None
+    instrument, clip_el, magnitude, version = clip.source
+    element = sound_element(instrument, clip_el, track.kind, magnitude,
+                            version)
+    if element is None:
+        return None
+    if track.kind == "kit":
+        return Kit.from_xml(element)
+    son = Sound.from_xml(element)
+    son.name = track.name
+    return son
 
 
 # --------------------------------------------------------------------------- #
