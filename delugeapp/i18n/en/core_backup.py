@@ -22,4 +22,6 @@ TEXTS = {
     "%s : %s": "%s: %s",
     "Restauration — %d/%d": "Restoring — %d/%d",
     "avant restauration": "before restoring",
+    # Les messages comptés : le singulier et le pluriel.
+    "%s — %d fichier, %s (%s)": "%s — %d file, %s (%s)",
 }

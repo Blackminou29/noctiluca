@@ -42,7 +42,7 @@ import uuid
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 
-from ..i18n import N_, tr
+from ..i18n import N_, plural, tr
 from . import (accomp, automation, conditions, rhythm, sketch, synthgen,
                theory, variation)
 from .accomp import STEPS_PER_BAR, NoteEvent
@@ -2719,10 +2719,10 @@ def to_song_spec(project: Project, name: str, sd=None, lib=None,
                                            with_octave=False)
                                        + " " + tr(project.style.scale))]
     for track in used:
-        line = tr("%s : %d clip(s)") % (
-            track_label(track),
-            len({s.cells.get(track.uid) for s in project.sections
-                 if s.cells.get(track.uid)}))
+        places = len({s.cells.get(track.uid) for s in project.sections
+                      if s.cells.get(track.uid)})
+        line = plural(places, N_("%s : %d clip"), N_("%s : %d clips")) % (
+            track_label(track), places)
         if source_kept(track):
             line += tr(" — son du morceau")
         summary.append(line)

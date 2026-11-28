@@ -218,9 +218,17 @@ TEXTS = {
     "Release 1": "Release 1",
     "Decay 2": "Decay 2",
     "%s demi-ton": "%s semitone",
-    "%s octave(s)": "%s octave(s)",
     "×%s à ×%s": "×%s to ×%s",
     "%+d %%": "%+d%%",
     "%s : %s → %s": "%s: %s → %s",
     "Modulations modifiées": "Modulation changed",
+    # Les messages comptés : le singulier et le pluriel.
+    "%s octave": "%s octave",
+    "%s octaves": "%s octaves",
+    # Les messages comptés : le singulier et le pluriel.
+    "%+d demi-ton": "%+d semitone",
+    # Les messages comptés : le singulier et le pluriel.
+    "%+d cent": "%+d cent",
+    # Les messages comptés : le singulier et le pluriel.
+    "±%s cent": "±%s cent",
 }

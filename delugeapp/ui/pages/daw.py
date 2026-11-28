@@ -44,7 +44,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from ...i18n import N_, decimal, tr
+from ...i18n import N_, counted, decimal, plural, tr
 from ..theme import PAD
 from ..widgets.common import Card, SearchBar
 from .base import Page, avance, tool_button
@@ -436,12 +436,16 @@ class DawPage(Page):
         self._to_song = song
         notes = sum(len(c.notes) for t in song.tracks for c in t.clips)
         self._to_info.setText(
-            tr("%s BPM · %d piste(s) · %d clip(s) · %d notes · %d section(s) "
-               "· %d mesures") % (
-                decimal(song.bpm, 1), len(song.tracks),
-                sum(len(t.clips) for t in song.tracks), notes,
-                len(song.scenes),
-                int(round(song.length / max(1, song.numerator))))
+            " · ".join((
+                "%s BPM" % decimal(song.bpm, 1),
+                counted(len(song.tracks), N_("%d piste"), N_("%d pistes")),
+                counted(sum(len(t.clips) for t in song.tracks),
+                        N_("%d clip"), N_("%d clips")),
+                counted(notes, N_("%d note"), N_("%d notes")),
+                counted(len(song.scenes), N_("%d section"),
+                        N_("%d sections")),
+                counted(int(round(song.length / max(1, song.numerator))),
+                        N_("%d mesure"), N_("%d mesures"))))
             + _NL + (tr("L'arrangement est celui du morceau.")
                      if song.arranged else
                      tr("L'arrangement est déduit des sections, jouées dans "
@@ -450,7 +454,9 @@ class DawPage(Page):
         self._stems_machine.setEnabled(bool(self._machine_audio))
         if self._machine_audio:
             self._stems_note.setText(
-                tr("%d piste(s) exportée(s) par le Deluge, dans %s.")
+                plural(len(self._machine_audio),
+                       N_("%d piste exportée par le Deluge, dans %s."),
+                       N_("%d pistes exportées par le Deluge, dans %s."))
                 % (len(self._machine_audio),
                    self._machine_audio[0].parent.name))
         else:
@@ -519,12 +525,16 @@ class DawPage(Page):
         texte = tr("Dossier écrit : %s") % result["folder"]
         texte += _NL + _NL + _NL.join(result["files"][:16])
         if len(result["files"]) > 16:
-            texte += _NL + tr("… et %d autre(s)") % (len(result["files"]) - 16)
+            texte += _NL + counted(len(result["files"]) - 16,
+                                   N_("… et %d autre"), N_("… et %d autres"))
         if result["skipped"]:
             texte += _NL + _NL + _NL.join(result["skipped"])
         QMessageBox.information(self, tr("Export pour le DAW"), texte)
-        self.say(tr("%d fichier(s) dans %s — le lisez-moi dit comment "
-                    "l'ouvrir dans chaque DAW.")
+        self.say(plural(len(result["files"]),
+                        N_("%d fichier dans %s — le lisez-moi dit comment "
+                           "l'ouvrir dans chaque DAW."),
+                        N_("%d fichiers dans %s — le lisez-moi dit comment "
+                           "l'ouvrir dans chaque DAW."))
                  % (len(result["files"]), Path(result["folder"]).name))
 
     def _reveal(self) -> None:
@@ -566,9 +576,13 @@ class DawPage(Page):
         self._import_song = song
         self._import_path = Path(path)
         self._project_info.setText(
-            tr("%s — %s BPM, %d piste(s) de notes, %d scène(s), %d repère(s)")
-            % (Path(path).name, decimal(song.bpm, 1), len(song.tracks),
-               len(song.scenes), len(song.markers)))
+            tr("%s — %s BPM, %s, %s, %s")
+            % (Path(path).name, decimal(song.bpm, 1),
+               counted(len(song.tracks), N_("%d piste de notes"),
+                       N_("%d pistes de notes")),
+               counted(len(song.scenes), N_("%d scène"), N_("%d scènes")),
+               counted(len(song.markers), N_("%d repère"),
+                       N_("%d repères"))))
         avec_scenes = bool(song.scenes)
         self._import_source.setEnabled(avec_scenes and song.arranged)
         self._import_source.setCurrentIndex(

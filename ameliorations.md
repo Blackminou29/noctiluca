@@ -38,14 +38,21 @@ Jamais essayés : la désinstallation ; le refus quand l'application est ouverte
 
 ### 3.5 La refonte : ce qui reste
 
-Les chantiers 1 — le studio et son guide — et 2 — mixer, masteriser, sortir — sont faits (REPRISE §3 unsexagies et duosexagies), **non commités**. Reste **3. le reste de l'application dans le nouveau dessin** (la colonne de douze pages ramenée à cinq, les autres pages). Le README et ses captures décrivent encore l'atelier en cinq étapes : à reprendre à la fin, avec les captures du nouvel écran. Chaque décision prise pour toi est dans `docs/superpowers/decisions/` — un document par chantier, chaque décision avec ce qu'elle coûte si elle est fausse.
+Les trois chantiers sont faits. Le studio et son guide, puis mixer, masteriser, sortir (REPRISE §3 unsexagies et duosexagies) sont commités ensemble (`01d158d`, 27 novembre) : l'envoi reste à faire par toi. Le troisième — le reste de l'application dans le nouveau dessin : cinq espaces, la barre du haut, des surfaces, les messages comptés, le manuel par espaces, le README et ses captures (REPRISE §3 trisexagies) — est **non commité**. Chaque décision prise pour toi est dans `docs/superpowers/decisions/` — un document par chantier, chaque décision avec ce qu'elle coûte si elle est fausse.
 
-Relevé pendant le chantier 2, à décider avec toi :
+Relevé pendant les chantiers, à décider avec toi :
 
-* **Composer déjà équilibré.** Les morceaux que l'application compose partent déséquilibrés (la basse 10 à 14 dB sous la batterie en médiane, sur 66 morceaux) ; le guide le répare en trois gestes à l'étape Mixer. Poser l'équilibre dès la composition serait mieux.
+* **Composer déjà équilibré.** Les morceaux que l'application compose partent déséquilibrés (la basse 10 à 14 dB sous la batterie en médiane, sur 66 morceaux ; 20,8 dB sur le morceau House composé pour la capture du README) ; le guide le répare en trois gestes à l'étape Mixer. Poser l'équilibre dès la composition serait mieux.
 * **Le rendu d'une piste demande beaucoup de mémoire** : jusqu'à 1,7 Go le temps du calcul pour une piste de trois minutes (mesuré sur ton brouillon), parce que l'écoute calcule le son d'un seul tenant. Un morceau de dix minutes en demanderait trois fois plus ; en cas de manque, le calcul devrait s'arrêter sur un message, sans rien abîmer — non essayé. Remède : rendre par tranches.
 * **À 980 px de large**, la rangée des tranches de la console défile un peu même avec trois pistes : le volet de gauche garde sa largeur.
 * **Le hasard d'une voix se tire du nom du son** : un son sans nom ne sonne pas tout à fait pareil à la page Morceaux et à l'atelier, ni en français et en anglais.
+* **Une recherche sur toute la carte.** Le champ « Rechercher partout » de la barre du haut est retiré : il ne cherchait que des échantillons. `Ctrl+F` vise le champ de la page affichée. Chercher d'un seul geste dans les presets, les kits, les morceaux et les échantillons reste à faire.
+* **Le Mémo en fenêtre à part**, à garder ouvert à côté de l'atelier.
+* **En anglais, la durée d'une section** se cache dans l'en-tête de la grille du morceau dès qu'un nom est long (« Breakdown » et « 16 bars » ne tiennent pas ensemble ; toutes les durées se montrent, ou aucune). Voulu ; à revoir si cela te gêne.
+* **En anglais, à 980 px de large, la rangée des clips d'une batterie** passe sur deux lignes (quatre clips, « D · breakdown of A · 4 bars ») : les commandes du clip demandent alors de défiler dans le plan de travail. C'était déjà ainsi avant le chantier 3 ; en français la rangée tient (« 4 mes. »). À voir si tu travailles en anglais dans une fenêtre étroite — ta fenêtre fait 1 022 px de large d'après l'état gardé dans ton registre.
+* **Hors de l'atelier, à 1 440 px et plus, la barre du haut est à moitié vide** : l'écran de la carte garde sa largeur, le niveau et la pastille sont à droite, rien entre les deux. Dans l'atelier, les afficheurs (tempo, ton, position) remplissent la place. À ton œil de dire si cela gêne.
+* **Revenir à l'accueil prend 0,2 s** (201 ms mesurés, 180 avant le chantier 3) : il relit l'état de la carte à chaque visite. Les autres pages reviennent en moins de 0,1 s.
+* **Une demande d'un utilisateur**, déposée dans le dépôt le 27 novembre (`Requetes utilisateurs/1.txt`) : des **opérations par lots** — par exemple régler d'un coup le volume de tous les presets de synthé et de tous les kits, par un filtre, le reste suivant en proportion. Rien n'en est fait : à décider avec toi. À savoir avant : le volume d'un preset est appliqué après ses effets sur la machine, et une écriture par lots sur la carte demande son plan montré avant, fichier par fichier, comme toute écriture.
 
 ---
 

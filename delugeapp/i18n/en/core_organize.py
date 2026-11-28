@@ -31,7 +31,6 @@ TEXTS = {
     "reconnu comme « %s »": "recognised as “%s”",
     "Suppression des doublons": "Deleting duplicates",
     "identique à %s": "identical to %s",
-    " ; %d référence(s) redirigée(s)": "; %d reference(s) redirected",
     "Renommage": "Renaming",
     "motif « %s »": "pattern “%s”",
     "Mise à plat de %s": "Flattening %s",
@@ -48,4 +47,7 @@ TEXTS = {
     "1 a 5 s": "1 to 5 s",
     "5 a 30 s": "5 to 30 s",
     "Plus de 30 s": "Over 30 s",
+    # Les messages comptés : le singulier et le pluriel.
+    " ; %d référence redirigée": "; %d reference redirected",
+    " ; %d références redirigées": "; %d references redirected",
 }

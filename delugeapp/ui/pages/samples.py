@@ -53,7 +53,7 @@ from PyQt6.QtWidgets import (
 
 from ...core import multisample, samplefix, similarity, slicer, wav
 from ...core.sdcard import safe_deluge_name
-from ...i18n import N_, decimal, integer, tr
+from ...i18n import N_, counted, decimal, integer, plural, tr
 from ..theme import GREY, PAD, category_color
 from ..widgets.common import (
     clear_layout,
@@ -141,7 +141,8 @@ class ProcessDialog(QDialog):
         layout.setContentsMargins(PAD, PAD, PAD, PAD)
         layout.setSpacing(8)
 
-        titre = QLabel(tr("%d échantillon(s) sélectionné(s)") % count)
+        titre = QLabel(counted(count, N_("%d échantillon sélectionné"),
+                               N_("%d échantillons sélectionnés")))
         titre.setProperty("role", "title")
         layout.addWidget(titre)
 
@@ -385,7 +386,8 @@ class SliceDialog(QDialog):
             peaks = wav.peaks(path, buckets=1400)
             self._wave.set_peaks(peaks, info.duration, info.sample_rate)
             self._title.setText(
-                tr("%s — %s s, %d Hz, %d canal(aux)")
+                plural(info.channels, N_("%s — %s s, %d Hz, %d canal"),
+                       N_("%s — %s s, %d Hz, %d canaux"))
                 % (self.rel, decimal(info.duration, 2), info.sample_rate,
                    info.channels))
         except Exception as exc:  # noqa: BLE001 - un aperçu n'est pas vital
@@ -532,9 +534,15 @@ class SliceDialog(QDialog):
             return
         if QMessageBox.question(
                 self, tr("Exporter les tranches"),
-                tr("%d fichiers seraient écrits dans %s.\n\nCe n'est pas "
-                   "nécessaire pour jouer le découpage sur le Deluge : le kit "
-                   "suffit et n'occupe rien de plus.\n\nContinuer ?")
+                plural(len(prevus),
+                       N_("%d fichier serait écrit dans %s.\n\nCe n'est pas "
+                          "nécessaire pour jouer le découpage sur le Deluge "
+                          ": le kit suffit et n'occupe rien de plus.\n\n"
+                          "Continuer ?"),
+                       N_("%d fichiers seraient écrits dans %s.\n\nCe n'est "
+                          "pas nécessaire pour jouer le découpage sur le "
+                          "Deluge : le kit suffit et n'occupe rien de plus."
+                          "\n\nContinuer ?"))
                 % (len(prevus), dossier),
                 QMessageBox.StandardButton.Yes
                 | QMessageBox.StandardButton.No,
@@ -547,13 +555,17 @@ class SliceDialog(QDialog):
         if erreurs:
             QMessageBox.warning(
                 self, tr("Export partiel"),
-                tr("%d fichiers écrits, %d en échec :%s%s")
+                plural(len(ecrits),
+                       N_("%d fichier écrit, %d en échec :%s%s"),
+                       N_("%d fichiers écrits, %d en échec :%s%s"))
                 % (len(ecrits), len(erreurs), NL + NL,
                    NL.join(erreurs[:8])))
         else:
             QMessageBox.information(
                 self, tr("Export terminé"),
-                tr("%d fichiers écrits dans %s.") % (len(ecrits), dossier))
+                plural(len(ecrits), N_("%d fichier écrit dans %s."),
+                       N_("%d fichiers écrits dans %s."))
+                % (len(ecrits), dossier))
         self.written = dossier
 
 
@@ -1120,7 +1132,9 @@ class SamplesPage(Page):
             if m.row is not None]
         self._similar_button.setText(tr("Toute la liste"))
         self._reload()
-        self.say(tr("%d son(s) proches de %s — %s")
+        self.say(plural(len(self._similar_rows),
+                        N_("%d son proche de %s — %s"),
+                        N_("%d sons proches de %s — %s"))
                  % (len(self._similar_rows), Path(rel).name,
                     similarity.describe(self._space.rows.get(
                         similarity.norm_rel(rel)))))
@@ -1139,9 +1153,11 @@ class SamplesPage(Page):
         if self._similar_to:
             self._fill_table(self._similar_rows, with_closeness=True)
             self._count.setText(
-                tr("%d son(s) proches de « %s », du plus proche au plus "
-                   "lointain") % (len(self._similar_rows),
-                                  Path(self._similar_to).name))
+                plural(len(self._similar_rows),
+                       N_("%d son proche de « %s »"),
+                       N_("%d sons proches de « %s », du plus proche au "
+                          "plus lointain")) % (len(self._similar_rows),
+                                               Path(self._similar_to).name))
             return
 
         low, high = self._duration.currentData() or (0.0, 0.0)
@@ -1165,10 +1181,15 @@ class SamplesPage(Page):
         total = len(rows)
         if self._only_missing.isChecked():
             self._count.setText(
-                tr("%d échantillon(s) affiché(s) — fichiers réclamés par un "
-                   "preset mais absents") % total)
+                counted(total,
+                        N_("%d échantillon affiché — fichier réclamé par un "
+                           "preset mais absent"),
+                        N_("%d échantillons affichés — fichiers réclamés "
+                           "par un preset mais absents")))
         else:
-            self._count.setText(tr("%d échantillon(s) affiché(s)") % total)
+            self._count.setText(counted(
+                total, N_("%d échantillon affiché"),
+                N_("%d échantillons affichés")))
 
     def _fill_table(self, rows, with_closeness: bool = False) -> None:
         """Pose les lignes dans la table, en ajustant les colonnes."""
@@ -1393,7 +1414,9 @@ class SamplesPage(Page):
 
         count = row["used_count"] if "used_count" in row.keys() else 0
         if count:
-            self._usage.setText(tr("Utilisé par %d fichier(s).") % count)
+            self._usage.setText(counted(
+                count, N_("Utilisé par %d fichier."),
+                N_("Utilisé par %d fichiers.")))
         else:
             self._usage.setText(tr("Utilisé par aucun fichier de la carte."))
 
@@ -1781,7 +1804,8 @@ class SamplesPage(Page):
             self.say(tr("Traitement annulé."))
             return
 
-        self.say(tr("Traitement de %d fichier(s)…") % len(plan))
+        self.say(counted(len(plan), N_("Traitement de %d fichier…"),
+                         N_("Traitement de %d fichiers…")))
         self.run(self._do_process, plan, card,
                  on_result=self.guard(self._process_done),
                  on_error=self.guard(
@@ -1803,7 +1827,8 @@ class SamplesPage(Page):
             return
         from datetime import datetime
 
-        libelles = [tr("%s — %d fichier(s)") % (
+        libelles = [plural(s.files, N_("%s — %d fichier"),
+                           N_("%s — %d fichiers")) % (
             datetime.fromtimestamp(s.when).strftime("%d/%m/%Y %H:%M"),
             s.files) for s in sauvegardes]
         choix, ok = QInputDialog.getItem(
@@ -1815,8 +1840,13 @@ class SamplesPage(Page):
         sauvegarde = sauvegardes[libelles.index(choix)]
         reponse = QMessageBox.question(
             self, tr("Annuler un traitement"),
-            tr("%d fichier(s) vont être remis tels qu'avant ce traitement. "
-               "Leur version actuelle est gardée dans _BACKUP.%sContinuer ?")
+            plural(sauvegarde.files,
+                   N_("%d fichier va être remis tel qu'avant ce traitement. "
+                      "Sa version actuelle est gardée dans _BACKUP."
+                      "%sContinuer ?"),
+                   N_("%d fichiers vont être remis tels qu'avant ce "
+                      "traitement. Leur version actuelle est gardée dans "
+                      "_BACKUP.%sContinuer ?"))
             % (sauvegarde.files, NL + NL),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No)
@@ -1836,12 +1866,15 @@ class SamplesPage(Page):
         if erreurs:
             QMessageBox.warning(
                 self, tr("Annulation partielle"),
-                tr("%d fichier(s) remis, %d en échec :%s%s")
+                plural(nombre - len(erreurs),
+                       N_("%d fichier remis, %d en échec :%s%s"),
+                       N_("%d fichiers remis, %d en échec :%s%s"))
                 % (nombre - len(erreurs), len(erreurs), NL + NL,
                    NL.join(erreurs[:12])))
         else:
-            self.say(tr("%d fichier(s) remis tels qu'avant le traitement.")
-                     % nombre)
+            self.say(counted(
+                nombre, N_("%d fichier remis tel qu'avant le traitement."),
+                N_("%d fichiers remis tels qu'avant le traitement.")))
         self.cardModified.emit()
         self._reload()
 
@@ -1857,7 +1890,9 @@ class SamplesPage(Page):
                              for rel, msg in result.failed[:12])
             QMessageBox.warning(
                 self, tr("Traitement partiel"),
-                tr("%d fichier(s) traités, %d en échec :%s%s")
+                plural(len(result.done),
+                       N_("%d fichier traité, %d en échec :%s%s"),
+                       N_("%d fichiers traités, %d en échec :%s%s"))
                 % (len(result.done), len(result.failed), NL + NL, detail))
         if result.backup_dir:
             self.say(tr("%s Originaux dans %s.")

@@ -2769,8 +2769,8 @@ class TestEchangesAvecLeDeluge(unittest.TestCase):
         gardes = self.cs.load_exchanges(self.travail)
         self.assertEqual([e.reason for e in gardes], ["écriture", "connexion"])
         self.assertEqual(gardes[0].sent, ["SONGS/CREE.XML"])
-        self.assertEqual(gardes[0].summary(), "1 envoyé(s)")
-        self.assertEqual(gardes[1].summary(), "2 reçu(s)")
+        self.assertEqual(gardes[0].summary(), "1 envoyé")
+        self.assertEqual(gardes[1].summary(), "2 reçus")
         # Pas plus de deux cents.
         for i in range(self.cs.MAX_EXCHANGES + 5):
             self.cs.record_exchange(self.travail, self.cs.Exchange(

@@ -22,21 +22,8 @@ TEXTS = {
         "This card has no backup. Before any fix, a full copy avoids losing "
         "months of work.",
     "Sauvegarder": "Back up",
-    "Votre sauvegarde n'a pas encore %d fichier(s) de la carte — ce que vous "
-    "avez enregistré sur le Deluge ou créé ici depuis sa dernière mise à "
-    "jour.":
-        "Your backup is still missing %d file(s) from the card — what you "
-        "saved on the Deluge or created here since its last update.",
     "Mettre à jour la sauvegarde": "Update the backup",
-    "%d échantillon(s) réclamé(s) par des presets sont absents de la carte : "
-    "ces pads resteront muets sur la machine.":
-        "%d sample(s) used by presets are missing from the card: those pads "
-        "will stay silent on the machine.",
     "Les retrouver": "Find them",
-    "%d fichier(s) en double, vérifiés octet par octet : de la place à "
-    "récupérer sans rien perdre.":
-        "%d duplicate file(s), checked byte by byte: space to win back "
-        "without losing anything.",
     "Voir les doublons": "See the duplicates",
     "%d échantillons ne servent à aucun preset, kit ni morceau. Les archiver "
     "allège la carte sans rien supprimer.":
@@ -52,8 +39,6 @@ TEXTS = {
     "partent sur le Deluge, le plan montré d'abord.":
         "Drop sounds, presets or a whole pack on the window: they go to the "
         "Deluge, with the plan shown first.",
-    "Votre sauvegarde n'a pas encore %d fichier(s) de la carte.":
-        "Your backup is still missing %d file(s) from the card.",
     "Vous regardez la sauvegarde de la carte, en lecture seule.":
         "You are looking at the card's backup, read-only.",
     "Pour échanger avec le Deluge, l'application travaille sur sa carte : "
@@ -103,8 +88,6 @@ TEXTS = {
     "Arrêt demandé…": "Stop requested…",
     "Index à jour : rien n'a changé sur la carte.":
         "Index up to date: nothing changed on the card.",
-    "Index à jour : %d fichier(s) relu(s) depuis la dernière analyse.":
-        "Index up to date: %d file(s) read again since the last scan.",
     "Analyse impossible : %s": "Scan failed: %s",
     "Libre sur le disque": "Free on the disk",
     "Aucune carte": "No card",
@@ -131,7 +114,6 @@ TEXTS = {
     "Par où commencer, et où en sont votre carte et votre Deluge":
         "Where to start, and how your card and your Deluge are doing",
     "Que voulez-vous faire ?": "What would you like to do?",
-    "Créer un morceau": "Create a song",
     "Choisissez un style : l'atelier compose le morceau entier, vous "
     "l'affinez étape par étape, le Deluge le joue.":
         "Choose a style: the studio composes the whole song, you refine it "
@@ -151,9 +133,6 @@ TEXTS = {
     "chercher, ranger.":
         "The card's samples, presets, kits and songs: listen, search, "
         "organise.",
-    "Reprendre le morceau": "Resume the song",
-    "%s — l'atelier vous attend à l'étape « %s ».":
-        "%s — the studio is waiting for you at the “%s” step.",
     "Votre carte Deluge": "Your Deluge card",
     "Aucune carte n'est encore choisie. L'atelier et le générateur "
     "marchent déjà : vous pouvez composer et écouter. Pour écrire sur "
@@ -167,4 +146,66 @@ TEXTS = {
     "Les écoutes de l'ordinateur resteront muettes : %s.":
         "Listening on the computer will stay silent: %s.",
     "Voir l'écoute": "See listening",
+    # Votre morceau
+    "Votre morceau": "Your song",
+    "Reprendre": "Resume",
+    "Rouvre l'atelier là où vous l'avez laissé":
+        "Reopens the studio where you left it",
+    "Partir d'une boucle du Deluge": "Start from a Deluge loop",
+    "Ouvre dans l'atelier un morceau enregistré sur la machine : vous lui "
+    "ajoutez pistes, clips et sections":
+        "Opens in the studio a song saved on the machine: you add tracks, "
+        "clips and sections to it",
+    "Composer selon un genre": "Compose in a genre",
+    "Choisissez un style : l'atelier compose le morceau entier, vous "
+    "l'affinez étape par étape":
+        "Choose a style: the studio composes the whole song, you refine it "
+        "step by step",
+    "Pas encore de morceau. Partez d'une boucle enregistrée sur le Deluge, "
+    "ou laissez l'atelier en composer un selon un genre : il vous mène "
+    "ensuite d'étape en étape, jusqu'au fichier fini.":
+        "No song yet. Start from a loop saved on the Deluge, or let the "
+        "studio compose one in a genre: it then takes you step by step, all "
+        "the way to the finished file.",
+    "Un nouveau morceau": "A new song",
+    # Les messages comptés : le singulier et le pluriel.
+    "Votre sauvegarde n'a pas encore %d fichier de la carte — ce que vous "
+    "avez enregistré sur le Deluge ou créé ici depuis sa dernière mise à "
+    "jour.":
+        "Your backup is still missing %d file from the card — what you saved "
+        "on the Deluge or created here since its last update.",
+    "Votre sauvegarde n'a pas encore %d fichiers de la carte — ce que vous "
+    "avez enregistré sur le Deluge ou créé ici depuis sa dernière mise à "
+    "jour.":
+        "Your backup is still missing %d files from the card — what you "
+        "saved on the Deluge or created here since its last update.",
+    "%d échantillon réclamé par des presets est absent de la carte : ce pad "
+    "restera muet sur la machine.":
+        "%d sample used by presets is missing from the card: that pad will "
+        "stay silent on the machine.",
+    "%d échantillons réclamés par des presets sont absents de la carte : ces "
+    "pads resteront muets sur la machine.":
+        "%d samples used by presets are missing from the card: those pads "
+        "will stay silent on the machine.",
+    "%d fichier en double, vérifié octet par octet : de la place à récupérer "
+    "sans rien perdre.":
+        "%d duplicate file, checked byte by byte: space to win back without "
+        "losing anything.",
+    "%d fichiers en double, vérifiés octet par octet : de la place à "
+    "récupérer sans rien perdre.":
+        "%d duplicate files, checked byte by byte: space to win back without "
+        "losing anything.",
+    "Votre sauvegarde n'a pas encore %d fichier de la carte.":
+        "Your backup is still missing %d file from the card.",
+    "Votre sauvegarde n'a pas encore %d fichiers de la carte.":
+        "Your backup is still missing %d files from the card.",
+    "Index à jour : %d fichier relu depuis la dernière analyse.":
+        "Index up to date: %d file read again since the last scan.",
+    "Index à jour : %d fichiers relus depuis la dernière analyse.":
+        "Index up to date: %d files read again since the last scan.",
+    # Les messages comptés : le singulier et le pluriel.
+    "%d échantillon ne sert à aucun preset, kit ni morceau. L'archiver "
+    "allège la carte sans rien supprimer.":
+        "%d sample is used by no preset, kit or song. Archiving it lightens "
+        "the card without deleting anything.",
 }

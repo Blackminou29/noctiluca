@@ -51,7 +51,7 @@ from pathlib import Path
 from typing import Callable
 
 from . import compressed, dxml, wav
-from ..i18n import N_, tr, untranslated
+from ..i18n import N_, counted, plural, tr, untranslated
 from .delugefiles import MAX_PATH, cable_time
 from .sdcard import FORBIDDEN_CHARS, RESERVED_NAMES, SDCard, norm_rel
 
@@ -239,7 +239,9 @@ def scan_sources(sources, progress: Callable[[str], None] | None = None,
         nonlocal compte
         compte += 1
         if progress is not None and compte % 50 == 0:
-            progress(tr("Lecture de ce qui est déposé : %d fichiers…") % compte)
+            progress(counted(
+                compte, N_("Lecture de ce qui est déposé : %d fichier…"),
+                N_("Lecture de ce qui est déposé : %d fichiers…")))
         ext = chemin.suffix.lower()
         try:
             taille = chemin.stat().st_size
@@ -401,18 +403,23 @@ class ImportPlan:
 
         c = self.counts()
         a_copier = c.get("copy", 0) + c.get("convert", 0)
-        morceaux = [tr("%d fichier(s) à envoyer (%s)")
+        morceaux = [plural(a_copier, N_("%d fichier à envoyer (%s)"),
+                           N_("%d fichiers à envoyer (%s)"))
                     % (a_copier, human_size(self.bytes_to_copy()))]
         if c.get("convert"):
             morceaux.append(tr("dont %d à convertir") % c["convert"])
         if c.get("same"):
             morceaux.append(tr("%d déjà sur la carte") % c["same"])
         if c.get("kept"):
-            morceaux.append(tr("%d laissé(s) tel quel") % c["kept"])
+            morceaux.append(counted(c["kept"], N_("%d laissé tel quel"),
+                                    N_("%d laissés tels quels")))
         if c.get("refused"):
-            morceaux.append(tr("%d refusé(s)") % c["refused"])
+            morceaux.append(counted(c["refused"], N_("%d refusé"),
+                                    N_("%d refusés")))
         if self.ignored:
-            morceaux.append(tr("%d resté(s) sur le PC") % len(self.ignored))
+            morceaux.append(counted(len(self.ignored),
+                                    N_("%d resté sur le PC"),
+                                    N_("%d restés sur le PC")))
         return ", ".join(morceaux)
 
     def to_text(self) -> str:
@@ -440,7 +447,9 @@ class ImportPlan:
                 lignes.append("  %s" % rel)
                 lignes.extend("      %s" % r for r in refs[:8])
                 if len(refs) > 8:
-                    lignes.append(tr("      … et %d autres") % (len(refs) - 8))
+                    lignes.append(counted(len(refs) - 8,
+                                          N_("      … et %d autre"),
+                                          N_("      … et %d autres")))
             lignes.append("")
         if self.ignored:
             lignes.append(tr("— Resté sur le PC (%d) —") % len(self.ignored))
@@ -693,13 +702,18 @@ class ImportResult:
     stopped: bool = False
 
     def summary(self) -> str:
-        morceaux = [tr("%d fichier(s) posé(s) sur la carte") % len(self.written)]
+        morceaux = [counted(len(self.written),
+                            N_("%d fichier posé sur la carte"),
+                            N_("%d fichiers posés sur la carte"))]
         if self.converted:
-            morceaux.append(tr("dont %d converti(s)") % len(self.converted))
+            morceaux.append(counted(len(self.converted),
+                                    N_("dont %d converti"),
+                                    N_("dont %d convertis")))
         if self.errors:
-            morceaux.append("%d erreur(s)" % len(self.errors))
+            morceaux.append(counted(len(self.errors), N_("%d erreur"),
+                                    N_("%d erreurs")))
         if self.stopped:
-            morceaux.append("interrompu")
+            morceaux.append(tr("interrompu"))
         return ", ".join(morceaux)
 
 

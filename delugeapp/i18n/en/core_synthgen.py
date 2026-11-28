@@ -38,7 +38,6 @@ TEXTS = {
     "dans l'ordre joué": "as played",
     "arpégiateur %s": "%s arpeggiator",
     " en %s": " in %s",
-    "%d modulation(s)": "%d modulation(s)",
     "moteur de synthèse, jeu, glissé et volume":
         "synthesis engine, voicing, glide and volume",
     "formes d'onde, niveaux et accord des oscillateurs":
@@ -72,4 +71,9 @@ TEXTS = {
     "Autre largeur": "Another width",
     "variante inconnue : %s": "unknown variation: %s",
     "aspect inconnu : %s": "unknown facet: %s",
+    # Les messages comptés : le singulier et le pluriel.
+    "%d modulation": "%d modulation",
+    "%d modulations": "%d modulations",
+    # Les messages comptés : le singulier et le pluriel.
+    "modulateur à %+d demi-ton": "modulator at %+d semitone",
 }

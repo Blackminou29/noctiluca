@@ -3236,6 +3236,16 @@ class TestLesReglagesDuSon(CarteCase):
         son.unison_num = 2
         se.set_value(son, "unison.detune", 8)
         self.assertEqual(se.describe(son, "unison.detune"), "±4,0 cents")
+        # Un compte s'accorde : le français garde le singulier sous deux.
+        se.set_value(son, "unison.detune", 2)
+        self.assertEqual(se.describe(son, "unison.detune"), "±1,0 cent")
+        for cle, cran, attendu in (
+                ("osc1.transpose", 1, "+1 demi-ton"),
+                ("osc1.transpose", -2, "-2 demi-tons"),
+                ("osc1.cents", -1, "-1 cent"), ("osc1.cents", 7, "+7 cents")):
+            with self.subTest(reglage=cle, cran=cran):
+                se.set_value(son, cle, cran)
+                self.assertEqual(se.describe(son, cle), attendu)
 
     def test_passer_en_fm_eteint_les_filtres_comme_la_machine(self):
         se, son = self.se, self.se.copy_sound(self.son)
@@ -3257,9 +3267,12 @@ class TestLesReglagesDuSon(CarteCase):
         self.assertEqual(se.describe_cable(cable), "±0,34 demi-ton")
         filtre = PatchCable("envelope2", "lpfFrequency",
                             PatchCable.amount_from_display(25))
-        self.assertEqual(se.describe_cable(filtre), "±4,0 octave(s)")
+        self.assertEqual(se.describe_cable(filtre), "±4,0 octaves")
         filtre.polarity = "unipolar"
-        self.assertEqual(se.describe_cable(filtre), "+4,0 octave(s)")
+        self.assertEqual(se.describe_cable(filtre), "+4,0 octaves")
+        # Le français garde le singulier en dessous de deux.
+        filtre.amount = PatchCable.amount_from_display(25 / 4)
+        self.assertEqual(se.describe_cable(filtre), "+1,0 octave")
         se.set_cable(son, avant, destination="oscAPulseWidth", depth=-10,
                      polarity="unipolar")
         modifie = son.patch_cables[avant]
@@ -4196,6 +4209,120 @@ class TestLeLecteurEnFlux(unittest.TestCase):
             np.zeros((441, 2), np.float32), 44100))
         self.assertFalse(self.lecteur._playing)
         self.assertFalse(self.lecteur._streaming)
+
+
+class TestLeLecteurDitCeQuiSort(unittest.TestCase):
+    """``Player.output_levels`` : la crête de ce que le dernier rappel a
+    écrit, côté par côté, hors volume d'écoute — de quoi suivre le niveau
+    de sortie dans la barre du haut. Comme plus haut, l'état d'une lecture
+    est posé à la main : aucun flux audio réel n'est ouvert."""
+
+    setUp = TestLeLecteurEchangeEnPlace.setUp
+    _boucle = TestLeLecteurEchangeEnPlace._boucle
+    _rendre = TestLeLecteurEchangeEnPlace._rendre
+
+    def _rappel(self, trames=64, canaux=2):
+        """Un rappel de PortAudio, sur un bloc qui n'est pas du silence."""
+        sortie = np.full((trames, canaux), 9.0, dtype=np.float32)
+        self.lecteur._callback(sortie, trames, None, None)
+        return sortie
+
+    def test_au_repos_rien_ne_sort(self):
+        self.assertEqual(self.lecteur.output_levels(), (0.0, 0.0))
+
+    def test_les_niveaux_suivent_ce_qui_sort(self):
+        trames = np.zeros((100, 2), dtype=np.float32)
+        trames[:, 0] = 0.5
+        trames[10, 0] = -0.75           # une crête négative compte aussi
+        trames[:, 1] = 0.25
+        self._boucle(trames)
+        self._rappel()
+        gauche, droite = self.lecteur.output_levels()
+        self.assertAlmostEqual(gauche, 0.75, places=6)
+        self.assertAlmostEqual(droite, 0.25, places=6)
+
+    def test_le_volume_d_ecoute_ne_compte_pas(self):
+        """C'est le niveau du son qu'on lit, pas celui du bouton de
+        volume : à mi-volume, un son à 0,5 se lit toujours 0,5."""
+        self._boucle(np.full((100, 2), 0.5, dtype=np.float32))
+        self.lecteur._volume = 0.5
+        sortie = self._rappel()
+        self.assertTrue(np.allclose(sortie, 0.25))
+        gauche, droite = self.lecteur.output_levels()
+        self.assertAlmostEqual(gauche, 0.5, places=6)
+        self.assertAlmostEqual(droite, 0.5, places=6)
+        # Volume à zéro : rien ne sort, et rien ne se lit.
+        self.lecteur._volume = 0.0
+        self._rappel()
+        self.assertEqual(self.lecteur.output_levels(), (0.0, 0.0))
+
+    def test_une_sortie_mono_donne_deux_fois_la_meme_crete(self):
+        self._boucle(np.full((100, 1), 0.4, dtype=np.float32))
+        self._rappel(canaux=1)
+        gauche, droite = self.lecteur.output_levels()
+        self.assertAlmostEqual(gauche, 0.4, places=6)
+        self.assertEqual(gauche, droite)
+
+    def test_le_dernier_bloc_d_un_son_compte_aussi(self):
+        """Le rappel qui arrête le flux a encore écrit du son."""
+        from delugeapp.core import audio_out
+
+        if audio_out._sd is None:
+            return
+        self._boucle(np.full((30, 2), 0.5, dtype=np.float32))
+        with self.lecteur._state_lock:
+            self.lecteur._loop = False
+        with self.assertRaises(audio_out._sd.CallbackStop):
+            self._rappel(64)
+        self.assertFalse(self.lecteur._playing)
+        self.assertAlmostEqual(self.lecteur.output_levels()[0], 0.5,
+                               places=6)
+
+    def test_une_source_se_mesure_comme_une_boucle(self):
+        """Une lecture tirée d'une source (l'atelier qui joue) passe par
+        une autre branche du rappel : elle se mesure aussi."""
+        self.lecteur._backend = "sounddevice"
+        with self.lecteur._state_lock:
+            self.lecteur._source = object()
+            self.lecteur._playing = True
+            self.lecteur._volume = 0.5
+            self.lecteur._queue.append(
+                np.full((64, 2), -0.6, dtype=np.float32))
+            self.lecteur._queued = 64
+        self.addCleanup(self.lecteur._stop_source)
+        sortie = self._rappel(64)
+        self.assertTrue(np.allclose(sortie, -0.3))
+        gauche, droite = self.lecteur.output_levels()
+        self.assertAlmostEqual(gauche, 0.6, places=6)
+        self.assertAlmostEqual(droite, 0.6, places=6)
+
+    def test_sans_sortie_les_niveaux_sont_nuls(self):
+        """Une lecture muette avance à l'horloge : aucun bloc ne sort."""
+        self.lecteur._backend = "none"
+        self.lecteur.play_array(np.full((4410, 2), 0.5, np.float32), 44100)
+        self.assertTrue(self.lecteur.is_playing)
+        self.assertEqual(self.lecteur.output_levels(), (0.0, 0.0))
+
+    def test_un_bloc_qui_date_ne_dit_plus_rien(self):
+        from unittest import mock
+
+        from delugeapp.core import audio_out
+
+        self._boucle(np.full((100, 2), 0.5, dtype=np.float32))
+        self._rappel()
+        self.assertGreater(self.lecteur.output_levels()[0], 0.0)
+        plus_tard = time.monotonic() + self.lecteur.LEVELS_FRESH + 0.05
+        with mock.patch.object(audio_out.time, "monotonic",
+                               return_value=plus_tard):
+            self.assertEqual(self.lecteur.output_levels(), (0.0, 0.0))
+
+    def test_a_l_arret_les_niveaux_retombent(self):
+        self._boucle(np.full((100, 2), 0.5, dtype=np.float32))
+        self._rappel()
+        self.assertGreater(self.lecteur.output_levels()[0], 0.0)
+        self.lecteur._backend = "none"   # l'arrêt ne touche à aucun pilote
+        self.lecteur.stop()
+        self.assertEqual(self.lecteur.output_levels(), (0.0, 0.0))
 
 
 class _SourceDEssai:

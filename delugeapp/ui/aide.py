@@ -41,8 +41,8 @@ from ..i18n import N_, sources, tr
 
 log = logging.getLogger(__name__)
 
-__all__ = ["COMMUNES", "EXPLICATIONS", "expliquer", "manquantes",
-           "traduire"]
+__all__ = ["COMMUNES", "EXPLICATIONS", "commandes", "expliquer",
+           "manquantes", "traduire"]
 
 
 #: Ce que disent toutes les commandes qui écrivent un morceau.
@@ -808,9 +808,10 @@ EXPLICATIONS: dict[str, dict[str, str]] = {
 
     # ---------------------------------------------------------------- #
     "Dashboard": {
-        "@_song_pad": N_("Ouvre l'atelier sur un morceau neuf — ou sur celui "
-                         "en cours, à l'étape où vous en étiez : style, "
-                         "sons, clips, structure, puis le Deluge"),
+        "@_new_song_pad": N_("Ouvre l'atelier sur un morceau neuf, à l'étape "
+                             "Idée : un style, puis le morceau entier. Celui "
+                             "qui est en cours est rangé parmi les "
+                             "brouillons"),
         "@_sound_pad": N_("Ouvre le générateur : un preset de synthé ou un "
                           "kit, par genre ou au hasard, à écouter puis "
                           "enregistrer sur la carte"),
@@ -948,6 +949,29 @@ def _cles_du_widget(page, widget) -> list[str]:
     return cles
 
 
+def commandes(page) -> list:
+    """Les commandes d'une page : ses boutons, ses listes, ses curseurs et
+    ses champs — ceux de son lecteur compris.
+
+    Dans la fenêtre de l'application, le lecteur d'une page
+    (``Page.top_deck`` : la barre du morceau de l'atelier) est logé dans la
+    barre du haut : il n'est plus parmi les enfants de la page, mais ses
+    touches restent des commandes de la page, à expliquer comme les autres.
+    """
+    from PyQt6.QtWidgets import (QAbstractButton, QComboBox, QDoubleSpinBox,
+                                 QLineEdit, QSlider, QSpinBox)
+
+    classes = (QAbstractButton, QComboBox, QSlider, QSpinBox,
+               QDoubleSpinBox, QLineEdit)
+    hotes = [page]
+    offre = getattr(page, "top_deck", None)
+    lecteur = offre() if callable(offre) else None
+    if lecteur is not None and not page.isAncestorOf(lecteur):
+        hotes.append(lecteur)
+    return [widget for hote in hotes for classe in classes
+            for widget in hote.findChildren(classe)]
+
+
 def traduire(aide: str) -> str:
     """Une explication dans la langue de l'interface.
 
@@ -967,27 +991,21 @@ def expliquer(page, key: str) -> int:
 
     :return: le nombre d'explications posées.
     """
-    from PyQt6.QtWidgets import (QAbstractButton, QComboBox, QDoubleSpinBox,
-                                 QLineEdit, QSlider, QSpinBox)
-
     table = dict(COMMUNES)
     table.update(EXPLICATIONS.get(str(key), {}))
     posees = 0
-    classes = (QAbstractButton, QComboBox, QSlider, QSpinBox,
-               QDoubleSpinBox, QLineEdit)
-    for classe in classes:
-        for widget in page.findChildren(classe):
-            try:
-                if widget.toolTip():
-                    continue
-                for cle in _cles_du_widget(page, widget):
-                    aide = table.get(cle)
-                    if aide:
-                        widget.setToolTip(traduire(aide))
-                        posees += 1
-                        break
-            except Exception as exc:   # noqa: BLE001 - une aide ne casse rien
-                log.debug("explication impossible : %s", exc)
+    for widget in commandes(page):
+        try:
+            if widget.toolTip():
+                continue
+            for cle in _cles_du_widget(page, widget):
+                aide = table.get(cle)
+                if aide:
+                    widget.setToolTip(traduire(aide))
+                    posees += 1
+                    break
+        except Exception as exc:   # noqa: BLE001 - une aide ne casse rien
+            log.debug("explication impossible : %s", exc)
     return posees
 
 
@@ -997,21 +1015,15 @@ def manquantes(page, key: str, ignorer=()) -> list[str]:
     Sert au test de couverture : une commande sans explication est une
     commande que l'utilisateur doit deviner.
     """
-    from PyQt6.QtWidgets import (QAbstractButton, QComboBox, QDoubleSpinBox,
-                                 QLineEdit, QSlider, QSpinBox)
-
-    classes = (QAbstractButton, QComboBox, QSlider, QSpinBox,
-               QDoubleSpinBox, QLineEdit)
     restantes = []
-    for classe in classes:
-        for widget in page.findChildren(classe):
-            if widget.toolTip() or _est_interne(widget):
-                continue
-            cles = _cles_du_widget(page, widget)
-            if any(c in ignorer for c in cles):
-                continue
-            restantes.append(cles[0] if cles
-                             else tr("(%s sans nom)") % type(widget).__name__)
+    for widget in commandes(page):
+        if widget.toolTip() or _est_interne(widget):
+            continue
+        cles = _cles_du_widget(page, widget)
+        if any(c in ignorer for c in cles):
+            continue
+        restantes.append(cles[0] if cles
+                         else tr("(%s sans nom)") % type(widget).__name__)
     return restantes
 
 

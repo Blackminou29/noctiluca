@@ -828,12 +828,6 @@ TEXTS = {
     "graines, moteurs, exports, retouches de fichiers":
         "Each page shows all its settings and all its commands: seeds, "
         "engines, exports, file edits",
-    "Ouvre l'atelier sur un morceau neuf — ou sur celui en cours, à "
-    "l'étape où vous en étiez : style, sons, clips, structure, puis le "
-    "Deluge":
-        "Opens the studio on a new song — or on the current one, at the "
-        "step where you were: style, sounds, clips, structure, then the "
-        "Deluge",
     "Ouvre le générateur : un preset de synthé ou un kit, par genre ou "
     "au hasard, à écouter puis enregistrer sur la carte":
         "Opens the generator: a synth preset or a kit, by genre or at "
@@ -1140,4 +1134,8 @@ TEXTS = {
         "volume, its pan its pan. Without this, the machine would play the "
         "song as if the console were neutral. The EQ, the compression, the "
         "returns and the master stay on the computer",
+    "Ouvre l'atelier sur un morceau neuf, à l'étape Idée : un style, puis le "
+    "morceau entier. Celui qui est en cours est rangé parmi les brouillons":
+        "Opens the studio on a fresh song, at the Idea step: a style, then "
+        "the whole song. The one in progress is put away among the drafts",
 }

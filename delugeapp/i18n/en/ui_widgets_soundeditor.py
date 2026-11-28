@@ -47,7 +47,6 @@ TEXTS = {
     "morceau, ou par « Enregistrer dans SYNTHS ».":
         "Keeps the edited sound. Nothing is written to the card: it will be "
         "with the song, or by “Save to SYNTHS”.",
-    "et %d autre(s)": "and %d more",
     "Modifié : %s": "Changed: %s",
     "Chaque encodeur montre le cran de la machine et, dessous, ce qu'il vaut "
     "sur le Deluge.":
@@ -55,4 +54,7 @@ TEXTS = {
         "on the Deluge.",
     "Aucune sortie audio disponible.": "No audio output available.",
     "Rendu du son": "Rendering the sound",
+    # Les messages comptés : le singulier et le pluriel.
+    "et %d autre": "and %d more",
+    "et %d autres": "and %d more",
 }

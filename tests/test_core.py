@@ -1423,6 +1423,19 @@ class TestHealth(unittest.TestCase):
         self.assertIn("REPAIRED_XML",
                       self._codes(health.check_card(self.sd, self.lib)))
 
+    def test_la_reparation_gardee_s_accorde(self):
+        """« 1 '&' non échappé corrigé », « 2 '&' non échappés corrigés » :
+        ce que l'index garde d'une réparation porte son nombre."""
+        (self.root / "SYNTHS" / "UN.XML").write_bytes(
+            b'<sound><osc1 fileName="SAMPLES/A & B.wav" /></sound>')
+        (self.root / "SYNTHS" / "DEUX.XML").write_bytes(
+            b'<sound><osc1 fileName="SAMPLES/A & B & C.wav" /></sound>')
+        scan.scan_card(self.sd, self.lib, compute_hash=False, full=True)
+        self.assertIn("1 '&' non échappé corrigé",
+                      self.lib.get("synth", "SYNTHS/UN.XML")["repaired"])
+        self.assertIn("2 '&' non échappés corrigés",
+                      self.lib.get("synth", "SYNTHS/DEUX.XML")["repaired"])
+
     def test_ce_que_le_firmware_ecrit_n_est_pas_une_anomalie(self):
         """Un nom d'appareil en 0xFF, des balises numériques de la bêta 1.3.
 

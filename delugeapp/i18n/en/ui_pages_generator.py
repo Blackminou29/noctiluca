@@ -134,16 +134,9 @@ TEXTS = {
     "Sous-dossier de SYNTHS :": "Subfolder of SYNTHS:",
     "Lot %s": "Batch %s",
     "Dossier impossible : %s": "Folder could not be created: %s",
-    "%d preset(s) écrit(s) dans %s, %d en échec":
-        "%d preset(s) written to %s, %d failed",
-    "%d preset(s) écrit(s) dans %s": "%d preset(s) written to %s",
     "Construction impossible : %s": "Building failed: %s",
     "Aucun échantillon trouvé — lancez une analyse de la carte.":
         "No sample found — run a card scan.",
-    "Kit « %s » : %d rangées, autour de %s (+ %d autre(s) famille(s)).":
-        "Kit “%s”: %d rows, built around %s (+ %d other family(ies)).",
-    "Kit « %s » : %d rangées, autour de %s.":
-        "Kit “%s”: %d rows, built around %s.",
     "Kit « %s » : aucune rangée.": "Kit “%s”: no rows.",
     "Construisez d'abord un kit.": "Build a kit first.",
     "Choisissez d'abord une rangée dans la liste.":
@@ -212,4 +205,20 @@ TEXTS = {
     "La bibliothèque n'a aucun échantillon « %s »":
         "The library has no “%s” sample",
     "Allumez au moins une rangée.": "Light up at least one row.",
+    # Les messages comptés : le singulier et le pluriel.
+    "%d preset écrit dans %s, %d en échec":
+        "%d preset written to %s, %d failed",
+    "%d presets écrits dans %s, %d en échec":
+        "%d presets written to %s, %d failed",
+    "%d preset écrit dans %s": "%d preset written to %s",
+    "%d presets écrits dans %s": "%d presets written to %s",
+    "%d rangée": "%d row",
+    "%d rangées": "%d rows",
+    "Kit « %s » : %s, autour de %s (+ %s).":
+        "Kit “%s”: %s, built around %s (+ %s).",
+    "%d autre famille": "%d other family",
+    "%d autres familles": "%d other families",
+    "Kit « %s » : %s, autour de %s.": "Kit “%s”: %s, built around %s.",
+    # Les messages comptés : le singulier et le pluriel.
+    "%d variante produite.": "%d variation made.",
 }

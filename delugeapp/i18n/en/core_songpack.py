@@ -4,9 +4,6 @@ ses presets et ses échantillons."""
 
 TEXTS = {
     "Morceau introuvable.": "Song not found.",
-    "%d fichier(s) — %d preset(s), %d échantillon(s), %s":
-        "%d file(s) — %d preset(s), %d sample(s), %s",
-    " ; %d introuvable(s)": "; %d missing",
     "Morceau : %s": "Song: %s",
     "Presets (%d) :": "Presets (%d):",
     "Échantillons (%d) :": "Samples (%d):",
@@ -16,4 +13,13 @@ TEXTS = {
     "Rien à copier.": "Nothing to copy.",
     "%s : introuvable": "%s: not found",
     "%s : %s": "%s: %s",
+    # Les messages comptés : le singulier et le pluriel.
+    "%d fichier": "%d file",
+    "%d fichiers": "%d files",
+    "%d preset": "%d preset",
+    "%d presets": "%d presets",
+    "%d échantillon": "%d sample",
+    "%d échantillons": "%d samples",
+    " ; %d introuvable": "; %d missing",
+    " ; %d introuvables": "; %d missing",
 }

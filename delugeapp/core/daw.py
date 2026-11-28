@@ -39,7 +39,7 @@ import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..i18n import N_, tr, untranslated
+from ..i18n import N_, counted, tr, untranslated
 from . import dxml, midifile
 from .analysis import classify_drum
 from .model import Clip, Kit, Sound, ticks_per_bar
@@ -1362,8 +1362,8 @@ def write_readme(song: DawSong, path: Path, files: list[str]) -> Path:
               % (("%.2f" % song.bpm).rstrip("0").rstrip("."),
                  song.numerator, song.denominator,
                  note_to_name(song.root, with_octave=False)),
-              tr("Durée : %d mesures") % int(math.ceil(
-                  song.length / max(1, song.numerator))),
+              counted(int(math.ceil(song.length / max(1, song.numerator))),
+                      N_("Durée : %d mesure"), N_("Durée : %d mesures")),
               ""]
     lignes.append(tr("Arrangement du morceau") if song.arranged
                   else tr("Arrangement déduit des sections, dans l'ordre"))

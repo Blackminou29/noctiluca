@@ -37,7 +37,6 @@ TEXTS = {
     "Présent": "Present",
     "Fichier": "File",
     "Tempo": "Tempo",
-    "%d morceau(x)": "%d song(s)",
     "Erreur": "Error",
     "Gamme": "Scale",
     "Clips de session": "Session clips",
@@ -66,10 +65,6 @@ TEXTS = {
     "Ce morceau ne contient aucune note.": "This song has no notes.",
     "Exporter le morceau en MIDI": "Export the song as MIDI",
     "Aucun clip à exporter.": "No clip to export.",
-    "%d piste(s) exportées dans %s — les clips du Deluge étant des boucles, "
-    "toutes démarrent au début.":
-        "%d track(s) exported to %s — Deluge clips being loops, they all "
-        "start at the beginning.",
     "Morceau illisible.": "Unreadable song.",
     "Rassembler « %s »": "Collect “%s”",
     "Opération annulée.": "Operation cancelled.",
@@ -79,16 +74,9 @@ TEXTS = {
     "Continuer ?":
         "%s is not empty.\n\nFiles with the same name will be replaced. "
         "Continue?",
-    "Copie de %d fichier(s)…": "Copying %d file(s)…",
     "Échec : %s": "Failed: %s",
     "Rassemblement": "Collecting",
     "Rassemblement partiel": "Partial collection",
-    "%d fichier(s) copiés, %d en échec :%s%s":
-        "%d file(s) copied, %d failed:%s%s",
-    "%d fichier(s) copiés dans %s. Le dossier a la forme d'une carte : le "
-    "recopier à la racine d'une autre suffit.":
-        "%d file(s) copied to %s. The folder is laid out like a card: copying "
-        "it to the root of another card is enough.",
     "Enregistrer la fiche du morceau": "Save the song's fact sheet",
     "Page HTML (*.html)": "HTML page (*.html)",
     "Écriture impossible : %s": "Writing failed: %s",
@@ -124,4 +112,29 @@ TEXTS = {
         "Playing — the rest of the song is being computed…",
     "Lecture impossible : %s": "Playback failed: %s",
     "Aucune sortie audio disponible.": "No audio output available.",
+    # Les messages comptés : le singulier et le pluriel.
+    "%d morceau": "%d song",
+    "%d morceaux": "%d songs",
+    "%d piste exportée dans %s — les clips du Deluge étant des boucles, elle "
+    "démarre au début.":
+        "%d track exported to %s — Deluge clips being loops, it starts at "
+        "the beginning.",
+    "%d pistes exportées dans %s — les clips du Deluge étant des boucles, "
+    "toutes démarrent au début.":
+        "%d tracks exported to %s — Deluge clips being loops, they all start "
+        "at the beginning.",
+    "Copie de %d fichier…": "Copying %d file…",
+    "Copie de %d fichiers…": "Copying %d files…",
+    "%d fichier copié, %d en échec :%s%s": "%d file copied, %d failed:%s%s",
+    "%d fichiers copiés, %d en échec :%s%s": "%d files copied, %d failed:%s%s",
+    "%d fichier copié dans %s. Le dossier a la forme d'une carte : le "
+    "recopier à la racine d'une autre suffit.":
+        "%d file copied to %s. The folder is laid out like a card: copying "
+        "it to the root of another card is enough.",
+    "%d fichiers copiés dans %s. Le dossier a la forme d'une carte : le "
+    "recopier à la racine d'une autre suffit.":
+        "%d files copied to %s. The folder is laid out like a card: copying "
+        "it to the root of another card is enough.",
+    # Les messages comptés : le singulier et le pluriel.
+    "Clip exporté : %s (%d note)": "Clip exported: %s (%d note)",
 }

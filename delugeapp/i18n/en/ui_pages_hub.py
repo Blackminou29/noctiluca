@@ -143,4 +143,6 @@ TEXTS = {
         "Settings” application of the Windows MIDI Services tools, to be "
         "installed, or with loopMIDI. They will show up in the grid, under "
         "their name.",
+    # Les messages comptés : le singulier et le pluriel.
+    "%s%d demi-ton": "%s%d semitone",
 }

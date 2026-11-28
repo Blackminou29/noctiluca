@@ -27,7 +27,8 @@ from pathlib import Path
 from typing import Callable
 
 from . import dxml, organize
-from ..i18n import N_, decimal, tr, tr_stored, untranslated
+from ..i18n import (N_, counted, decimal, plural, tr, tr_stored,
+                    untranslated)
 from .db import Library
 from .organize import Plan
 from .sdcard import (
@@ -157,9 +158,13 @@ class HealthReport:
         """Rapport en texte brut."""
         lines = [tr("Santé de la carte : %d/100 — %s")
                  % (self.score, self.verdict()),
-                 tr("%d erreur(s), %d avertissement(s), %d remarque(s)")
-                 % (len(self.errors), len(self.warnings),
-                    len(self.by_severity("info"))),
+                 ", ".join((
+                     counted(len(self.errors), N_("%d erreur"),
+                             N_("%d erreurs")),
+                     counted(len(self.warnings), N_("%d avertissement"),
+                             N_("%d avertissements")),
+                     counted(len(self.by_severity("info")),
+                             N_("%d remarque"), N_("%d remarques")))),
                  ""]
         labels = {"error": tr("ERREUR"), "warn": tr("ATTENTION"),
                   "info": tr("REMARQUE")}
@@ -172,8 +177,9 @@ class HealthReport:
                 for item in issue.items[:10]:
                     lines.append(f"      - {item}")
                 if issue.count > 10:
-                    lines.append("      " + tr("… et %d autre(s)")
-                                 % (issue.count - 10))
+                    lines.append("      " + counted(
+                        issue.count - 10, N_("… et %d autre"),
+                        N_("… et %d autres")))
                 lines.append("")
         if not self.issues:
             lines.append(tr("Aucune anomalie détectée."))
@@ -213,8 +219,9 @@ class HealthReport:
                         out.append(f"<li>{_esc(item)}</li>")
                     if issue.count > 10:
                         out.append("<li style=\"color:#7A828F;\">%s</li>"
-                                   % _esc(tr("… et %d autre(s)")
-                                          % (issue.count - 10)))
+                                   % _esc(counted(issue.count - 10,
+                                                  N_("… et %d autre"),
+                                                  N_("… et %d autres"))))
                     out.append("</ul>")
         out.append("</body></html>")
         return "\n".join(out)
@@ -409,9 +416,14 @@ def _check_missing(lib: Library) -> Issue | None:
     return Issue(
         "MISSING_SAMPLE", "error",
         tr("Échantillons référencés mais absents"),
-        tr("%d preset(s), kit(s) ou morceau(x) réclament %d échantillon(s) "
-           "introuvable(s) sur la carte. Le Deluge restera muet sur ces sons.")
-        % (len(sources), len(samples)),
+        " ".join((
+            counted(len(sources), N_("%d preset, kit ou morceau réclame"),
+                    N_("%d presets, kits ou morceaux réclament")),
+            counted(len(samples),
+                    N_("%d échantillon introuvable sur la carte. Le Deluge "
+                       "restera muet sur ce son."),
+                    N_("%d échantillons introuvables sur la carte. Le "
+                       "Deluge restera muet sur ces sons.")))),
         items=samples[:MAX_ITEMS],
         fix=tr("Chercher un remplaçant pour chacun, ou recopier les fichiers "
                "manquants sur la carte."),
@@ -430,12 +442,16 @@ def _check_orphans(lib: Library) -> Issue | None:
     return Issue(
         "ORPHAN_SAMPLE", "info",
         tr("Échantillons jamais utilisés"),
-        tr("%d échantillon(s) (%.0f Mio) ne sont cités par aucun preset, kit "
-           "ni morceau de cette carte. Ce n'est pas un défaut : votre "
-           "bibliothèque peut contenir des sons en réserve. Ce que le "
-           "Deluge enregistre lui-même (SAMPLES/RECORD, RESAMPLE, CLIPS, "
-           "EXPORTS) n'est pas compté.")
-        % (len(rows), total / 2 ** 20),
+        plural(len(rows),
+               N_("%d échantillon (%.0f Mio) n'est cité par aucun preset, "
+                  "kit ni morceau de cette carte."),
+               N_("%d échantillons (%.0f Mio) ne sont cités par aucun "
+                  "preset, kit ni morceau de cette carte."))
+        % (len(rows), total / 2 ** 20)
+        + " " + tr("Ce n'est pas un défaut : votre bibliothèque peut "
+                   "contenir des sons en réserve. Ce que le Deluge "
+                   "enregistre lui-même (SAMPLES/RECORD, RESAMPLE, CLIPS, "
+                   "EXPORTS) n'est pas compté."),
         items=[r["rel"] for r in rows[:MAX_ITEMS]],
         fix=tr("Les archiver dans un dossier à part s'il faut libérer de la "
                "place."),
@@ -452,9 +468,13 @@ def _check_duplicates(lib: Library) -> Issue | None:
     return Issue(
         "DUPLICATE_SAMPLE", "warn",
         tr("Échantillons en double"),
-        tr("%d groupe(s) de fichiers rigoureusement identiques, %.0f Mio en "
-           "trop. La comparaison a été faite octet par octet, ce ne sont pas "
-           "de simples homonymes.") % (len(groups), wasted / 2 ** 20),
+        plural(len(groups),
+               N_("%d groupe de fichiers rigoureusement identiques, %.0f "
+                  "Mio en trop."),
+               N_("%d groupes de fichiers rigoureusement identiques, %.0f "
+                  "Mio en trop.")) % (len(groups), wasted / 2 ** 20)
+        + " " + tr("La comparaison a été faite octet par octet, ce ne sont "
+                   "pas de simples homonymes."),
         items=items,
         fix=tr("Ne garder qu'un exemplaire ; les références seront "
                "redirigées."),
@@ -640,9 +660,11 @@ def _check_stereo_drums(lib: Library) -> Issue | None:
     return Issue(
         "STEREO_DRUM", "info",
         tr("Percussions en stéréo"),
-        tr("%d percussion(s) sont stéréo. Dans un kit, une percussion mono "
-           "suffit presque toujours : passer en mono libérerait environ %.0f "
-           "Mio et un peu de calcul.") % (len(rows), wasted / 2 ** 20),
+        counted(len(rows), N_("%d percussion est stéréo."),
+                N_("%d percussions sont stéréo."))
+        + " " + tr("Dans un kit, une percussion mono suffit presque "
+                   "toujours : passer en mono libérerait environ %.0f Mio "
+                   "et un peu de calcul.") % (wasted / 2 ** 20),
         items=[r["rel"] for r in rows[:MAX_ITEMS]],
         fix=tr("Convertir ces échantillons en mono."),
     )
@@ -728,9 +750,14 @@ def _check_mac_junk(sd: SDCard) -> Issue | None:
     return Issue(
         "MAC_JUNK", "warn",
         tr("Fichiers parasites"),
-        tr("%d fichiers créés par macOS ou Windows (« ._* », « .DS_Store », "
-           "« Thumbs.db ») occupent %s Mio. Le Deluge peut les afficher comme "
-           "des presets fantômes dans ses listes.")
+        plural(len(plan.ops),
+               N_("%d fichier créé par macOS ou Windows (« ._* », "
+                  "« .DS_Store », « Thumbs.db ») occupe %s Mio. Le Deluge "
+                  "peut l'afficher comme un preset fantôme dans ses listes."),
+               N_("%d fichiers créés par macOS ou Windows (« ._* », "
+                  "« .DS_Store », « Thumbs.db ») occupent %s Mio. Le Deluge "
+                  "peut les afficher comme des presets fantômes dans ses "
+                  "listes."))
         % (len(plan.ops), decimal(total / 2 ** 20, 1)),
         items=[sd.rel(op.src) for op in plan.ops[:MAX_ITEMS]],
         fix=tr("Les supprimer : ils ne servent à rien sur la carte."),
@@ -823,7 +850,8 @@ def _check_backup(backup_dir: Path | None) -> Issue | None:
                "travail dans des fichiers de quelques kilooctets. Une "
                "sauvegarde sans les échantillons prend moins d'une seconde."),
             items=[str(backup_dir)],
-            fix=tr("Créer une sauvegarde depuis la page Sauvegardes."),
+            fix=tr("Créer une sauvegarde dans l'onglet Sauvegardes de la page "
+                   "Santé."),
         )
 
     age = (datetime.now() - backups[0].when).days

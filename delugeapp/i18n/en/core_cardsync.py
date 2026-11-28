@@ -24,7 +24,6 @@ TEXTS = {
     "supprimé de la copie de travail": "deleted from the working copy",
     "le Deluge ne l'a plus": "the Deluge no longer has it",
     "rien à faire": "nothing to do",
-    "%d erreur(s)": "%d error(s)",
     "interrompue": "interrupted",
     "aucun nom libre pour la version du PC de %s":
         "no free name for the PC version of %s",
@@ -32,16 +31,33 @@ TEXTS = {
     "le Deluge ne répond plus": "the Deluge no longer responds",
     "%s : %s": "%s: %s",
     "action inconnue : %s": "unknown action: %s",
-    "%d reçu(s)": "%d received",
-    "%d envoyé(s)": "%d sent",
-    "%d changé(s) des deux côtés": "%d changed on both sides",
-    "%d retiré(s), le Deluge ne les a plus":
-        "%d removed, the Deluge no longer has them",
-    "%d supprimé(s) de la carte": "%d deleted from the card",
     "%d ajoutés": "%d added",
     "%d remplacés (anciennes versions gardées)":
         "%d replaced (old versions kept)",
     "%d absents de la carte, gardés": "%d missing from the card, kept",
     "déjà à jour": "already up to date",
     "Sauvegarde : %d / %d": "Backup: %d / %d",
+    # Les messages comptés : le singulier et le pluriel.
+    "%d reçu du Deluge": "%d received from the Deluge",
+    "%d reçus du Deluge": "%d received from the Deluge",
+    "%d envoyé au Deluge": "%d sent to the Deluge",
+    "%d envoyés au Deluge": "%d sent to the Deluge",
+    "%d changé des deux côtés": "%d changed on both sides",
+    "%d supprimé sur le Deluge": "%d deleted on the Deluge",
+    "%d supprimé sur le PC": "%d deleted on the PC",
+    "%d erreur": "%d error",
+    "%d erreurs": "%d errors",
+    "%d reçu": "%d received",
+    "%d reçus": "%d received",
+    "%d envoyé": "%d sent",
+    "%d envoyés": "%d sent",
+    "%d retiré, le Deluge ne l'a plus":
+        "%d removed, the Deluge no longer has it",
+    "%d retirés, le Deluge ne les a plus":
+        "%d removed, the Deluge no longer has them",
+    "%d supprimé de la carte": "%d deleted from the card",
+    "%d supprimés de la carte": "%d deleted from the card",
+    "%d ajouté": "%d added",
+    "%d remplacé (ancienne version gardée)": "%d replaced (old version kept)",
+    "%d absent de la carte, gardé": "%d missing from the card, kept",
 }

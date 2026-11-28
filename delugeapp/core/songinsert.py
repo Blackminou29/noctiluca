@@ -50,7 +50,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..i18n import tr
+from ..i18n import N_, counted, plural, tr
 from . import dxml
 from .model import Note, encode_notes, note_blob_tag, ticks_per_bar
 from .sdcard import SDCard, check_name
@@ -729,12 +729,16 @@ def _plan_lines(target: SongTarget, plan: InsertPlan, new_tracks, clips,
     for section in sorted(by_section):
         copies = sum(1 for c in by_section[section] if c.copy_of is not None)
         fresh = len(by_section[section]) - copies
-        text = tr("Section %d : %d clip(s) neuf(s), %d repris du morceau") % (
+        text = plural(
+            fresh, N_("Section %d : %d clip neuf, %d repris du morceau"),
+            N_("Section %d : %d clips neufs, %d repris du morceau")) % (
             section + 1, fresh, copies)
         if section in repeats:
             # 0 : « Repeats: infinite » sur la machine (``session_view.cpp``).
             text += (tr(", répétée sans fin") if not repeats[section]
-                     else tr(", %d répétition(s)") % repeats[section])
+                     else counted(repeats[section],
+                                  N_(", %d répétition"),
+                                  N_(", %d répétitions")))
         lines.append(text)
     tag, _width = note_blob_tag(target.firmware)
     lines.append(tr("Notes au format %s (firmware %s).") % (

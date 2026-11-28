@@ -44,6 +44,7 @@ ICON_NAMES = (
     "chevron-left", "plus",
     "minus", "filter", "grid", "list", "info", "backup", "midi", "atelier",
     "home", "memo", "loop", "undo", "redo", "mute", "solo", "hub",
+    "deluge", "menu", "help",
 )
 
 
@@ -428,6 +429,38 @@ def _draw_midi(p: QPainter, c: QColor) -> None:
         p.drawEllipse(QPointF(50 + 20 * cos(a), 50 + 20 * sin(a)), 5.5, 5.5)
 
 
+def _draw_menu(p: QPainter, c: QColor) -> None:
+    """Trois barres : le menu de l'application."""
+    _pen(p, c, 8.0)
+    for y in (30, 50, 70):
+        p.drawLine(QPointF(22, y), QPointF(78, y))
+
+
+def _draw_help(p: QPainter, c: QColor) -> None:
+    """Un point d'interrogation dans un cercle : le manuel."""
+    _pen(p, c, 7.0)
+    p.drawEllipse(QPointF(50, 50), 36, 36)
+    crosse = QPainterPath()
+    crosse.moveTo(38, 41)
+    crosse.cubicTo(38, 24, 63, 24, 63, 40)
+    crosse.cubicTo(63, 51, 50, 50, 50, 61)
+    p.drawPath(crosse)
+    _fill(p, c)
+    p.drawEllipse(QPointF(50, 73), 4.6, 4.6)
+
+
+def _draw_deluge(p: QPainter, c: QColor) -> None:
+    """La machine vue de face : son boîtier, une molette, deux rangées de
+    pads — l'espace du Deluge."""
+    _pen(p, c, 7.0)
+    _rounded(p, 10, 28, 80, 44, 9)
+    _fill(p, c)
+    p.drawEllipse(QPointF(31, 50), 7.5, 7.5)
+    _pen(p, c, 6.5)
+    p.drawLine(QPointF(52, 42), QPointF(76, 42))
+    p.drawLine(QPointF(52, 58), QPointF(76, 58))
+
+
 def _draw_home(p: QPainter, c: QColor) -> None:
     """Une maison : l'accueil, d'où l'on part."""
     _pen(p, c, 8.0)
@@ -521,6 +554,9 @@ def _draw_hub(p: QPainter, c: QColor) -> None:
 #: Table des fonctions de dessin, par nom d'icône.
 _DRAW = {
     "hub": _draw_hub,
+    "deluge": _draw_deluge,
+    "menu": _draw_menu,
+    "help": _draw_help,
     "home": _draw_home,
     "memo": _draw_memo,
     "loop": _draw_loop,

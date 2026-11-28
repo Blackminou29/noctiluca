@@ -56,7 +56,7 @@ from pathlib import Path
 
 import numpy as np
 
-from ..i18n import N_, decimal, plural, tr
+from ..i18n import N_, counted, decimal, plural, tr
 from . import automation, conditions, dxml
 from .fixedpoint import format_fixed, parse_fixed
 from .model import Note, encode_notes, ticks_per_bar
@@ -1647,20 +1647,27 @@ def _plan_lines(spec: SongSpec, rel: str, missing: list[str],
     lines = [tr("Remplace %s, écrit par l'atelier et inchangé depuis ; "
                 "l'ancienne version est gardée dans _BACKUP") % rel
              if replaced else tr("Nouveau fichier : %s") % rel,
-             tr("Tempo : %g BPM — %d instrument(s), %d clip(s)")
-             % (round(float(spec.bpm), 2), len(spec.tracks),
-                len(spec.clips))]
+             tr("Tempo : %g BPM — %s, %s")
+             % (round(float(spec.bpm), 2),
+                counted(len(spec.tracks), N_("%d instrument"),
+                        N_("%d instruments")),
+                counted(len(spec.clips), N_("%d clip"), N_("%d clips")))]
     if spec.sections:
         lines.append(tr("Sections : %s")
                      % " → ".join(tr(s.name) for s in spec.sections))
     lines.extend(spec.summary)
     if missing:
-        lines.append(tr("%d échantillon(s) absent(s) de la carte : ces sons "
-                        "resteront muets.") % len(missing))
+        lines.append(counted(
+            len(missing),
+            N_("%d échantillon absent de la carte : ce son restera muet."),
+            N_("%d échantillons absents de la carte : ces sons resteront "
+               "muets.")))
     unconverted = sorted({rel for t in spec.tracks for rel in t.unconverted})
     if unconverted:
-        lines.append(tr("%d échantillon(s) ancien(s) gardent leurs bornes "
-                        "d'origine.") % len(unconverted))
+        lines.append(counted(
+            len(unconverted),
+            N_("%d échantillon ancien garde ses bornes d'origine."),
+            N_("%d échantillons anciens gardent leurs bornes d'origine.")))
     return lines
 
 
@@ -1835,7 +1842,10 @@ def _add_drums(tracks, clips, summary, drums, kit, row_map, length=None,
     clips.append(ClipSpec(track=track, length=clip_length, rows=rows,
                           section=section, playing=playing,
                           name=label or part_label("Batterie")))
-    summary.append(tr("Batterie : kit %s, %d rangée(s), clip de %s") % (
+    summary.append(plural(
+        len(tracks[track].drum_params),
+        N_("Batterie : kit %s, %d rangée, clip de %s"),
+        N_("Batterie : kit %s, %d rangées, clip de %s")) % (
         tracks[track].name, len(tracks[track].drum_params),
         _bars_text(clip_length)))
 
@@ -1893,7 +1903,9 @@ def pattern_song(pattern, kit, row_map: dict, *, name: str, bpm: float,
     rows, length = fold(rows, length)
     clip = ClipSpec(track=0, length=length, rows=rows,
                     name=part_label("Batterie"))
-    summary = [tr("Batterie : kit %s, %d rangée(s), clip de %s") % (
+    summary = [plural(len(track.drum_params),
+                      N_("Batterie : kit %s, %d rangée, clip de %s"),
+                      N_("Batterie : kit %s, %d rangées, clip de %s")) % (
         track.name, len(track.drum_params), _bars_text(length))]
     return SongSpec(name=name, bpm=bpm, tracks=[track], clips=[clip],
                     summary=summary)
@@ -2054,7 +2066,10 @@ def slices_song(sliceset, *, name: str, bpm: float | None = None) -> SongSpec:
     track = kit_track(kit)
     clip = ClipSpec(track=0, length=length, rows=rows,
                     name=ascii_label(tr("Boucle")))
-    summary = [tr("Boucle : %d tranche(s) de %s, clip de %s à %g BPM") % (
+    summary = [plural(
+        len(sliceset.slices),
+        N_("Boucle : %d tranche de %s, clip de %s à %g BPM"),
+        N_("Boucle : %d tranches de %s, clip de %s à %g BPM")) % (
         len(sliceset.slices), Path(sliceset.rel).name, _bars_text(length),
         round(float(bpm), 2))]
     return SongSpec(name=name, bpm=float(bpm), tracks=[track], clips=[clip],

@@ -85,4 +85,7 @@ TEXTS = {
     "un élément du morceau a changé : rien n'est écrit":
         "an element of the song has changed: nothing is written",
     "écriture impossible : %s": "could not write: %s",
+    # Les messages comptés : le singulier et le pluriel.
+    "%s : canal %d (%s), %d son sur sa note General MIDI":
+        "%s: channel %d (%s), %d sound on its General MIDI note",
 }

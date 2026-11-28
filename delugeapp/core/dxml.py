@@ -37,7 +37,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Iterator
 
-from ..i18n import N_, tr, untranslated
+from ..i18n import N_, stored_plural, tr, untranslated
 
 log = logging.getLogger(__name__)
 
@@ -212,7 +212,9 @@ def repair_text(raw: bytes) -> tuple[str, list[str]]:
     if "&" in text:
         text, n = _BARE_AMP_RE.subn("&amp;", text)
         if n:
-            fixes.append(N_("%d '&' non échappé(s) corrigé(s)") % n)
+            fixes.append(stored_plural(
+                n, N_("%d '&' non échappé corrigé"),
+                N_("%d '&' non échappés corrigés")) % n)
 
     # ``<8>128</8>`` devient ``<n8>128</n8>`` : un nom licite, que rien ne lit
     # (la 1.3.0 ignore ce bloc), et le document se lit sans l'analyseur de
@@ -338,7 +340,9 @@ def _parse_document(text: str) -> tuple[ET.Element, dict[str, str], list[ET.Elem
     # 3. Attributs dupliqués dans une même balise.
     fixed_text, removed = _dedupe_attributes(text)
     if removed:
-        fixes.append(N_("%d attribut(s) dupliqué(s) supprimé(s)") % removed)
+        fixes.append(stored_plural(
+            removed, N_("%d attribut dupliqué supprimé"),
+            N_("%d attributs dupliqués supprimés")) % removed)
         try:
             return ET.fromstring(fixed_text), {}, [], fixes
         except ET.ParseError:
@@ -501,17 +505,21 @@ def _tolerant_parse(text: str) -> tuple[list[ET.Element], list[str]]:
 
     _flush_text()
     if stack:
-        fixes.append(N_("%d balise(s) non fermée(s) refermée(s)")
-                     % len(stack))
+        fixes.append(stored_plural(
+            len(stack), N_("%d balise non fermée refermée"),
+            N_("%d balises non fermées refermées")) % len(stack))
     if mismatched:
-        fixes.append(N_("%d balise(s) fermée(s) dans le désordre")
-                     % mismatched)
+        fixes.append(stored_plural(
+            mismatched, N_("%d balise fermée dans le désordre"),
+            N_("%d balises fermées dans le désordre")) % mismatched)
     if orphan:
-        fixes.append(N_("%d balise(s) fermante(s) orpheline(s) ignorée(s)")
-                     % orphan)
+        fixes.append(stored_plural(
+            orphan, N_("%d balise fermante orpheline ignorée"),
+            N_("%d balises fermantes orphelines ignorées")) % orphan)
     if dup_total:
-        fixes.append(N_("%d attribut(s) dupliqué(s) supprimé(s)")
-                     % dup_total)
+        fixes.append(stored_plural(
+            dup_total, N_("%d attribut dupliqué supprimé"),
+            N_("%d attributs dupliqués supprimés")) % dup_total)
     return roots, fixes
 
 
@@ -551,7 +559,9 @@ def loads(data: bytes, path: Path | None = None) -> DelugeDoc:
     fixes = fixes + more
     if extras:
         fixes.append(
-            N_("%d élément(s) de premier niveau ignoré(s) : %s")
+            stored_plural(len(extras),
+                          N_("%d élément de premier niveau ignoré : %s"),
+                          N_("%d éléments de premier niveau ignorés : %s"))
             % (len(extras), ", ".join(sorted({e.tag for e in extras})))
         )
     dialect = detect_dialect(root)

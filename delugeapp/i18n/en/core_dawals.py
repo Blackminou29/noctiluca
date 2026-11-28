@@ -15,12 +15,21 @@ TEXTS = {
         "folder",
     "Ableton Live : ses fichiers de départ manquent (Core Library).":
         "Ableton Live: its starting files are missing (Core Library).",
-    "Live %s : %d pistes au plus — %d piste(s) laissée(s) hors du set "
-    "(les pistes audio restent dans le dossier)":
-        "Live %s: %d tracks at most — %d track(s) left out of the set (the "
-        "audio tracks stay in the folder)",
-    "Live %s : %d scènes au plus — %d scène(s) laissée(s), l'arrangement "
-    "reste complet":
-        "Live %s: %d scenes at most — %d scene(s) left out, the arrangement "
+    # Les messages comptés : le singulier et le pluriel.
+    "Live %s : %d scènes au plus — %d scène laissée, l'arrangement reste "
+    "complet":
+        "Live %s: %d scenes at most — %d scene left out, the arrangement "
         "stays complete",
+    "Live %s : %d scènes au plus — %d scènes laissées, l'arrangement reste "
+    "complet":
+        "Live %s: %d scenes at most — %d scenes left out, the arrangement "
+        "stays complete",
+    "Live %s : %d pistes au plus — %d piste laissée hors du set (les pistes "
+    "audio restent dans le dossier)":
+        "Live %s: %d tracks at most — %d track left out of the set (the "
+        "audio tracks stay in the folder)",
+    "Live %s : %d pistes au plus — %d pistes laissées hors du set (les "
+    "pistes audio restent dans le dossier)":
+        "Live %s: %d tracks at most — %d tracks left out of the set (the "
+        "audio tracks stay in the folder)",
 }

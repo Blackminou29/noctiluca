@@ -326,7 +326,8 @@ def describe_route(route: Route, channel: int | None = None) -> str:
     phrase = tr("« %s » vers « %s » : %s") % (
         endpoint_label(route.source), endpoint_label(route.dest), vers)
     if route.transpose:
-        phrase += tr(", transposé de %+d demi-tons") % route.transpose
+        phrase += plural(route.transpose, N_(", transposé de %+d demi-ton"),
+                         N_(", transposé de %+d demi-tons")) % route.transpose
     if route.cc_map:
         phrase += ", " + (plural(len(route.cc_map), N_("%d bouton traduit"),
                                  N_("%d boutons traduits"))

@@ -58,7 +58,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..i18n import tr
+from ..i18n import N_, plural, tr
 from . import conditions, dxml, songinsert
 from .model import (NOTE_BLOBS, _CLIP_TAGS, Note, Song, decode_notes,
                     encode_notes, note_blob_tag)
@@ -649,11 +649,16 @@ def plan(sd: SDCard, project, name: str = "") -> Patch:
                     for key, (tag, blob) in blobs.items()}
             if length is not None:
                 patch.lengths[rank] = length
-            line = tr("%s, clip %s : %d rangée(s) de notes retouchée(s)") % (
+            line = plural(
+                len(blobs),
+                N_("%s, clip %s : %d rangée de notes retouchée"),
+                N_("%s, clip %s : %d rangées de notes retouchées")) % (
                 atelier.track_label(track), clip.key, len(blobs))
             if length is not None:
-                line += tr(", longueur portée à %s mesure(s)") % (
-                    "%g" % (length / float(bar)))
+                mesures = length / float(bar)
+                line += plural(mesures, N_(", longueur portée à %s mesure"),
+                               N_(", longueur portée à %s mesures")) % (
+                    "%g" % mesures)
             touched.append(line)
 
     patch.key = _key_change(project, song, firmware)

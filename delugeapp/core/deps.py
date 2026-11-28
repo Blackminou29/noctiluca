@@ -28,7 +28,7 @@ from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Callable
 
-from ..i18n import tr
+from ..i18n import N_, counted, tr
 from . import dxml
 from .db import Library
 from .model import Song
@@ -78,9 +78,13 @@ class DepGraph:
 
     def summary(self) -> str:
         """Phrase de bilan, pour la barre d'état."""
-        return (tr("%d échantillons utilisés, %d inutilisés, %d références "
-                   "cassées")
-                % (len(self.used_by), len(self.unused), len(self.missing)))
+        return ", ".join((
+            counted(len(self.used_by), N_("%d échantillon utilisé"),
+                    N_("%d échantillons utilisés")),
+            counted(len(self.unused), N_("%d inutilisé"),
+                    N_("%d inutilisés")),
+            counted(len(self.missing), N_("%d référence cassée"),
+                    N_("%d références cassées"))))
 
 
 def build_graph(sd: SDCard, lib: Library) -> DepGraph:

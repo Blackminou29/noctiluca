@@ -44,7 +44,7 @@ from PyQt6.QtWidgets import (
 
 from ...core import genres as genres_mod
 from ...core.fixedpoint import to_display
-from ...i18n import N_, tr
+from ...i18n import N_, counted, plural, tr
 from ..theme import GOLD, PAD, PAGE_COLORS
 from ..widgets.common import (Card, ElidedLabel, GrilleAdaptative,
                               SectionTitle, hint_in_list)
@@ -532,9 +532,11 @@ class GeneratorPage(Page):
             box.addLayout(pair)
             colonnes.append(host)
         card.body().addLayout(grid)
-        # Cinq curseurs côte à côte, trois quand la colonne rétrécit.
+        # Cinq curseurs côte à côte, trois quand la colonne rétrécit — dès
+        # que les cinq ne tiennent plus : le seuil se mesure (leurs pads,
+        # leurs écarts, les marges du panneau).
         self._nudge_colonnes = GrilleAdaptative(
-            scroll.viewport(), grid, colonnes, 5, 3, 330)
+            scroll.viewport(), grid, colonnes, 5, 3, seuil=0, marge=2 * PAD)
         self._set_nudges_enabled(False)
         return card
 
@@ -1113,7 +1115,8 @@ class GeneratorPage(Page):
             self._variation_list.addItem(item)
         hint_in_list(self._variation_list,
                      "  " + tr("Aucune variante pour l'instant."))
-        self.say(tr("%d variantes produites.") % len(self._variations))
+        self.say(counted(len(self._variations), N_("%d variante produite."),
+                         N_("%d variantes produites.")))
 
     def _preview_variation(self, row: int) -> None:
         if not 0 <= row < len(self._variations):
@@ -1271,9 +1274,11 @@ class GeneratorPage(Page):
         card.invalidate_cache()
         _index_written(self, chemins)
         dossier = "SYNTHS/%s" % safe_deluge_name(folder)
-        self.say(tr("%d preset(s) écrit(s) dans %s, %d en échec")
+        self.say(plural(written, N_("%d preset écrit dans %s, %d en échec"),
+                        N_("%d presets écrits dans %s, %d en échec"))
                  % (written, dossier, len(failed)) if failed else
-                 tr("%d preset(s) écrit(s) dans %s") % (written, dossier))
+                 plural(written, N_("%d preset écrit dans %s"),
+                        N_("%d presets écrits dans %s")) % (written, dossier))
         self.presetSaved.emit(card.rel(target_dir))
 
     # -- kits --------------------------------------------------------------- #
@@ -1342,15 +1347,16 @@ class GeneratorPage(Page):
             self._kit_result.addItem(
                 tr("Aucun échantillon trouvé — lancez une analyse de la "
                    "carte."))
+        rangees = counted(len(self._kit.rows), N_("%d rangée"),
+                          N_("%d rangées"))
         if self._kit.rows and len(familles) > 1:
-            self.say(tr("Kit « %s » : %d rangées, autour de %s (+ %d "
-                        "autre(s) famille(s)).")
-                     % (self._kit.name, len(self._kit.rows),
-                        tr(familles[0]), len(familles) - 1))
+            self.say(tr("Kit « %s » : %s, autour de %s (+ %s).")
+                     % (self._kit.name, rangees, tr(familles[0]),
+                        counted(len(familles) - 1, N_("%d autre famille"),
+                                N_("%d autres familles"))))
         elif self._kit.rows:
-            self.say(tr("Kit « %s » : %d rangées, autour de %s.")
-                     % (self._kit.name, len(self._kit.rows),
-                        tr(familles[0])))
+            self.say(tr("Kit « %s » : %s, autour de %s.")
+                     % (self._kit.name, rangees, tr(familles[0])))
         else:
             self.say(tr("Kit « %s » : aucune rangée.") % self._kit.name)
 

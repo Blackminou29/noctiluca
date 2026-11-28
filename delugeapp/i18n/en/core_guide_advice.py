@@ -108,4 +108,6 @@ TEXTS = {
     "%s LUFS · %s": "%s LUFS · %s",
     "écrit et exporté": "written and exported",
     "audio exporté": "audio exported",
+    # Les messages comptés : le singulier et le pluriel.
+    "%d section · %s": "%d section · %s",
 }

@@ -39,7 +39,8 @@ from PyQt6.QtGui import (
     QRadialGradient,
 )
 
-from .theme import GOLD, GOLD_LO, PAD_CYCLE, PAD_ETEINT, mix
+from .theme import (GOLD, GOLD_LO, PAD_CYCLE, PAD_ETEINT, SURFACE_EDGE,
+                    SURFACE_RADIUS, mix)
 
 log = logging.getLogger(__name__)
 
@@ -167,6 +168,51 @@ def paint_glow(p: QPainter, rect: QRectF, color: str,
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(degrade)
     p.drawEllipse(rect.center(), rayon, rayon)
+
+
+def paint_surface(p: QPainter, rect: QRectF, top: str, bottom: str = "",
+                  radius: float = SURFACE_RADIUS,
+                  edge: str = SURFACE_EDGE) -> QPainterPath:
+    """Une surface : son fond, et le filet clair d'un pixel qui en souligne
+    le haut — la lumière vient d'en haut, comme sur la façade. C'est la
+    zone du studio, et depuis le chantier 3 le panneau de toutes les pages :
+    des surfaces, pas des cadres. Rend son contour, pour qui veut y découper
+    autre chose."""
+    cadre = rect.adjusted(0.5, 0.5, -0.5, -0.5)
+    chemin = QPainterPath()
+    chemin.addRoundedRect(cadre, radius, radius)
+    if bottom and bottom != top:
+        fond = QLinearGradient(cadre.topLeft(), cadre.bottomLeft())
+        fond.setColorAt(0.0, QColor(top))
+        fond.setColorAt(1.0, QColor(bottom))
+        p.fillPath(chemin, fond)
+    else:
+        p.fillPath(chemin, QColor(top))
+    filet = QLinearGradient(cadre.topLeft(), cadre.topRight())
+    filet.setColorAt(0.0, _qcolor(edge, 0.0))
+    filet.setColorAt(0.12, _qcolor(edge, 0.9))
+    filet.setColorAt(0.88, _qcolor(edge, 0.9))
+    filet.setColorAt(1.0, _qcolor(edge, 0.0))
+    p.save()
+    p.setClipPath(chemin)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(filet)
+    p.drawRect(QRectF(cadre.left(), cadre.top(), cadre.width(), 1.0))
+    p.restore()
+    return chemin
+
+
+def paint_backdrop(p: QPainter, rect: QRectF, base: str, color: str) -> None:
+    """Le fond de la fenêtre : son ton, et une lueur à la couleur de la
+    page affichée, en haut à droite. Elle teinte, elle n'éclaire pas : dix
+    pour cent au coin, plus rien aux trois quarts de la fenêtre."""
+    p.fillRect(rect, QColor(base))
+    rayon = max(rect.width(), rect.height()) * 0.75
+    lueur = QRadialGradient(rect.topRight(), rayon)
+    lueur.setColorAt(0.0, _qcolor(color, 0.10))
+    lueur.setColorAt(0.45, _qcolor(color, 0.035))
+    lueur.setColorAt(1.0, _qcolor(color, 0.0))
+    p.fillRect(rect, lueur)
 
 
 def paint_pad(p: QPainter, rect: QRectF, color: str, glow: float = 0.30,

@@ -16,4 +16,8 @@ TEXTS = {
     "Lecture de l'échantillon impossible : %s": "Could not read the sample: %s",
     "%s : tranche vide": "%s: empty slice",
     "%s : %s": "%s: %s",
+    # Les messages comptés : le singulier et le pluriel.
+    "%d tranche, de %.0f à %.0f ms": "%d slice, from %.0f to %.0f ms",
+    "%d tranche serait écrite dans %s.": "%d slice would be written to %s.",
+    "%d tranche écrite dans %s.": "%d slice written to %s.",
 }

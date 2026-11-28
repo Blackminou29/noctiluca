@@ -202,8 +202,10 @@ def firmware_from(data: bytes, name: str) -> tuple[str, bytes]:
             continue
         if _BIN_RE.match(base):
             trouves.append((base, entree))
-    if len(trouves) != 1:
-        raise ValueError(tr("l'archive contient %d firmware(s) au lieu "
+    if not trouves:
+        raise ValueError(tr("l'archive ne contient aucun firmware"))
+    if len(trouves) > 1:
+        raise ValueError(tr("l'archive contient %d firmwares au lieu "
                             "d'un seul") % len(trouves))
     base, entree = trouves[0]
     try:

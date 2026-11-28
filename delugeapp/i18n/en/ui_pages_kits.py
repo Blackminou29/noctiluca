@@ -34,17 +34,11 @@ TEXTS = {
     "Nom": "Name",
     "Dossier": "Folder",
     "Taille": "Size",
-    "%d kit(s)": "%d kit(s)",
     "Fichier illisible : %s": "Unreadable file: %s",
     "— aucun échantillon —": "— no sample —",
     "vide": "empty",
     "oui": "yes",
     "ABSENT": "MISSING",
-    "%d rangée(s), dont %d sans échantillon jouable — ces pads resteront "
-    "muets sur la machine.":
-        "%d row(s), %d of them without a playable sample — those pads will "
-        "stay silent on the machine.",
-    "%d rangée(s), toutes jouables.": "%d row(s), all playable.",
     "Aucune rangée de ce kit ne porte un nom de batterie (KICK, SNARE, HAT…) "
     ": le motif « %s » n'a rien à déclencher ici. La grille part vide sur les "
     "premières rangées — cliquez les pads pour composer le vôtre.":
@@ -70,4 +64,18 @@ TEXTS = {
     "Motif exporté : %s": "Pattern exported: %s",
     "Choisissez d'abord un kit.": "Choose a kit first.",
     "Utiliser dans l'atelier": "Use in the studio",
+    # Les messages comptés : le singulier et le pluriel.
+    "%d kit": "%d kit",
+    "%d kits": "%d kits",
+    "%d rangée": "%d row",
+    "%d rangées": "%d rows",
+    "dont %d sans échantillon jouable — ce pad restera muet sur la machine.":
+        "%d of them without a playable sample — that pad will stay silent on "
+        "the machine.",
+    "dont %d sans échantillon jouable — ces pads resteront muets sur la "
+    "machine.":
+        "%d of them without a playable sample — those pads will stay silent "
+        "on the machine.",
+    "%d rangée, jouable.": "%d row, playable.",
+    "%d rangées, toutes jouables.": "%d rows, all playable.",
 }

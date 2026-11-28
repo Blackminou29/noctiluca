@@ -37,12 +37,13 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from ...i18n import N_, clock, full_date, tr
+from ...i18n import N_, clock, counted, full_date, plural, tr
 from ..theme import GOLD, PAD, PAD_GREEN, PAD_RED, severity_color
 from ..widgets.common import (
     BusyBar,
     Card,
     EmptyState,
+    LignesRepliees,
     PlanDialog,
     ScoreRing,
     human_size,
@@ -162,6 +163,10 @@ class HealthPage(Page):
         hint.setProperty("role", "subtitle")
         left.body().addWidget(hint)
         self._issues = QListWidget()
+        # Une anomalie au nom long passe à la ligne : à 980 px, la liste
+        # défilait de côté pour seize pixels.
+        self._issues.setWordWrap(True)
+        self._issues.setItemDelegate(LignesRepliees(self._issues))
         self._issues.currentRowChanged.connect(
             self.guard(self._show_issue))
         left.body().addWidget(self._issues)
@@ -459,7 +464,8 @@ class HealthPage(Page):
         items = "".join(f"<li>{esc(x)}</li>" for x in issue.items[:400])
         more = ("" if issue.count <= 400 else
                 "<p style='color:#7A828F'>%s</p>"
-                % (tr("… et %d autre(s)") % (issue.count - 400)))
+                % counted(issue.count - 400, N_("… et %d autre"),
+                          N_("… et %d autres")))
         fix = ("<p style='color:#C79A22'>%s</p>"
                % esc(tr("À faire : %s") % issue.fix) if issue.fix else "")
         self._detail.setHtml(
@@ -566,7 +572,9 @@ class HealthPage(Page):
                                for rel, msg in result.failed[:12])
             QMessageBox.warning(
                 self, tr("Correction partielle"),
-                tr("%d fichier(s) corrigés, %d en échec :\n\n%s")
+                plural(len(result.done),
+                       N_("%d fichier corrigé, %d en échec :\n\n%s"),
+                       N_("%d fichiers corrigés, %d en échec :\n\n%s"))
                 % (len(result.done), len(result.failed), detail))
         if result.backup_dir:
             self.say(tr("%s Originaux conservés dans %s.")
@@ -583,10 +591,14 @@ class HealthPage(Page):
         if errors:
             QMessageBox.warning(
                 self, tr("Opérations partiellement effectuées"),
-                tr("%d opération(s) réussie(s), %d en échec :\n\n%s")
+                plural(done,
+                       N_("%d opération réussie, %d en échec :\n\n%s"),
+                       N_("%d opérations réussies, %d en échec :\n\n%s"))
                 % (done, len(errors), "\n".join(errors[:12])))
-        self.say(tr("%d opération(s) effectuée(s), %d erreur(s).")
-                 % (done, len(errors)))
+        self.say(counted(done, N_("%d opération effectuée"),
+                         N_("%d opérations effectuées"))
+                 + ", " + counted(len(errors), N_("%d erreur"),
+                                  N_("%d erreurs")) + ".")
         self.cardModified.emit()
         self._run_check()
 
@@ -647,7 +659,8 @@ class HealthPage(Page):
             item.setToolTip(ref)
             self._missing.setItem(row, 0, item)
             label = (sources[0] if len(sources) == 1
-                     else tr("%d fichiers") % len(sources))
+                     else counted(len(sources), N_("%d fichier"),
+                                  N_("%d fichiers")))
             source_item = QTableWidgetItem(label)
             source_item.setToolTip("\n".join(sources))
             self._missing.setItem(row, 1, source_item)
@@ -691,8 +704,12 @@ class HealthPage(Page):
             item.setForeground(Qt.GlobalColor.green if same_name
                                else Qt.GlobalColor.yellow)
             self._missing.setItem(row, 2, item)
-        self.say(tr("%d remplaçant(s) de nom identique sur %d référence(s) "
-                    "cassée(s).") % (exact, self._missing.rowCount()))
+        self.say(plural(exact,
+                        N_("%d remplaçant de nom identique sur %s."),
+                        N_("%d remplaçants de nom identique sur %s."))
+                 % (exact, counted(self._missing.rowCount(),
+                                   N_("%d référence cassée"),
+                                   N_("%d références cassées"))))
 
     def _relink(self) -> None:
         """Répare les références cassées dont le remplaçant est certain."""
@@ -726,11 +743,14 @@ class HealthPage(Page):
         prises = [r for r in rows if organize.is_recording(r["rel"])]
         rows = [r for r in rows if not organize.is_recording(r["rel"])]
         total = sum(r["size"] or 0 for r in rows)
-        texte = tr("%d échantillon(s), %s au total") % (len(rows),
-                                                        human_size(total))
+        texte = plural(len(rows), N_("%d échantillon, %s au total"),
+                       N_("%d échantillons, %s au total")) % (
+            len(rows), human_size(total))
         if prises:
-            texte += " — " + tr("%d enregistrement(s) du Deluge laissé(s) "
-                                "en place") % len(prises)
+            texte += " — " + counted(
+                len(prises),
+                N_("%d enregistrement du Deluge laissé en place"),
+                N_("%d enregistrements du Deluge laissés en place"))
         self._unused_total.setText(texte)
         for row in rows[:5000]:
             index = self._unused.rowCount()
@@ -848,8 +868,9 @@ class HealthPage(Page):
                 lines.append(title)
                 lines += [f"  {x}" for x in diff[key][:20]]
                 if len(diff[key]) > 20:
-                    lines.append("  " + tr("… et %d autre(s)")
-                                 % (len(diff[key]) - 20))
+                    lines.append("  " + counted(
+                        len(diff[key]) - 20, N_("… et %d autre"),
+                        N_("… et %d autres")))
 
         box = QMessageBox(self)
         box.setWindowTitle(tr("Comparaison avec la sauvegarde"))
@@ -880,10 +901,16 @@ class HealthPage(Page):
 
         answer = QMessageBox.warning(
             self, tr("Restaurer la sauvegarde"),
-            tr("%d fichier(s) de la carte vont être remplacés par ceux de la "
-               "sauvegarde du %s à %s.\n\nLes versions actuelles de ces "
-               "fichiers seront d'abord mises à l'abri dans une sauvegarde "
-               "« avant restauration ».\n\nContinuer ?")
+            plural(count,
+                   N_("%d fichier de la carte va être remplacé par celui de "
+                      "la sauvegarde du %s à %s.\n\nSa version actuelle "
+                      "sera d'abord mise à l'abri dans une sauvegarde "
+                      "« avant restauration ».\n\nContinuer ?"),
+                   N_("%d fichiers de la carte vont être remplacés par ceux "
+                      "de la sauvegarde du %s à %s.\n\nLes versions "
+                      "actuelles de ces fichiers seront d'abord mises à "
+                      "l'abri dans une sauvegarde « avant restauration »."
+                      "\n\nContinuer ?"))
             % (count, full_date(info.when), clock(info.when)),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No)
@@ -903,9 +930,11 @@ class HealthPage(Page):
         if result is None:
             return
         restored, errors = result
-        self.say(tr("%d fichier(s) restauré(s), %d erreur(s). Les versions "
-                    "remplacées sont dans la sauvegarde « avant "
-                    "restauration ».") % (restored, len(errors)))
+        self.say(tr("%s, %s. Les versions remplacées sont dans la "
+                    "sauvegarde « avant restauration ».") % (
+            counted(restored, N_("%d fichier restauré"),
+                    N_("%d fichiers restaurés")),
+            counted(len(errors), N_("%d erreur"), N_("%d erreurs"))))
         self._fill_backups()
         self.cardModified.emit()
 

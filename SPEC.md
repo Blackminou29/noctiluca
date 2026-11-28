@@ -436,6 +436,7 @@ delugeapp/
       hubviews.py               # la baie de brassage du hub MIDI (§5.37)
       soundeditor.py            # l'éditeur de son et sa fenêtre (§5.29)
       studio.py                 # les pièces du studio : zones, ruban, guide, tranche (§5.40)
+      console.py                # la console de l'étape Mixer (§5.41)
     pages/
       __init__.py
       dashboard.py
@@ -450,6 +451,7 @@ delugeapp/
       health.py
       settings.py
     mainwindow.py
+    spaces.py                   # les cinq espaces et leurs pages, sans Qt (§5.42)
 tests/
   test_core.py                  # format, bibliothèque, audits (§7)
   test_generateurs.py           # découpés de test_core.py le 20 novembre 2026
@@ -2750,7 +2752,7 @@ def value(sound, key) / set_value(sound, key, valeur)   # cran ou choix
 def describe(sound, key) -> str      # « 1,8 s », « 237 Hz », « -12,0 dB », « centre »
 def visible(sound, key) -> bool      # modulateurs en FM seulement ; formes hors FM
 CABLE_SOURCES / CABLE_DESTINATIONS
-def describe_cable(cable) -> str     # « ±4,0 octave(s) », « ±0,34 demi-ton », « ×0,00 à ×4,00 »
+def describe_cable(cable) -> str     # « ±4,0 octaves », « ±0,34 demi-ton », « ×0,00 à ×4,00 »
 def add_cable / set_cable / remove_cable
 def copy_sound(sound) / differences(avant, apres) -> list[str]
 def carry_edits(depart, retouche, variante) -> Sound   # la variante du son retouché
@@ -4111,12 +4113,20 @@ def pad_dot(color, size=11) -> QPixmap        # pastille d'une ligne de liste, e
 # RowTableModel : colonne (libellé, extracteur, largeur, alignement[, formateur[, pastille]]),
 # `pastille(valeur brute) -> couleur` pose un petit pad devant le texte (DecorationRole).
 
-# chrome.py — la façade
-class Wordmark(QWidget)     # emblème, « NOCTILUCA » magenta, « POUR DELUGE » espacé ; set_compact
+# chrome.py — la façade (§5.42)
+class Wordmark(QWidget)     # « NOCTILUCA », en magenta espacé
 class OledDisplay(QPushButton)   # l'écran : set_display(étiquette, ligne, ton), flash(message)
-class NavPad(QPushButton)   # pad de navigation cochable : veilleuse, allumage animé, raccourci
-class LedButton(QPushButton)     # bouton rond qui s'allume : set_state(couleur, allumé)
+class SpacePad(QAbstractButton)  # le pad d'un espace dans la colonne : 64 × 60, son nom dessous
+class TabPad(QAbstractButton)    # l'onglet d'une page dans l'en-tête ; width_for, set_compact
+class PadButton(QAbstractButton) # une touche ronde tracée à la main (lecteur, « ? », « ≡ »)
+class TransportPill(QWidget)     # la pastille des touches : écouter, arrêter — et la boucle
+class TopDeck(QWidget)           # le lecteur commun de la barre du haut
+class Readout(QWidget)           # un afficheur : une valeur, son nom dessous
+class OutputMeter(QWidget)       # le niveau de sortie : dix-sept voyants par canal
+class DelugePill(QAbstractButton)  # la pastille du Deluge : set_state, set_label, set_detail
+class LevelSwitch(QAbstractButton) # Simple | Avancé, dans la barre d'état
 class LedStrip(QWidget)     # filet lumineux à la couleur de la page
+class Backdrop(QWidget)     # le fond de la fenêtre, et sa lueur à la couleur de la page
 
 # art.py (ui/) — dessins du guide, QtGui seul
 def circuit(w, h, color, seed=0, dpr=1.0, density=0.42, fade=(0.20, 0.62)) -> QPixmap  # en cache
@@ -4273,24 +4283,27 @@ le guide de l'utilisateur), bouton « Réinitialiser l'index ».
 class MainWindow(QMainWindow):
     def __init__(self, ctx: AppContext)
 ```
-- Colonne de gauche : une rangée de `NavPad` (212 px, repliable à 64 px) avec les 10 pages,
-  dans l'ordre du travail — Accueil, puis les groupes `RailGroup` Créer (Atelier, Générateur,
-  Mémo), Bibliothèque (Échantillons, Presets, Kits, Morceaux) et La carte (Santé,
-  Réglages) ; la page affichée s'allume à sa couleur, les autres restent en veilleuse.
-- **Une seule barre du haut** (56 px, `CHROME`) : logotype, **barre de menus intégrée**
-  (`menuBar()` rend celle-ci), écran OLED de la carte (cliquable : ouvre les réglages ; reprend
-  chaque message de la barre d'état), pastille du Deluge, recherche globale, l'interrupteur
-  « Simple | Avancé » (`LevelSwitch`, §5.30 — il remplace « Analyser », passé sur l'accueil),
-  touche de lecture ronde. Elle se resserre sous 1 360 et 1 180 px. Dessous, un filet lumineux
-  à la couleur de la page.
+- Colonne de gauche (64 px, sur toute la hauteur) : l'emblème et cinq `SpacePad`, un par
+  espace — Accueil, Atelier, Sons, Deluge, Réglages ; celui de l'espace affiché s'allume à
+  la couleur de la page montrée (§5.42 ; jusqu'au 27 novembre 2026 : douze `NavPad` rangés
+  en groupes, dans une colonne repliable).
+- **Une seule barre du haut** (58 px, `CHROME`), à droite de la colonne : le nom, le lecteur
+  de la page, l'écran OLED (cliquable : ouvre les réglages ; reprend chaque message de la
+  barre d'état), le niveau de sortie, la pastille du Deluge, les pads « ? » et « ≡ » — le
+  menu, que rend `main_menu()`. Elle cède par paliers calculés sur ce qu'elle demande
+  (§5.42). Dessous, un filet lumineux à la couleur de la page.
 - `QStackedWidget` pour les pages, création paresseuse (page instanciée au premier affichage).
-- Barre d'état : message, barre de progression des tâches, indicateur de lecture, espace libre.
-- Menus : Fichier (Choisir la carte, Scanner, Sauvegarder, Quitter), Édition, Outils (Nouveau
-  morceau, Ouvrir un morceau du Deluge…, Générateur de presets, Mémo, Santé, Deluge en direct,
-  Synchroniser, Mode avancé, Replier), Aide (À propos, Raccourcis).
-- Raccourcis : `Ctrl+R` scanner, `Ctrl+F` recherche, `Ctrl+G` générateur, `Ctrl+N` nouveau
-  morceau, `Ctrl+E` mode avancé, `Espace` écouter/arrêter, `Ctrl+,` réglages, `F1` aide,
-  `Ctrl+1..9` puis `Ctrl+0` pages.
+- Barre d'état : message, barre de progression des tâches, la pastille du hub MIDI,
+  indicateur de lecture, l'interrupteur « Simple | Avancé » (`LevelSwitch`, §5.30), espace
+  libre.
+- Menus, derrière « ≡ » : Fichier (Choisir la carte, Scanner, Sauvegarder, Quitter),
+  Édition, Outils (Nouveau morceau, Ouvrir un morceau du Deluge…, Générateur de presets,
+  Mémo, Santé, Deluge en direct, Synchroniser, Mode avancé), Langue, Aide (Manuel, Premiers
+  pas, Raccourcis, À propos).
+- Raccourcis : `Ctrl+R` scanner, `Ctrl+F` le champ de recherche de la page, `Ctrl+G`
+  générateur, `Ctrl+N` nouveau morceau, `Ctrl+E` mode avancé, `Espace` écouter/arrêter,
+  `Ctrl+,` réglages, `F1` aide, `F10` le menu, `Ctrl+1` à `Ctrl+5` les espaces, `Alt+1` à
+  `Alt+4` les onglets de l'espace affiché, `Ctrl+M` le hub MIDI.
 - Restaure la géométrie et la dernière page via `QSettings`.
 - Au démarrage : si `settings.sd_path` est vide ou invalide -> propose la détection automatique
   puis un dialogue de choix de dossier, et affiche l'`EmptyState` du tableau de bord.
@@ -4819,7 +4832,7 @@ après une synchronisation, ne la contredit pas.
 (`UsbCard(should_stop)`), et reprend à l'arrêt (`on_transport`) : « Le Deluge joue : la
 synchronisation s'est arrêtée et reprendra à l'arrêt ». Débranché pendant un transfert :
 « reprendra à sa prochaine connexion ». Chaque échange est gardé et écrit au journal :
-« Deluge — synchronisation (écriture) : 2 envoyé(s), en 0,4 s », puis un fichier par
+« Deluge — synchronisation (écriture) : 2 envoyés, en 0,4 s », puis un fichier par
 ligne tant qu'ils sont quarante au plus.
 
 **Ouvrir un fichier par son chemin** : `Page.focus_on` reconnaît un chemin de la carte ;
@@ -4858,9 +4871,18 @@ resterait d'une fenêtre à l'autre.
 2. une constante de module ou de classe se marque par `N_()`, qui ne fait rien, et se
    traduit là où elle s'affiche — `tr(self.TITLE)` ;
 3. un gabarit garde ses marques, et sa traduction porte exactement les mêmes :
-   `tr("%d fichier(s)") % n` ; une f-string devient un gabarit. Le pluriel passe par
-   `plural(n, N_("%d mesure"), N_("%d mesures"))` : le français garde le singulier jusqu'à
-   un (« 0 mesure »), l'anglais seulement pour un (« 0 bars ») ;
+   `tr("Carte : %s") % chemin` ; une f-string devient un gabarit. Un message qui **compte**
+   s'accorde, dans les deux langues — jamais « %d fichier(s) » (27 novembre 2026) :
+   `counted(n, N_("%d mesure"), N_("%d mesures"))` rend le compte accordé, et
+   `plural(n, un, plusieurs) % valeurs` un gabarit qui porte autre chose que son nombre.
+   Le français garde le singulier en dessous de deux (« 0 mesure », « 1,5 mesure »),
+   l'anglais seulement pour un (« 0 bars », « 1.5 bars »), sans regarder le signe
+   (« −1 demi-ton », « −1 semitone »). Quatre essais lisent le code
+   (`TestLesMessagesComptes`) : aucun pluriel entre parenthèses, en français ni en
+   anglais ; les deux gabarits d'un accord portent les mêmes marques ; chaque accord reçoit
+   autant de valeurs que son gabarit a de marques ; un compte suivi d'un pluriel passe par
+   une fonction d'accord, sauf dans la liste des textes au pluriel à bon droit (un plafond,
+   un compte que la logique tient à deux ou plus, un numéro) ;
 4. ce que l'application **écrit** — noms de clips d'un morceau (« Chords », « Build-up
    Bass »), dossiers d'un rangement par durée (« Under 1 s »), dossiers de sauvegarde,
    pistes et repères d'un export MIDI, nom de repli « SANS NOM » / « UNTITLED » — prend
@@ -4885,8 +4907,12 @@ que soit la langue : les anomalies réparées à la lecture d'un XML (`dxml`, ma
 le résumé d'un kit (« 16 rangées »). La page Santé écarte les documents multi-racines en
 cherchant « multi-racines » dans la note gardée : cette note ne doit pas changer avec la
 langue. Ces textes se traduisent **à l'affichage** par `tr_stored()` : la clé exacte, ou le
-gabarit dont le texte est issu, rempli avec les mêmes valeurs (« 70 '&' non échappé(s)
-corrigé(s) » → « 70 unescaped '&' fixed »), morceau par morceau entre « ; ». Un gabarit de
+gabarit dont le texte est issu, rempli avec les mêmes valeurs (« 70 '&' non échappés
+corrigés » → « 70 unescaped '&' fixed »), morceau par morceau entre « ; ». Un texte gardé
+s'accorde selon le français quelle que soit la langue (`stored_plural`), et ne compte pas
+zéro (« aucune rangée ») : l'anglais, qui reconnaît le gabarit français, rendrait
+« 0 row ». Un texte gardé **avant** le 27 novembre 2026 — « 3 erreur(s) », « 1 rangées » —
+est remis à son nombre à l'affichage, dans les deux langues (`i18n._accorder`). Un gabarit de
 moins de quatre lettres fixes (« %s à %s », « %s : %s ») reconnaîtrait n'importe quelle
 phrase : il est écarté. Le journal (`app.log`) reste en français : il sert au diagnostic.
 
@@ -5651,6 +5677,147 @@ sections 4, 5 et 6, « Les cinq points du guide », « Les trois points du guide
 direct qui veut prouver qu'aucune boucle n'est refaite compte les rendus de boucle
 (`EcouteCase._rendus_de_boucle`), pas les lectures des pistes brutes : le guide les relit
 pour sa mesure.
+
+### 5.42 La façade : cinq espaces, la barre du haut, des surfaces (27–28 novembre 2026)
+
+Le chantier 3 du studio accompagné : le reste de l'application dans le dessin du studio.
+Conception : `docs/superpowers/specs/2026-11-27-studio-chantier-3-cinq-espaces-design.md`.
+Les douze pages sont **regroupées**, pas fondues : chacune garde sa clé (`Samples`,
+`Health`…), que l'aide, le manuel et les adresses `Page#Partie` citent toujours.
+
+**Les espaces** (`ui/spaces.py`, sans Qt) :
+
+```python
+@dataclass(frozen=True) class PageInfo: key, title, icon, hint
+@dataclass(frozen=True) class Space:    key, title, icon, pages, hint
+SPACES   # accueil (Dashboard, Toolbox) · studio (Atelier) · sons (Synths, Kits, Samples,
+         # Generator) · deluge (Songs, Health, Hub, Daw) · reglages (Settings)
+PAGES    # {clé: PageInfo}, dans l'ordre des espaces
+space(key) ; space_of(page) ; siblings(page) ; mark(space_key)   # « 1 » … « 5 »
+remembered(text) -> {espace: page} ; remember({espace: page}) -> str   # « sons=Kits;… »
+```
+
+Un essai tient les titres et les icônes de `PAGES` d'accord avec `TITLE` et `ICON` des
+pages. Le nom français de l'atelier reste « Atelier » (« Studio » en anglais).
+
+**La fenêtre** (`ui/mainwindow.py`). `go_to(clé de page)` garde son sens ;
+`open_space(clé d'espace)` montre la dernière page vue de l'espace, et sa première page
+quand l'espace est déjà affiché ; `open_tab(rang)` ; `current_space()`. La mémoire des
+espaces se lit et s'écrit dans l'état de la fenêtre (`window/spaces`). Raccourcis :
+`Ctrl+1` à `Ctrl+5` (les espaces), `Alt+1` à `Alt+4` (les onglets de l'espace affiché),
+`Ctrl+G`, `Ctrl+M`, `Ctrl+,` ; `Ctrl+6` à `Ctrl+0` et `Ctrl+B` n'existent plus.
+`Ctrl+F` vise le champ de recherche de la page affichée, ou celui de la dernière liste de
+sons regardée (`SEARCHABLE`). Le widget central est un `Backdrop` : le fond, et sa lueur à
+la couleur de la page.
+
+* **La colonne** (`RAIL_WIDTH = 64`, sur toute la hauteur) : l'emblème, qui scintille tant
+  qu'un son joue, et cinq `SpacePad` (`QAbstractButton`, 64 × 60 : un pad de 42 px, le nom
+  dessous). Le pad de l'espace affiché s'allume **à la couleur de la page montrée**.
+  Réglages en bas. Plus de groupes ni de repli.
+* **La barre du haut** (`TOPBAR_HEIGHT = 58`), de gauche à droite : `Wordmark` (le nom) ;
+  **le lecteur de la page** ; `OutputMeter` ; `DelugePill` ; le pad « ? » (F1) ; le pad
+  « ≡ » (`main_menu()`, F10 — chaque action à raccourci est aussi une action de la
+  fenêtre, pour valoir menu fermé). La recherche « partout » est retirée ; la bascule
+  Simple | Avancé (`LevelSwitch`) est dans la barre d'état.
+* **Le lecteur** : une page peut offrir le sien — `Page.top_deck() -> QWidget | None` —,
+  que la fenêtre loge dans la barre tant que la page est affichée (`_host_deck` : la pièce
+  est d'abord dite logée, `set_docked(True)`, puis déplacée ; une pièce qui refuse reste
+  dans sa page). À défaut, `TopDeck` : `TransportPill` (écouter, arrêter — ce que fait
+  `Espace` sur la page) et l'écran de la carte (`OledDisplay`). Dans l'atelier, c'est la
+  barre du morceau (`studio.SongBar`) : la boucle, l'écran du morceau, trois `Readout` —
+  le tempo, le ton **entendu** par le guide, la position pendant l'écoute —, défaire,
+  refaire, le menu du morceau. Construite seule, la page garde sa barre en tête.
+* **Quand la place manque** (`HEADER_TIERS = 5`, `_fit_header`, `_set_tier`) : les
+  paliers se calculent sur ce que la barre **demande** dans la langue et la police
+  affichées (`minimumSizeHint`), jamais sur des largeurs écrites d'avance. Cèdent, dans
+  l'ordre : les trois afficheurs (1), le nom (2), le texte du niveau et le détail de la
+  pastille (3), le mot de la pastille (4).
+* **Le niveau de sortie** : `core/audio_out.Player.output_levels() -> (gauche, droite)` —
+  la crête de ce qui est sorti au dernier rappel audio, ramenée au volume d'aperçu, `(0, 0)`
+  passé `LEVELS_FRESH = 0,25` s sans rappel ou à l'arrêt ; le relevé (`_tap`) est fait dans
+  un `finally` du rappel et ne peut pas le faire échouer. `OutputMeter` : dix-sept voyants
+  par canal, 3 dB chacun de −48 dB à la pleine échelle (`FLOOR_DB`, `STEP_DB`), ambre dès
+  −12 dB (`AMBER_DB`), le dernier rouge au-delà de la pleine échelle (`OVER`) ; il retombe
+  de 1,2 dB par pas (`FALL_DB`). La fenêtre le nourrit toutes les 50 ms ; à côté, la
+  lecture que la page lui donne (`Page.output_reading()` : dans l'atelier, les LUFS de
+  l'écoute en direct).
+* **La pastille du Deluge** (`DelugePill`, `QAbstractButton`, 30 px) : un point et un mot
+  — gris « Deluge », or « Deluge détecté », vert « Deluge connecté » — et ce qui attend la
+  carte quand on travaille sur sa copie (`set_detail` : « 3 à envoyer »,
+  « synchronisation… »). `set_compact(0|1|2)` : tout, sans le détail, le point seul.
+
+**L'en-tête d'une page** (`ui/pages/base.py`, `PageHero`, 50 px) : à gauche les onglets
+de l'espace — un `TabPad` par page, à sa couleur, celui de la page affichée allumé ; un
+clic demande (`Page.navigateRequested`) sans cocher — ; puis la phrase qui dit à quoi sert
+la page ; à droite ses actions. Quand la place manque : la phrase cède, puis les libellés
+des actions, puis ceux des onglets. L'atelier n'a pas d'en-tête : son ruban en tient lieu.
+
+**Les surfaces** (`ui/art.py`, `ui/widgets/common.py`, `ui/theme.py`). Un panneau n'a plus
+de cadre : `art.paint_surface(p, rect, top, bottom="", radius=14, edge=SURFACE_EDGE)` — le
+ton `SURFACE`, un filet clair en haut. `Card` se peint lui-même, et ne se peint pas quand
+il est posé sur une zone ou sur un autre panneau (`Card.SURFACES`, `on_surface()`) : plus
+de boîte dans une boîte. Les vues — tables, arbres, listes — et les textes à lire prennent
+le ton du creux (`SURFACE_LO`) sans cadre ; un champ où l'on écrit garde son bord ; un
+volet d'onglets a 6 px de marge. `art.paint_backdrop(p, rect, base, color)` : la lueur du
+fond, en haut à droite. Un widget tracé à la main est un `QAbstractButton` : la feuille de
+style ne tient pas la hauteur d'un `QPushButton`.
+
+**L'accueil** (`ui/pages/dashboard.py`). En tête, `SongCard` « Votre morceau » : le
+résumé, le ruban des six étapes (`studio.StageRibbon`), [Reprendre] ; sans morceau, les
+deux départs. L'accueil ne lit pas le brouillon et ne fait tourner aucun guide : il redit
+ce que l'atelier lui laisse dans `ctx.atelier_state` — `summary`, `step`, `stage`,
+`origin`, `stages` (les six lignes du ruban), `lang` — et que la fiche du brouillon garde
+(`draft_state()` ne rend les lignes que dans leur langue). Un clic sur une étape ouvre
+`"Atelier#<nom de l'étape>"`.
+
+**Les tâches de fond** (`ui/tasks.py`). Le `Worker` — un objet Qt écrit en Python — **reste
+dans le fil de l'interface** : il y est créé, il y meurt ; seule sa méthode `run` s'exécute
+ailleurs (`_TaskThread.run`). Déplacé dans le fil de travail et détruit là, il figeait
+l'application une fois sur quelques milliers de tâches (un verrou de Qt pris par un fil,
+celui de Python par l'autre ; `tests/sonde_fin_de_tache.py` le reproduisait). Et **contexte
+fermé, plus rien ne part** : `CardWork` ne lance ni synchronisation, ni compte, ni
+comparaison une fois `ctx.closed` (`_closed()`) — un fil encore en marche à la sortie fait
+tomber l'application.
+
+**Des listes qui tiennent** (`ui/widgets/common.py`) : `ColonnesPartagees(view, parts)` —
+la largeur d'un petit tableau partagée à proportion ; `GrilleAdaptative(…, seuil=0,
+marge=)` — le seuil se **mesure** (`threshold()` : ce que les colonnes demandent) ;
+`LignesRepliees` — le retour à la ligne d'une liste compte la boîte que la feuille de
+style ajoute à l'élément (mesurée : la demande d'un élément vide), au pixel près, parce
+que Qt range les éléments sur la largeur de la vue et les dessine sur celle du contenu.
+
+**Le manuel** (`docs/manuel.*.md`, `ui/manuel_dessins.py`) : sept parties — `prise-en-main`,
+puis `espace-<clé>` pour chacun des cinq espaces, `reference` ; chaque page dans la partie
+de son espace, dans l'ordre de ses onglets ; les 178 ancres de chapitres et de sections
+d'avant gardées. « Premiers pas » devient « Le parcours : de la boucle au morceau fini »
+(ancre `premiers-pas`) : les six étapes dans l'ordre, par le libellé de leur bouton.
+Figures : `fenetre` (`REPERES_FENETRE`, onze repères nommés — le tableau du manuel en a
+autant de lignes), `espaces` (lue de `spaces.SPACES` ; remplace `pages`), `pastille` (dix
+libellés : ses mots), `lecteur` (treize : les deux lecteurs).
+
+**Ce que la fenêtre dit d'elle-même** (relecture finale, 28 novembre). Quatre textes
+décrivaient encore la façade d'avant, comptaient sans accorder ou ne tenaient plus dans
+leur rangée ; chacun a son essai :
+
+* Aide ▸ Raccourcis clavier (`_show_shortcuts`) cite **chaque** raccourci des actions de la
+  fenêtre — `F10` et `Ctrl+Maj+I` y manquaient —, et rien d'autre que `Ctrl+Z` et `Ctrl+Y`,
+  ceux de l'atelier ; `Ctrl+F` y est « le champ de recherche de la page affichée », plus une
+  « recherche globale ».
+* La phrase des Réglages qui renvoie à la bascule Simple | Avancé la situe dans **la barre
+  d'état, en bas de la fenêtre**.
+* Le contenu de la carte, en tête de l'écran (`_card_counts`), accorde chaque mot avec son
+  compte : « 1 morceau », « 56 morceaux ». Les mots étaient assemblés hors de toute phrase :
+  l'essai des messages comptés ne les voyait pas.
+* La liste des clips d'une piste abrège ses mesures comme l'en-tête d'une section
+  (« 4 mes. », « 1 mesure ») : écrit en entier, le quatrième clip passait à la ligne à 980 px.
+  Le menu d'une case, lui, écrit « 4 mesures ».
+
+Tests, en cliquant : `TestLesEspaces`, `TestLesCinqEspaces`, `TestLesOngletsDeLEspace`,
+`TestLaColonne`, `TestLaBarreDuHaut`, `TestLeLecteurMonte`,
+`TestLEchelleDeSortie`, `TestLeNiveauDeSortie`, `TestLaPastilleDuDeluge`,
+`TestLaPastilleDansLaFenetre`, `TestLesSurfacesPartout`, `TestLeFondDeLaFenetre`,
+`TestLAccueilMontreLeParcours`, `TestTasks` (mille tâches sans interblocage),
+`TestLeManuelSuitLeParcours` ; `tests/test_atelier.py::TestLeLecteurDitCeQuiSort`.
 
 ---
 

@@ -288,7 +288,9 @@ def _key_finding(project, reading: Reading, habit) -> list[Finding]:
                       N_("%d notes sortent de %s ; %s")) % (
         outside_declared, mine,
         tr("aucune ne sort de %s") % heard if not outside_heard
-        else tr("%d seulement sortent de %s") % (outside_heard, heard))]
+        else plural(outside_heard, N_("%d seulement sort de %s"),
+                    N_("%d seulement sortent de %s")) % (outside_heard,
+                                                         heard))]
     if reading.declared == (0, "majeur"):
         excuses.append(tr("%s est la gamme d'usine : elle n'a sans doute "
                           "jamais été réglée") % mine)

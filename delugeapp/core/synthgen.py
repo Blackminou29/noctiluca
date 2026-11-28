@@ -32,7 +32,7 @@ import random
 import re
 from dataclasses import dataclass, field, replace
 
-from ..i18n import N_, tr, untranslated
+from ..i18n import N_, counted, plural, tr, untranslated
 from .fixedpoint import INT32_MAX, INT32_MIN, from_display
 from .genres import ROLES, GenreProfile, genre as get_genre
 from .model import (
@@ -1345,7 +1345,8 @@ def describe(preset: SynthPreset) -> str:
     if sound.mode == "fm":
         ecart = sound.modulator1.transpose
         if ecart:
-            parts.append(tr("modulateur à %+d demi-tons") % ecart)
+            parts.append(plural(ecart, N_("modulateur à %+d demi-ton"),
+                                N_("modulateur à %+d demi-tons")) % ecart)
         else:
             parts.append(tr("modulateur à l'unisson"))
 
@@ -1361,6 +1362,7 @@ def describe(preset: SynthPreset) -> str:
         parts.append(texte)
 
     if sound.patch_cables:
-        parts.append(tr("%d modulation(s)") % len(sound.patch_cables))
+        parts.append(counted(len(sound.patch_cables), N_("%d modulation"),
+                             N_("%d modulations")))
 
     return ". ".join(parts) + "."

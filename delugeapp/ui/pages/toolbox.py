@@ -44,7 +44,7 @@ from PyQt6.QtWidgets import (
 
 from ...core import rhythm as rhythm_mod
 from ...core import theory as theory_mod
-from ...i18n import N_, decimal, tr, untranslated
+from ...i18n import N_, counted, decimal, tr, untranslated
 from ..theme import GOLD, PAD, PAD_CYAN
 from ..widgets.common import Card
 from ..widgets.piano import PianoKeys
@@ -560,7 +560,8 @@ class ToolboxPage(Page):
             self._key_results.addItem(
                 "  " + tr("Aucun échantillon : lancez l'analyse acoustique "
                           "dans les réglages pour détecter les tonalités."))
-        self.say(tr("%d échantillon(s) compatible(s).") % found)
+        self.say(counted(found, N_("%d échantillon compatible."),
+                         N_("%d échantillons compatibles.")))
 
     # -- aide-mémoire ------------------------------------------------------- #
 

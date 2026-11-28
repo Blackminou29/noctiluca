@@ -2290,7 +2290,8 @@ class TestSongWriter(unittest.TestCase):
             clips=[songwriter.ClipSpec(0, 384, {0: [Note(pos=0)]})])
         plan = songwriter.write_song(self.sd, spec)
         self.assertEqual(plan.missing, ["SAMPLES/ABSENT/x.wav"])
-        self.assertIn("1 échantillon(s) absent(s)", plan.text())
+        self.assertIn("1 échantillon absent de la carte : ce son restera "
+                      "muet.", plan.text())
 
     # -- recettes -------------------------------------------------------- #
 

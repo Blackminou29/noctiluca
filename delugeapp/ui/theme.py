@@ -523,23 +523,19 @@ QTextEdit[role="mono"], QPlainTextEdit[role="mono"] {
     font-family: "${FONT_MONO}", "${FONT_MONO_FALLBACK}", monospace; font-size: 9pt;
 }
 
-/* --- Conteneurs ------------------------------------------------------ */
-QFrame#Card, QFrame[card="true"], QGroupBox {
-    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                      stop:0 ${CARD_TOP}, stop:1 ${PANEL});
-    border: 1px solid ${BORDER_SOFT};
-    border-top-color: ${BORDER_TOP};
-    border-radius: ${R_LG}px;
-}
-QFrame#Card:hover, QFrame[card="true"]:hover {
-    border-color: ${BORDER}; border-top-color: ${BORDER_HI};
-}
-/* Le studio : une zone est déjà une surface ; un panneau posé dessus
-   n'en dessine pas une seconde — plus de boîte dans une boîte. */
-QFrame#Zone QFrame#Card, QFrame#Zone QFrame[card="true"],
-QFrame#Zone QFrame#Card:hover, QFrame#Zone QFrame[card="true"]:hover {
+/* --- Conteneurs : des surfaces, pas des cadres -------------------------
+   Le panneau se peint lui-même (``Card.paintEvent``) : le ton d'une zone
+   du studio, un filet clair en haut, aucune bordure — et rien du tout
+   quand il est posé sur une autre surface. La boîte à titre suit. */
+QFrame#Card, QFrame[card="true"] {
     background: transparent;
     border: none;
+}
+QGroupBox {
+    background-color: ${SURFACE};
+    border: none;
+    border-top: 1px solid ${SURFACE_EDGE};
+    border-radius: ${SURFACE_RADIUS}px;
 }
 QFrame#Tile, QFrame[tile="true"] {
     background-color: ${PANEL};
@@ -703,11 +699,13 @@ QProgressBar[thin="true"]::chunk { border-radius: 3px; }
 
 /* --- Onglets : des pastilles, comme les boutons de mode de la machine - */
 QTabWidget::pane {
-    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                      stop:0 ${CARD_TOP}, stop:1 ${PANEL});
-    border: 1px solid ${BORDER_SOFT};
-    border-top-color: ${BORDER_TOP};
-    border-radius: ${R_LG}px;
+    background-color: ${SURFACE};
+    border: none;
+    border-top: 1px solid ${SURFACE_EDGE};
+    border-radius: ${SURFACE_RADIUS}px;
+    /* Sans bordure, ce qu'un volet contient toucherait son bord arrondi
+       (vu en PNG : les boutons de l'onglet « Clips »). */
+    padding: 6px;
     top: 0px;
 }
 QTabWidget::tab-bar { alignment: left; left: 2px; }
@@ -932,12 +930,12 @@ QComboBox QAbstractItemView {
 }
 QComboBox QAbstractItemView::item:hover { background-color: ${SEL_SOFT}; }
 
-/* --- Vues (tables, arbres, listes) ----------------------------------- */
+/* --- Vues (tables, arbres, listes) : le creux d'une surface, sans cadre */
 QAbstractItemView {
-    background-color: ${PANEL};
-    alternate-background-color: ${ALT_ROW};
+    background-color: ${SURFACE_LO};
+    alternate-background-color: ${SURFACE};
     color: ${TEXT};
-    border: 1px solid ${BORDER_SOFT};
+    border: none;
     gridline-color: ${GRID};
     selection-background-color: ${SEL_STRONG};
     selection-color: ${TEXT};
@@ -953,10 +951,16 @@ QTableView::item:selected:!active, QTreeView::item:selected:!active,
 QListView::item:selected:!active { background-color: ${SEL_MED}; color: ${TEXT}; }
 QTableView::item:disabled, QTreeView::item:disabled { color: ${TEXT_MUTED}; }
 QHeaderView::section {
-    background-color: ${PANEL};
+    background-color: ${SURFACE_LO};
     color: ${TEXT_SOFT};
     border: none;
     border-bottom: 1px solid ${BORDER};
+}
+/* Un texte qu'on lit est un creux, comme une liste — qu'on y ait cliqué ou
+   non ; un champ où l'on écrit garde son bord. */
+QTextBrowser, QTextBrowser:hover, QTextBrowser:focus {
+    background-color: ${SURFACE_LO};
+    border: none;
 }
 QHeaderView::section:hover   { background-color: ${HDR_HOVER}; color: ${TEXT}; }
 QHeaderView::section:checked { color: ${ACC_TEXT}; border-bottom: 2px solid ${ACC}; }
@@ -1130,6 +1134,8 @@ def _base_values() -> dict[str, str]:
         "TEXT": TEXT, "TEXT_MUTED": TEXT_MUTED,
         "BORDER": BORDER, "BORDER_SOFT": BORDER_SOFT, "BORDER_HI": BORDER_HI,
         "BORDER_TOP": BORDER_TOP, "CARD_TOP": CARD_TOP,
+        "SURFACE": SURFACE, "SURFACE_EDGE": SURFACE_EDGE,
+        "SURFACE_RADIUS": str(SURFACE_RADIUS),
         "CHROME": CHROME, "CHROME_EDGE": CHROME_EDGE,
         "FONT_UI": FONT_UI, "FONT_UI_FALLBACK": FONT_UI_FALLBACK,
         "FONT_MONO": FONT_MONO, "FONT_MONO_FALLBACK": FONT_MONO_FALLBACK,
@@ -1188,6 +1194,7 @@ def accent_values(accent: str) -> dict[str, str]:
         "PAD_WHITE": PAD_WHITE, "PAD_RED": PAD_RED,
         "BORDER": BORDER, "BORDER_SOFT": BORDER_SOFT, "BORDER_HI": BORDER_HI,
         "ALT_ROW": ALT_ROW, "GRID": GRID,
+        "SURFACE_LO": SURFACE_LO, "SURFACE": SURFACE,
         "INPUT_BG": INPUT_BG, "INPUT_FOCUS": INPUT_FOCUS,
         "CHROME": CHROME, "OLED_BG": OLED_BG,
         "IMG_DOWN": _asset("chevron-down", GREY_LIGHT, 12),

@@ -43,18 +43,19 @@ from PyQt6.QtWidgets import (QAbstractButton, QFrame, QHBoxLayout, QLabel,
 
 from ...core.guide import ERROR, LISTEN, MEANT, SETTING
 from ...i18n import N_, plural, tr
-from .. import art, icons
-from ..theme import (BORDER, BORDER_HI, BORDER_SOFT, FONT_MONO, FONT_UI, GOLD,
-                     GOLD_HI, GREY_LIGHT, INK, OLED_BG, OLED_DIM, OLED_EDGE,
+from .. import art
+from ..theme import (BORDER, BORDER_HI, BORDER_SOFT, FONT_UI, GOLD,
+                     GOLD_HI, GREY_LIGHT, INK, OLED_DIM,
                      OLED_HI, PAD_AMBER, PAD_CYAN, PAD_GREEN, PAD_WHITE,
-                     STAGE_COLORS, SURFACE, SURFACE_EDGE, SURFACE_HI,
-                     SURFACE_LO, SURFACE_RADIUS, TEXT, TEXT_DIM, TEXT_MUTED,
-                     TEXT_SOFT, VERDICT_COLORS, mix, readable, text_on)
+                     STAGE_COLORS, SURFACE, SURFACE_HI, SURFACE_LO, TEXT,
+                     TEXT_DIM, TEXT_MUTED, TEXT_SOFT, VERDICT_COLORS, mix,
+                     readable, text_on)
+from .chrome import OledDisplay, PadButton, Readout, TransportPill
 from .common import RangeeSouple
 
 log = logging.getLogger(__name__)
 
-__all__ = ["Zone", "StageButton", "StageRibbon", "PadButton", "SongDisplay",
+__all__ = ["Zone", "StageButton", "StageRibbon", "PadButton",
            "SongBar", "VerdictChip", "FindingCard", "AdviceCard", "PointRow",
            "GuidePanel", "verdict_color", "verdict_label",
            "PROPOSAL", "FREE_LABEL"]
@@ -113,34 +114,10 @@ def _alpha(color: str, alpha: float) -> QColor:
     return teinte
 
 
-def _paint_surface(p: QPainter, rect: QRectF, top: str, bottom: str = "",
-                   radius: float = SURFACE_RADIUS,
-                   edge: str = SURFACE_EDGE) -> QPainterPath:
-    """Une surface du studio : son fond, et le filet clair d'un pixel qui
-    en souligne le haut — la lumière vient d'en haut, comme sur la façade.
-    Rend son contour, pour qui veut y découper autre chose."""
-    cadre = rect.adjusted(0.5, 0.5, -0.5, -0.5)
-    chemin = QPainterPath()
-    chemin.addRoundedRect(cadre, radius, radius)
-    if bottom and bottom != top:
-        fond = QLinearGradient(cadre.topLeft(), cadre.bottomLeft())
-        fond.setColorAt(0.0, QColor(top))
-        fond.setColorAt(1.0, QColor(bottom))
-        p.fillPath(chemin, fond)
-    else:
-        p.fillPath(chemin, QColor(top))
-    filet = QLinearGradient(cadre.topLeft(), cadre.topRight())
-    filet.setColorAt(0.0, _alpha(edge, 0.0))
-    filet.setColorAt(0.12, _alpha(edge, 0.9))
-    filet.setColorAt(0.88, _alpha(edge, 0.9))
-    filet.setColorAt(1.0, _alpha(edge, 0.0))
-    p.save()
-    p.setClipPath(chemin)
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(filet)
-    p.drawRect(QRectF(cadre.left(), cadre.top(), cadre.width(), 1.0))
-    p.restore()
-    return chemin
+#: Une surface du studio : son fond, et le filet clair qui en souligne le
+#: haut. Le tracé est celui de toutes les surfaces de l'application
+#: (``art.paint_surface``) depuis que le panneau des pages en est une.
+_paint_surface = art.paint_surface
 
 
 def _chip_qss(color: str = TEXT_DIM) -> str:
@@ -566,6 +543,16 @@ class StageButton(QPushButton):
         état."""
         return int(math.ceil(8 + self.PAD + 9 + self._largeur_du_nom() + 8))
 
+    #: En deçà, une étape serrée ne garde que son pad — sauf si son nom,
+    #: court, demande moins encore.
+    LARGEUR_DU_NOM = 78
+
+    def shows_name(self) -> bool:
+        """L'étape montre-t-elle son nom à côté de son pad ? Oui dès qu'il
+        tient. Le seul seuil de 78 px effaçait un nom court qui tenait dans
+        moins : « MIX », sur le ruban sans états de l'accueil."""
+        return self.width() >= min(self.LARGEUR_DU_NOM, self.name_hint())
+
     def sizeHint(self) -> QSize:  # noqa: N802 - API Qt
         etat = min(150.0, QFontMetricsF(self._petite).horizontalAdvance(
             self._etat))
@@ -628,7 +615,7 @@ class StageButton(QPushButton):
                 p.setPen(QColor(encre))
                 p.drawText(pad, int(Qt.AlignmentFlag.AlignCenter),
                            str(self._numero))
-            if self.width() >= 78:
+            if self.shows_name():
                 zone = QRectF(pad.right() + 9, 0,
                               self.width() - pad.right() - 15, self.height())
                 deux = bool(self._etat)
@@ -796,182 +783,52 @@ class StageRibbon(QWidget):
 # --------------------------------------------------------------------------- #
 # La barre du morceau
 # --------------------------------------------------------------------------- #
-
-class PadButton(QAbstractButton):
-    """Une touche de la barre du morceau : une icône sur un pad.
-
-    ``lit`` : le pad est allumé en permanence (la lecture) ; sinon il ne
-    s'allume que coché (la boucle), ou reste une touche sombre.
-
-    Elle se trace toute seule — un ``QAbstractButton``, pas un
-    ``QPushButton`` : la feuille de style de l'application donne à ceux-ci
-    une hauteur minimale qui passait devant sa taille (30 × 34 au lieu de
-    30 × 30, mesuré).
-    """
-
-    def __init__(self, icon_name: str, color: str = GREY_LIGHT,
-                 size: int = 30, lit: bool = False, round_: bool = False,
-                 parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self._icone = icon_name
-        self._couleur = color
-        self._allume = bool(lit)
-        self._rond = bool(round_)
-        self._survol = False
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFixedSize(int(size), int(size))
-        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
-
-    def color(self) -> str:
-        return self._couleur
-
-    def icon_name(self) -> str:
-        return self._icone
-
-    def set_icon_name(self, icon_name: str) -> None:
-        if icon_name != self._icone:
-            self._icone = icon_name
-            self.update()
-
-    def enterEvent(self, event) -> None:  # noqa: N802 - API Qt
-        self._survol = True
-        self.update()
-        super().enterEvent(event)
-
-    def leaveEvent(self, event) -> None:  # noqa: N802 - API Qt
-        self._survol = False
-        self.update()
-        super().leaveEvent(event)
-
-    def paintEvent(self, event) -> None:  # noqa: N802 - API Qt
-        try:
-            p = QPainter(self)
-            p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-            cadre = QRectF(self.rect()).adjusted(2.5, 2.5, -2.5, -2.5)
-            rayon = cadre.width() / 2.0 if self._rond else 8.0
-            actif = self.isEnabled() and (self._allume or self.isChecked())
-            if actif:
-                teinte = self._couleur
-                if self.isDown():
-                    teinte = mix(teinte, "#000000", 0.18)
-                elif self._survol:
-                    teinte = mix(teinte, "#FFFFFF", 0.14)
-                art.paint_pad(p, cadre, teinte, glow=0.0, radius=rayon)
-                encre = text_on(self._couleur)
-            else:
-                fond = SURFACE if self.isDown() else SURFACE_HI
-                p.setPen(QPen(QColor(BORDER_HI if self._survol
-                                     and self.isEnabled() else BORDER), 1))
-                p.setBrush(QColor(fond))
-                p.drawRoundedRect(cadre.adjusted(0.5, 0.5, -0.5, -0.5),
-                                  rayon, rayon)
-                encre = GREY_LIGHT if self.isEnabled() else TEXT_MUTED
-                if self.isEnabled() and self._survol:
-                    encre = PAD_WHITE
-            cote = int(round(cadre.width() * 0.50))
-            image = icons.icon(self._icone, encre, cote).pixmap(cote, cote)
-            p.drawPixmap(QPointF(cadre.center().x() - cote / 2.0,
-                                 cadre.center().y() - cote / 2.0), image)
-            p.end()
-        except Exception as exc:     # noqa: BLE001 - un tracé ne casse rien
-            log.debug("touche non tracée : %s", exc)
-
-
-class SongDisplay(QWidget):
-    """L'écran du morceau : la dalle noire de la machine, sur deux lignes —
-    d'où vient le morceau, en petites capitales, puis ce qu'il est."""
-
-    def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self._haut = ""
-        self._ligne = ""
-        self._petite = _font(6.8, 700, 2.2, caps=True)
-        self._grande = _font(10.0, 700, family=FONT_MONO)
-        self.setFixedHeight(40)
-        self.setMinimumWidth(150)
-        self.setMaximumWidth(560)
-        self.setSizePolicy(QSizePolicy.Policy.Expanding,
-                           QSizePolicy.Policy.Fixed)
-
-    def set_lines(self, top: str, line: str) -> None:
-        self._haut, self._ligne = str(top or ""), str(line or "")
-        self.setToolTip("%s — %s" % (self._haut, self._ligne)
-                        if self._haut and self._ligne
-                        else self._haut or self._ligne)
-        self.update()
-
-    def lines(self) -> tuple[str, str]:
-        return self._haut, self._ligne
-
-    def sizeHint(self) -> QSize:  # noqa: N802 - API Qt
-        return QSize(380, 40)
-
-    def paintEvent(self, event) -> None:  # noqa: N802 - API Qt
-        try:
-            p = QPainter(self)
-            p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-            p.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
-            cadre = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-            p.setPen(QPen(QColor(BORDER), 1))
-            p.setBrush(QColor(SURFACE_HI))
-            p.drawRoundedRect(cadre, 9, 9)
-            dalle = cadre.adjusted(3, 3, -3, -3)
-            p.setPen(QPen(QColor(OLED_EDGE), 1))
-            p.setBrush(QColor(OLED_BG))
-            p.drawRoundedRect(dalle, 6, 6)
-            # Une trame de lignes très fines : on devine les pixels.
-            p.setPen(QPen(_alpha(OLED_HI, 0.035), 1))
-            y = dalle.top() + 2
-            while y < dalle.bottom() - 1:
-                p.drawLine(QPointF(dalle.left() + 3, y),
-                           QPointF(dalle.right() - 3, y))
-                y += 3
-            zone = QRectF(self.rect()).adjusted(14, 4, -14, -4)
-            p.setClipRect(dalle.adjusted(4, 1, -4, -1))
-            petite = QFontMetricsF(self._petite)
-            p.setFont(self._petite)
-            p.setPen(QColor(OLED_DIM))
-            p.drawText(QPointF(zone.left(), zone.top() + petite.ascent() + 1),
-                       petite.elidedText(self._haut,
-                                         Qt.TextElideMode.ElideRight,
-                                         zone.width()))
-            grande = QFontMetricsF(self._grande)
-            p.setFont(self._grande)
-            p.setPen(QColor(OLED_HI))
-            p.drawText(QPointF(zone.left(),
-                               zone.bottom() - grande.descent() - 1),
-                       grande.elidedText(self._ligne,
-                                         Qt.TextElideMode.ElideRight,
-                                         zone.width()))
-            p.end()
-        except Exception as exc:     # noqa: BLE001 - un décor ne casse rien
-            log.debug("écran du morceau non tracé : %s", exc)
-
+# (Ses touches, son écran et ses afficheurs sont des pièces de façade :
+# ``chrome.py``.)
 
 class SongBar(QFrame):
-    """La barre du morceau : lecture, arrêt, boucle ; le morceau sur son
-    écran ; défaire, refaire ; le menu « Morceau ».
+    """La barre du morceau : écouter, arrêter, la boucle ; le morceau sur
+    son écran ; le tempo, le ton, la position ; défaire, refaire ; le menu
+    « Morceau ».
+
+    C'est **le lecteur du studio**. Dans la fenêtre de l'application, elle
+    monte dans la barre du haut (:meth:`set_docked`), à la place du lecteur
+    commun, tant que l'atelier est affiché ; construite seule, la page la
+    garde en tête. Elle répond aux demandes de la barre du haut comme le
+    lecteur commun (``chrome.TopDeck``) : :meth:`set_tier`,
+    :meth:`min_width`, :meth:`set_screen_width`, :meth:`flash`.
 
     La barre ne sait rien du morceau : la page branche ses touches
     (``play_button``, ``stop_button``, ``loop_button``, ``undo_button``,
     ``redo_button``), remplit le menu (:meth:`menu`) et dit quoi afficher
-    (:meth:`set_summary`).
+    (:meth:`set_song`, :meth:`set_heard_key`, :meth:`set_position`).
     """
+
+    #: Largeurs de l'écran, logée dans la barre du haut ; et sa largeur au
+    #: plus quand la barre est dans la page.
+    SCREEN_MIN = 170
+    SCREEN_MAX = 380
+    SCREEN_LOOSE = 560
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("SongBar")
         self.setSizePolicy(QSizePolicy.Policy.Expanding,
                            QSizePolicy.Policy.Fixed)
+        self._docked = False
+        #: Le palier de la barre du haut : les afficheurs ne paraissent
+        #: qu'au palier 0, et logée. Dans la page, l'écran dit tout.
+        self._tier = 0
+        self._song: tuple[str, str, str, str] | None = None
+        self._heard = ""
         rangee = QHBoxLayout(self)
         rangee.setContentsMargins(10, 6, 10, 6)
         rangee.setSpacing(8)
 
-        self.play_button = PadButton("play", PAD_GREEN, 38, lit=True,
-                                     round_=True, parent=self)
-        self.stop_button = PadButton("stop", parent=self)
-        self.loop_button = PadButton("loop", PAD_AMBER, parent=self)
-        self.loop_button.setCheckable(True)
+        self.pill = TransportPill(loop=True, parent=self)
+        self.play_button = self.pill.play_button
+        self.stop_button = self.pill.stop_button
+        self.loop_button = self.pill.loop_button
         self.undo_button = PadButton("undo", parent=self)
         self.redo_button = PadButton("redo", parent=self)
         gestes = (
@@ -991,7 +848,22 @@ class SongBar(QFrame):
             bouton.setAccessibleName(tr(nom))
             bouton.setToolTip(tr(aide))
 
-        self.display = SongDisplay(self)
+        # L'écran du morceau : celui de la barre du haut, qu'on ne clique
+        # pas ici.
+        self.display = OledDisplay(self, clickable=False)
+        self.display.setToolTip(
+            tr("Le morceau en cours : d'où il vient et ce qu'il est — et, "
+               "un instant, chaque message de l'application"))
+        #: Les trois afficheurs : le tempo, le ton — entendu par le guide
+        #: quand il a lu le morceau —, la position de ce qui joue.
+        self.readouts: dict[str, Readout] = {
+            "tempo": Readout(tr("BPM"), self),
+            "key": Readout(tr("Tonalité"), self),
+            "position": Readout(tr("Position"), self, room="88 . 4 . 4"),
+        }
+        self.readouts["tempo"].setToolTip(tr("Le tempo du morceau"))
+        self.readouts["position"].setToolTip(
+            tr("Où en est l'écoute : mesure, temps, double croche"))
         self.menu_button = QPushButton(tr("Morceau"), self)
         self.menu_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.menu_button.setToolTip(tr(
@@ -999,29 +871,177 @@ class SongBar(QFrame):
         self._menu = QMenu(self.menu_button)
         self.menu_button.setMenu(self._menu)
 
-        rangee.addWidget(self.play_button)
-        rangee.addWidget(self.stop_button)
-        rangee.addWidget(self.loop_button)
-        rangee.addSpacing(4)
-        rangee.addWidget(self.display, 1)
-        rangee.addStretch(0)
+        rangee.addWidget(self.pill)
+        rangee.addWidget(self.display)
+        for afficheur in self.readouts.values():
+            rangee.addWidget(afficheur)
+        rangee.addStretch(1)
         rangee.addWidget(self.undo_button)
         rangee.addWidget(self.redo_button)
         rangee.addWidget(self.menu_button)
+        self._show_key()
+        self._arrange()
 
     def menu(self) -> QMenu:
         """Le menu « Morceau », que la page remplit."""
         return self._menu
 
+    # -- ce qu'elle affiche -------------------------------------------------- #
+
+    def set_song(self, origin: str, tempo: str, key: str,
+                 length: str = "") -> None:
+        """Le morceau : d'où il vient (« SONG047 · du Deluge »), son tempo
+        (« 72 »), son ton (« la mineur ») et sa durée (« 72 mesures, 2 min
+        53 s » — rien tant qu'il n'a pas de section)."""
+        self._song = (str(origin or ""), str(tempo or ""), str(key or ""),
+                      str(length or ""))
+        self.readouts["tempo"].set_value(self._song[1])
+        self._show_key()
+        self._show_song()
+
     def set_summary(self, origin: str, summary: str) -> None:
-        """D'où vient le morceau, et ce qu'il est : « SONG047 · du Deluge »,
-        « 72 BPM · la mineur »."""
-        self.display.set_lines(origin, summary)
+        """Sans morceau : deux lignes telles quelles (« Atelier », « pas
+        encore de morceau »), et des afficheurs vides."""
+        self._song = None
+        self._heard = ""
+        self.display.set_display(origin, summary)
+        for afficheur in self.readouts.values():
+            afficheur.set_value("")
+        self._show_key()
 
     def summary(self) -> tuple[str, str]:
-        return self.display.lines()
+        """Ce que l'écran montre, hors message : ses deux lignes."""
+        return self.display.display()[:2]
+
+    def set_heard_key(self, key: str) -> None:
+        """Le ton que le guide a entendu en lisant le morceau ; rien : il
+        ne l'a pas lu, l'afficheur dit le ton réglé."""
+        self._heard = str(key or "")
+        self._show_key()
+
+    def set_position(self, text: str) -> None:
+        """Où en est l'écoute (« 3 . 2 . 1 ») ; rien : à l'arrêt."""
+        self.readouts["position"].set_value(text)
+
+    def flash(self, message: str, ms: int | None = None) -> None:
+        """Un message de l'application passe sur l'écran, quelques
+        secondes."""
+        self.display.flash(message, ms)
+
+    def _show_key(self) -> None:
+        afficheur = self.readouts["key"]
+        regle = self._song[2] if self._song is not None else ""
+        if self._heard:
+            afficheur.set_label(tr("Entendu"))
+            afficheur.set_value(self._heard)
+            afficheur.setToolTip(
+                tr("La tonalité que le guide entend dans le morceau")
+                if self._heard == regle or not regle else
+                tr("La tonalité que le guide entend dans le morceau — "
+                   "celle qui est réglée est %s") % regle)
+        else:
+            afficheur.set_label(tr("Tonalité"))
+            afficheur.set_value(regle)
+            afficheur.setToolTip(tr("La tonalité réglée du morceau"))
+
+    def _show_song(self) -> None:
+        """Les deux lignes de l'écran : quand les afficheurs sont là, la
+        seconde ne redit ni le tempo ni le ton."""
+        if self._song is None:
+            return
+        origine, tempo, ton, duree = self._song
+        if self._readouts_shown() and duree:
+            self.display.set_display(origine, duree)
+            return
+        # Le tempo, le ton, la durée ; quand l'écran est trop étroit, la
+        # durée tombe d'abord, puis le ton.
+        morceaux = [morceau for morceau in ("%s BPM" % tempo if tempo else "",
+                                            ton, duree) if morceau]
+        self.display.set_display(
+            origine, " · ".join(morceaux),
+            shorter=[" · ".join(morceaux[:rang])
+                     for rang in range(len(morceaux) - 1, 0, -1)])
+
+    # -- sa tenue -------------------------------------------------------------- #
+
+    def is_docked(self) -> bool:
+        return self._docked
+
+    def set_docked(self, docked: bool) -> None:
+        """Logée dans la barre du haut : plus de fond ni de marges — elle
+        est une pièce de la barre. Rendue à la page, elle les retrouve."""
+        self._docked = bool(docked)
+        marges = (0, 0, 0, 0) if self._docked else (10, 6, 10, 6)
+        self.layout().setContentsMargins(*marges)
+        self.setSizePolicy(QSizePolicy.Policy.Fixed if self._docked
+                           else QSizePolicy.Policy.Expanding,
+                           QSizePolicy.Policy.Fixed)
+        self._arrange()
+        self.update()
+
+    def tier(self) -> int:
+        return self._tier
+
+    def set_tier(self, tier: int) -> None:
+        """Le palier de la barre du haut : au palier 0 les trois afficheurs
+        paraissent ; dès le palier 1 ils s'effacent, et l'écran redit le
+        tempo et le ton. Dans la page, le palier est sans effet."""
+        self._tier = max(0, int(tier))
+        self._arrange()
+
+    def _readouts_shown(self) -> bool:
+        return self._docked and self._tier == 0
+
+    def _arrange(self) -> None:
+        montres = self._readouts_shown()
+        for afficheur in self.readouts.values():
+            afficheur.setVisible(montres)
+        self._show_song()
+        self._fit_screen()
+
+    def min_width(self) -> int:
+        """Ce que la barre demande au palier en cours, son écran au plus
+        étroit."""
+        rangee = self.layout()
+        marges = rangee.contentsMargins()
+        total = marges.left() + marges.right() + self.SCREEN_MIN
+        pieces = 1
+        for index in range(rangee.count()):
+            piece = rangee.itemAt(index)
+            widget = piece.widget()
+            if widget is None or widget is self.display \
+                    or widget.isHidden():
+                continue
+            # Ce que la disposition lui garde au moins, pas ce qu'il
+            # annonce.
+            total += piece.minimumSize().width()
+            pieces += 1
+        return total + rangee.spacing() * (pieces - 1)
+
+    def set_screen_width(self, width: int) -> None:
+        """Donne à l'écran la place qui reste, dans ses limites."""
+        self.display.set_preferred_width(
+            max(self.SCREEN_MIN, min(self.SCREEN_MAX, int(width))))
+
+    def _fit_screen(self) -> None:
+        """Dans la page, l'écran prend la largeur que la barre lui laisse —
+        logée, c'est la barre du haut qui la lui donne."""
+        if self._docked:
+            return
+        libre = self.width() - (self.min_width() - self.SCREEN_MIN)
+        self.display.set_preferred_width(
+            max(150, min(self.SCREEN_LOOSE, libre)))
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 - API Qt
+        super().resizeEvent(event)
+        try:
+            self._fit_screen()
+        except Exception as exc:     # noqa: BLE001 - un ajustement, rien de plus
+            log.debug("écran du morceau non ajusté : %s", exc)
 
     def paintEvent(self, event) -> None:  # noqa: N802 - API Qt
+        if self._docked:
+            return
         try:
             p = QPainter(self)
             p.setRenderHint(QPainter.RenderHint.Antialiasing, True)

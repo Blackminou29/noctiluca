@@ -42,7 +42,7 @@ from pathlib import Path
 import numpy as np
 
 from . import analysis, health, units, wav
-from ..i18n import N_, tr
+from ..i18n import N_, counted, plural, tr
 from .db import Library
 from .model import Kit, SynthPreset
 from .sdcard import SDCard, norm_rel
@@ -183,14 +183,18 @@ class FixResult:
     def summary(self) -> str:
         """Résumé en une ligne."""
         if not self.applied:
-            return tr("Simulation : %d fichier(s) seraient "
-                      "corrigés.") % len(self.done)
-        bits = [tr("%d fichier(s) corrigés") % len(self.done)]
+            return counted(len(self.done),
+                           N_("Simulation : %d fichier serait corrigé."),
+                           N_("Simulation : %d fichiers seraient corrigés."))
+        bits = [counted(len(self.done), N_("%d fichier corrigé"),
+                        N_("%d fichiers corrigés"))]
         if self.failed:
             bits.append(tr("%d en échec") % len(self.failed))
         if self.retargeted:
-            bits.append(tr("%d preset(s) recalés (%d bornes)")
-                        % (len(self.retargeted), self.zones_moved))
+            bits.append("%s (%s)" % (
+                counted(len(self.retargeted), N_("%d preset recalé"),
+                        N_("%d presets recalés")),
+                counted(self.zones_moved, N_("%d borne"), N_("%d bornes"))))
         saved = self.bytes_saved
         if saved:
             bits.append("%s %s" % (
@@ -238,9 +242,12 @@ class FixPlan:
                     "depth": tr("profondeur")}
         parts = ["%s : %d" % (libelles.get(k, k), n)
                  for k, n in sorted(self.counts().items())]
-        texte = tr("%d fichier(s) — %s") % (len(self.edits), ", ".join(parts))
+        texte = plural(len(self.edits), N_("%d fichier — %s"),
+                       N_("%d fichiers — %s")) % (len(self.edits),
+                                                  ", ".join(parts))
         if self.skipped:
-            texte += tr(" ; %d écarté(s)") % len(self.skipped)
+            texte += counted(len(self.skipped), N_(" ; %d écarté"),
+                             N_(" ; %d écartés"))
         return texte + "."
 
     def to_text(self) -> str:
@@ -722,8 +729,11 @@ def _guard_length(plan: FixPlan, edit: Edit, locked: dict) -> None:
         songs = locked.get(norm_rel(edit.rel))
         if songs:
             edit.skipped = (
-                tr("cité par %d morceau(x) — %s ; un morceau borne ses "
-                   "échantillons en trames et n'est jamais réécrit")
+                plural(len(songs),
+                       N_("cité par %d morceau — %s ; un morceau borne ses "
+                          "échantillons en trames et n'est jamais réécrit"),
+                       N_("cité par %d morceaux — %s ; un morceau borne ses "
+                          "échantillons en trames et n'est jamais réécrit"))
                 % (len(songs), ", ".join(sorted(songs)[:2])))
             plan.skipped.append(edit)
             return
@@ -848,7 +858,9 @@ def plan_custom(sd: SDCard, lib: Library, rels: list[str],
     if depth:
         actions["depth"] = int(depth)
 
-    plan = FixPlan(title=tr("Traitement de %d échantillon(s)") % len(rels or []))
+    plan = FixPlan(title=counted(len(rels or []),
+                                 N_("Traitement de %d échantillon"),
+                                 N_("Traitement de %d échantillons")))
     if not actions or not rels:
         return plan
 
@@ -879,8 +891,13 @@ def plan_custom(sd: SDCard, lib: Library, rels: list[str],
         users = cited.get(norm_rel(rel))
         if users:
             edit.skipped = (
-                tr("cité par %d preset(s) ou kit(s) — %s ; le rognage décale le "
-                   "début du son et leurs bornes ne peuvent pas être recalées")
+                plural(len(users),
+                       N_("cité par %d preset ou kit — %s ; le rognage "
+                          "décale le début du son et ses bornes ne peuvent "
+                          "pas être recalées"),
+                       N_("cité par %d presets ou kits — %s ; le rognage "
+                          "décale le début du son et leurs bornes ne "
+                          "peuvent pas être recalées"))
                 % (len(users), ", ".join(sorted(users)[:2])))
             plan.skipped.append(edit)
             continue

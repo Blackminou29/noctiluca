@@ -5,7 +5,7 @@ TEXTS = {
     "Aucun clip choisi": "No clip chosen",
     "Choisissez une piste et un de ses clips":
         "Choose a track and one of its clips",
-    "%d mes.": "%d bar(s)",
+    "%d mes.": "%d bars",
 
     # Le rouleau
     "Force": "Velocity",
@@ -47,4 +47,6 @@ TEXTS = {
         "“%s”, %d bar — a click chooses the section",
     "« %s », %d mesures — un clic choisit la section":
         "“%s”, %d bars — a click chooses the section",
+    # Les messages comptés : le singulier et le pluriel.
+    "%d mesure": "%d bar",
 }

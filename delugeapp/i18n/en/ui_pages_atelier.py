@@ -162,8 +162,6 @@ TEXTS = {
     "La piste prend le son « %s » (%s).":
         "The track takes the sound “%s” (%s).",
     "%s de %s": "%s of %s",
-    "%d mes.": "%d bar(s)",
-    "%d note(s) sur %d mesure(s).": "%d note(s) over %d bar(s).",
     "Joué dans : %s.": "Played in: %s.",
     "Dans aucune section pour l'instant.": "In no section for now.",
     "Un clip vide ne se varie pas.": "An empty clip cannot be varied.",
@@ -189,7 +187,6 @@ TEXTS = {
     "Le clip s'est arrêté sur le Deluge.":
         "The clip has stopped on the Deluge.",
     "%d mesures, %s": "%d bars, %s",
-    "%d section(s) — %s, à %g BPM.": "%d section(s) — %s, at %g BPM.",
     "Nom de la section (elle reprend les clips de la section choisie) :":
         "Name of the section (it takes the clips of the chosen section):",
     "Refrain": "Chorus",
@@ -303,7 +300,6 @@ TEXTS = {
         "The “%s” kit is now the song's drums.",
     "Batterie": "Drums",
     "Retenus pour le morceau : %s.": "Kept for the song: %s.",
-    "%s — %d rangée(s).": "%s — %d row(s).",
     "Aucun kit de la carte : la batterie s'écoute en sons synthétisés. "
     "« Autre son » en bâtit un dans votre bibliothèque.":
         "No kit from the card: the drums play with synthesised sounds. "
@@ -348,10 +344,6 @@ TEXTS = {
         "then SONG).",
     "Exporter le morceau": "Export the song",
     "Export impossible : %s.": "Export failed: %s.",
-    "Morceau exporté : %s — %d piste(s), %d section(s), le nom des "
-    "sections en repères.":
-        "Song exported: %s — %d track(s), %d section(s), the section names "
-        "as markers.",
     "Style de jeu": "Playing style",
     # -- 10 novembre 2026 : brouillons, écoute en boucle, clips à la main -- #
     "Brouillons…": "Drafts…",
@@ -426,8 +418,6 @@ TEXTS = {
     "Le clip s'écoute avec les autres pistes du morceau.":
         "The clip plays with the song's other tracks.",
     "Le clip s'écoute seul.": "The clip plays alone.",
-    "Clip %s avec le morceau : « %s », %d mesure(s).":
-        "Clip %s with the song: “%s”, %d bar(s).",
     "Ce clip est vide : dessinez-y des notes.":
         "This clip is empty: draw some notes in it.",
     "Silence": "Silence",
@@ -475,16 +465,10 @@ TEXTS = {
     "Fichier MIDI (*.mid *.midi)": "MIDI file (*.mid *.midi)",
     "Fichier MIDI illisible : %s": "Unreadable MIDI file: %s",
     "Ce fichier MIDI n'a aucune note.": "This MIDI file has no note.",
-    "%s — %d note(s)": "%s — %d note(s)",
     "La piste du fichier à reprendre dans « %s » :":
         "The file's track to take into “%s”:",
     "clip MIDI importé": "imported MIDI clip",
     "Rien à importer : %s.": "Nothing to import: %s.",
-    "Clip %s : %d note(s) sur %d mesure(s), depuis %s.":
-        "Clip %s: %d note(s) over %d bar(s), from %s.",
-    "%d laissée(s) de côté : sans rôle de batterie, ou au-delà de seize "
-    "mesures.":
-        "%d left out: with no drum role, or beyond sixteen bars.",
     # Le morceau en audio
     "Fichier WAV (*.wav)": "WAV file (*.wav)",
     # L'automation d'un clip
@@ -504,10 +488,6 @@ TEXTS = {
     "montée du filtre": "filter build-up",
     "Aucun synthé ne joue dans cette section.":
         "No synth plays in this section.",
-    "« %s » : la coupure de %d synthé(s) s'ouvre sur toute la section — des "
-    "copies des clips, les autres sections gardent les leurs.":
-        "“%s”: the cutoff of %d synth(s) opens over the whole section — "
-        "copies of the clips, the other sections keep theirs.",
     "Sur votre Deluge, SYNC-SCALING n'est pas encore le bouton FILL : "
     "SETTINGS ▸ COMMUNITY FEATURES ▸ Sync Scaling Action ▸ Fill mode.":
         "On your Deluge, SYNC-SCALING is not the FILL button yet: SETTINGS ▸ "
@@ -585,8 +565,6 @@ TEXTS = {
     "Rien à faire entendre : cette section ne joue aucun clip.":
         "Nothing to play: this section plays no clip.",
     "Rendu de la proposition": "Rendering the suggestion",
-    "« %s » : « %s », %d mesure(s) — sur une copie, rien n'est changé.":
-        "“%s”: “%s”, %d bar(s) — on a copy, nothing is changed.",
     "correction du guide": "correction from the guide",
     "proposition du guide": "suggestion from the guide",
     "Le guide n'a pas pu l'appliquer : %s.":
@@ -599,12 +577,6 @@ TEXTS = {
     "souviendra pour les suivants.":
         "It's intended: the guide will not mention it again in this song, "
         "and will remember it for the next ones.",
-    "Morceau composé : %d piste(s), %d section(s), %s. Écoutez-le, retouchez "
-    "chaque piste, puis sa structure ; écrivez-le sur la carte à la dernière "
-    "étape.":
-        "Song composed: %d track(s), %d section(s), %s. Listen to it, edit "
-        "each track, then its structure; write it to the card at the last "
-        "step.",
     "Composez un morceau à l'étape Idée, ou partez d'un des vôtres.":
         "Compose a song at the Idea step, or start from one of yours.",
     " Elle joue dans « %s » ; les autres sections se règlent à l'étape "
@@ -645,12 +617,6 @@ TEXTS = {
     "Les %d plus récents ; « Ouvrir un morceau du Deluge… » montre les %d de "
     "la carte.":
         "The %d most recent; “Open a Deluge song…” shows the %d on the card.",
-    "« %s » est dans l'atelier : %d piste(s), %d clip(s), %d section(s). "
-    "Retouchez ses clips, ajoutez des pistes et des sections : l'étape "
-    "Sortir en écrit une nouvelle version, l'original reste tel quel.":
-        "“%s” is in the studio: %d track(s), %d clip(s), %d section(s). Edit "
-        "its clips, add tracks and sections: the Release step writes a new "
-        "version of it, the original stays as it is.",
     "Il part sur le Deluge par le câble quelques secondes après, ou à sa "
     "prochaine connexion.":
         "It goes to the Deluge over the cable a few seconds later, or at its "
@@ -858,7 +824,6 @@ TEXTS = {
         "Export stopped: the song is written (%s), its tracks in part.",
     "Morceau exporté : %s — %s LUFS, crête vraie %s dB.":
         "Song exported: %s — %s LUFS, true peak %s dB.",
-    "%d piste(s) à côté.": "%d track(s) next to it.",
     "Écrit : %s": "Written: %s",
     # Le guide aux étapes Mixer et Masteriser
     "proposition de mixage": "mixing suggestion",
@@ -887,4 +852,68 @@ TEXTS = {
     "revenant à cette étape.":
         "The mix has changed: without the compiled engine, I only measure it "
         "again when you come back to this step.",
+    # Les messages comptés : le singulier et le pluriel.
+    "« %s » : « %s », %d mesure — sur une copie, rien n'est changé.":
+        "“%s”: “%s”, %d bar — on a copy, nothing is changed.",
+    "« %s » : « %s », %d mesures — sur une copie, rien n'est changé.":
+        "“%s”: “%s”, %d bars — on a copy, nothing is changed.",
+    "Morceau composé : %s, %s, %s. Écoutez-le, retouchez chaque piste, puis "
+    "sa structure ; écrivez-le sur la carte à la dernière étape.":
+        "Song composed: %s, %s, %s. Listen to it, edit each track, then its "
+        "structure; write it to the card at the last step.",
+    "%d piste": "%d track",
+    "%d pistes": "%d tracks",
+    "%s — %d rangée.": "%s — %d row.",
+    "%s — %d rangées.": "%s — %d rows.",
+    "%d note sur %s.": "%d note over %s.",
+    "%d notes sur %s.": "%d notes over %s.",
+    "« %s » : la coupure de %d synthé s'ouvre sur toute la section — des "
+    "copies des clips, les autres sections gardent les leurs.":
+        "“%s”: the cutoff of %d synth opens over the whole section — copies "
+        "of the clips, the other sections keep theirs.",
+    "« %s » : la coupure de %d synthés s'ouvre sur toute la section — des "
+    "copies des clips, les autres sections gardent les leurs.":
+        "“%s”: the cutoff of %d synths opens over the whole section — copies "
+        "of the clips, the other sections keep theirs.",
+    "Clip %s avec le morceau : « %s », %d mesure.":
+        "Clip %s with the song: “%s”, %d bar.",
+    "Clip %s avec le morceau : « %s », %d mesures.":
+        "Clip %s with the song: “%s”, %d bars.",
+    "%s — %d note": "%s — %d note",
+    "%s — %d notes": "%s — %d notes",
+    "Clip %s : %d note sur %s, depuis %s.":
+        "Clip %s: %d note over %s, from %s.",
+    "Clip %s : %d notes sur %s, depuis %s.":
+        "Clip %s: %d notes over %s, from %s.",
+    "%d laissée de côté : sans rôle de batterie, ou au-delà de seize mesures.":
+        "%d left out: with no drum role, or beyond sixteen bars.",
+    "%d laissées de côté : sans rôle de batterie, ou au-delà de seize "
+    "mesures.":
+        "%d left out: with no drum role, or beyond sixteen bars.",
+    "%d section — %s, à %g BPM.": "%d section — %s, at %g BPM.",
+    "%d sections — %s, à %g BPM.": "%d sections — %s, at %g BPM.",
+    "« %s » est dans l'atelier : %s, %s, %s. Retouchez ses clips, ajoutez "
+    "des pistes et des sections : l'étape Sortir en écrit une nouvelle "
+    "version, l'original reste tel quel.":
+        "“%s” is in the studio: %s, %s, %s. Edit its clips, add tracks and "
+        "sections: the Release step writes a new version of it, the original "
+        "stays as it is.",
+    "%d clip": "%d clip",
+    "%d clips": "%d clips",
+    "Morceau exporté : %s — %s, %s, le nom des sections en repères.":
+        "Song exported: %s — %s, %s, the section names as markers.",
+    "%d piste à côté.": "%d track next to it.",
+    "%d pistes à côté.": "%d tracks next to it.",
+    # Les messages comptés : le singulier et le pluriel.
+    "%d mesure, %s": "%d bar, %s",
+    "« %s » : la copie, %d mesure, les mêmes clips. Changez-y ce qui doit "
+    "varier.":
+        "“%s”: the copy, %d bar, the same clips. Change in it whatever "
+        "should vary.",
+    "Écoute de la première mesure de « %s ».":
+        "Playing the first bar of “%s”.",
+    # Les messages comptés : le singulier et le pluriel.
+    "%d avec une condition : la machine ne la joue pas à chaque tour.":
+        "%d with a condition: the machine does not play it every loop.",
+    "%d mes.": "%d bars",
 }

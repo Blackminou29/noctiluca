@@ -57,8 +57,6 @@ TEXTS = {
     "Catégorie": "Category",
     "Moteur": "Engine",
     "Taille": "Size",
-    "%d preset(s) affiché(s)": "%d preset(s) shown",
-    "%d kit(s) affiché(s)": "%d kit(s) shown",
     "Fichier illisible : %s": "Unreadable file: %s",
     "Erreur": "Error",
     "Polyphonie": "Polyphony",
@@ -90,4 +88,9 @@ TEXTS = {
     "Duplication impossible : %s": "Duplication failed: %s",
     "Copie créée : %s": "Copy created: %s",
     "Utiliser dans l'atelier": "Use in the studio",
+    # Les messages comptés : le singulier et le pluriel.
+    "%d preset affiché": "%d preset shown",
+    "%d presets affichés": "%d presets shown",
+    "%d kit affiché": "%d kit shown",
+    "%d kits affichés": "%d kits shown",
 }

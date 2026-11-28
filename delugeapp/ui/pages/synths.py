@@ -36,7 +36,7 @@ from PyQt6.QtWidgets import (
 )
 
 from ...core.fixedpoint import to_display
-from ...i18n import N_, tr
+from ...i18n import N_, counted, tr
 from ..theme import PAD, category_color
 from ..widgets.common import (
     Card,
@@ -389,8 +389,10 @@ class SynthsPage(Page):
             self._model.set_rows(rows)
 
         self._count.setText(
-            (tr("%d preset(s) affiché(s)") if self.KIND == "synth"
-             else tr("%d kit(s) affiché(s)")) % len(rows))
+            counted(len(rows), N_("%d preset affiché"),
+                    N_("%d presets affichés")) if self.KIND == "synth"
+            else counted(len(rows), N_("%d kit affiché"),
+                         N_("%d kits affichés")))
 
     def _selected_row(self):
         if self._model is None or self._proxy is None:

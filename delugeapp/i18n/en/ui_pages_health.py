@@ -94,7 +94,6 @@ TEXTS = {
     "Réparable automatiquement": "Can be fixed automatically",
     "À corriger à la main": "To be fixed by hand",
     "Aucune anomalie détectée.": "No problem found.",
-    "… et %d autre(s)": "… and %d more",
     "À faire : %s": "To do: %s",
     "Rien à corriger": "Nothing to fix",
     "Cochez dans la liste les anomalies à corriger.":
@@ -110,14 +109,8 @@ TEXTS = {
     "Correction des fichiers…": "Fixing the files…",
     "Correction audio": "Audio fix",
     "Correction partielle": "Partial fix",
-    "%d fichier(s) corrigés, %d en échec :\n\n%s":
-        "%d file(s) fixed, %d failed:\n\n%s",
     "%s Originaux conservés dans %s.": "%s Originals kept in %s.",
     "Opérations partiellement effectuées": "Operations partly done",
-    "%d opération(s) réussie(s), %d en échec :\n\n%s":
-        "%d operation(s) succeeded, %d failed:\n\n%s",
-    "%d opération(s) effectuée(s), %d erreur(s).":
-        "%d operation(s) done, %d error(s).",
     "Aucun doublon confirmé à supprimer.": "No confirmed duplicate to delete.",
     "Suppression des doublons": "Deleting duplicates",
     "%d fichiers": "%d files",
@@ -126,15 +119,9 @@ TEXTS = {
     "Recherche de remplaçants": "Looking for replacements",
     "Aucun remplaçant trouvé.": "No replacement found.",
     "aucun": "none",
-    "%d remplaçant(s) de nom identique sur %d référence(s) cassée(s).":
-        "%d replacement(s) with an identical name for %d broken "
-        "reference(s).",
     "Aucune référence cassée ne peut être reliée automatiquement.":
         "No broken reference can be relinked automatically.",
     "Réparation des références": "Repairing references",
-    "%d échantillon(s), %s au total": "%d sample(s), %s in total",
-    "%d enregistrement(s) du Deluge laissé(s) en place":
-        "%d Deluge recording(s) left in place",
     "Aucun échantillon inutilisé.": "No unused sample.",
     "Archivage des échantillons inutilisés": "Archiving unused samples",
     "(archive)": "(archive)",
@@ -158,20 +145,9 @@ TEXTS = {
     "La carte est déjà identique à cette sauvegarde.":
         "The card is already identical to this backup.",
     "Restaurer la sauvegarde": "Restore the backup",
-    "%d fichier(s) de la carte vont être remplacés par ceux de la sauvegarde "
-    "du %s à %s.\n\nLes versions actuelles de ces fichiers seront d'abord "
-    "mises à l'abri dans une sauvegarde « avant restauration ».\n\nContinuer "
-    "?":
-        "%d file(s) on the card will be replaced by those of the backup of %s "
-        "at %s.\n\nThe current versions of these files will first be put in "
-        "safekeeping in a “before restore” backup.\n\nContinue?",
     "Restauration…": "Restoring…",
     "Restauration impossible : %s": "Restore failed: %s",
     "Restauration": "Restoring",
-    "%d fichier(s) restauré(s), %d erreur(s). Les versions remplacées sont "
-    "dans la sauvegarde « avant restauration ».":
-        "%d file(s) restored, %d error(s). The replaced versions are in the "
-        "“before restore” backup.",
     "Lancez d'abord une analyse.": "Run a scan first.",
     "Exporter le rapport de santé": "Export the health report",
     "sante-carte.html": "card-health.html",
@@ -179,4 +155,51 @@ TEXTS = {
     "Écriture impossible : %s": "Writing failed: %s",
     "Rapport enregistré : %s": "Report saved: %s",
     "%s : %s": "%s: %s",
+    # Les messages comptés : le singulier et le pluriel.
+    "… et %d autre": "… and %d more",
+    "… et %d autres": "… and %d more",
+    "%d fichier corrigé, %d en échec :\n\n%s":
+        "%d file fixed, %d failed:\n\n%s",
+    "%d fichiers corrigés, %d en échec :\n\n%s":
+        "%d files fixed, %d failed:\n\n%s",
+    "%d opération réussie, %d en échec :\n\n%s":
+        "%d operation succeeded, %d failed:\n\n%s",
+    "%d opérations réussies, %d en échec :\n\n%s":
+        "%d operations succeeded, %d failed:\n\n%s",
+    "%d opération effectuée": "%d operation done",
+    "%d opérations effectuées": "%d operations done",
+    "%d erreur": "%d error",
+    "%d erreurs": "%d errors",
+    "%d remplaçant de nom identique sur %s.":
+        "%d replacement with an identical name for %s.",
+    "%d remplaçants de nom identique sur %s.":
+        "%d replacements with an identical name for %s.",
+    "%d référence cassée": "%d broken reference",
+    "%d références cassées": "%d broken references",
+    "%d échantillon, %s au total": "%d sample, %s in total",
+    "%d échantillons, %s au total": "%d samples, %s in total",
+    "%d enregistrement du Deluge laissé en place":
+        "%d Deluge recording left in place",
+    "%d enregistrements du Deluge laissés en place":
+        "%d Deluge recordings left in place",
+    "%d fichier de la carte va être remplacé par celui de la sauvegarde du "
+    "%s à %s.\n\nSa version actuelle sera d'abord mise à l'abri dans une "
+    "sauvegarde « avant restauration ».\n\nContinuer ?":
+        "%d file on the card will be replaced by the one from the backup of "
+        "%s at %s.\n\nIts current version will first be put in safekeeping "
+        "in a “before restore” backup.\n\nContinue?",
+    "%d fichiers de la carte vont être remplacés par ceux de la sauvegarde "
+    "du %s à %s.\n\nLes versions actuelles de ces fichiers seront d'abord "
+    "mises à l'abri dans une sauvegarde « avant restauration ».\n\nContinuer "
+    "?":
+        "%d files on the card will be replaced by those of the backup of %s "
+        "at %s.\n\nThe current versions of these files will first be put in "
+        "safekeeping in a “before restore” backup.\n\nContinue?",
+    "%s, %s. Les versions remplacées sont dans la sauvegarde « avant "
+    "restauration ».":
+        "%s, %s. The replaced versions are in the “before restore” backup.",
+    "%d fichier restauré": "%d file restored",
+    "%d fichiers restaurés": "%d files restored",
+    # Les messages comptés : le singulier et le pluriel.
+    "%d fichier": "%d file",
 }

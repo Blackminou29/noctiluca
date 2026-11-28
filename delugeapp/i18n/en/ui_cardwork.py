@@ -2,8 +2,6 @@
 """Anglais de ``delugeapp/ui/cardwork.py``."""
 
 TEXTS = {
-    "%d fichier(s) attendent le Deluge (%s, %s par le câble)":
-        "%d file(s) waiting for the Deluge (%s, %s over the cable)",
     "Synchronisation avec le Deluge…": "Syncing with the Deluge…",
     "La carte du Deluge s'ouvre par USB : créez la copie de travail pour y "
     "travailler.":
@@ -28,13 +26,6 @@ TEXTS = {
     "connexion.":
         "The Deluge no longer answers: the sync will resume at its next "
         "connection.",
-    "%d reçu(s)": "%d received",
-    "%d envoyé(s)": "%d sent",
-    "%d changé(s) des deux côtés : les deux versions sont gardées":
-        "%d changed on both sides: both versions are kept",
-    "%d suppression(s) à confirmer (Réglages)":
-        "%d deletion(s) to confirm (Settings)",
-    "%d erreur(s) — voir le journal": "%d error(s) — see the log",
     "Deluge synchronisé : %s": "Deluge synced: %s",
     "Copie de travail à jour avec le Deluge.":
         "Working copy up to date with the Deluge.",
@@ -51,14 +42,6 @@ TEXTS = {
         "•  %d files taken from your backup (%s, local copy)",
     "•  %d fichiers reçus du Deluge par USB (%s, %s)":
         "•  %d files received from the Deluge over USB (%s, %s)",
-    "•  %d fichier(s) de musique dans votre sauvegarde mais pas sur la carte "
-    "— proposés juste après":
-        "•  %d music file(s) in your backup but not on the card — offered "
-        "right after",
-    "•  %d autre(s) fichier(s) de la sauvegarde, absents de la carte (ancien "
-    "firmware, anciens réglages) : laissés dans la sauvegarde":
-        "•  %d other file(s) from the backup, missing from the card (old "
-        "firmware, old settings): left in the backup",
     "Rien n'est écrit sur la carte, sauf la date des fichiers que le Deluge "
     "a enregistrés : elle permet de voir ce qu'il réécrira. Votre sauvegarde "
     "n'est que lue.":
@@ -83,8 +66,6 @@ TEXTS = {
     "Copie de travail de la carte": "Working copy of the card",
     "Copie de travail interrompue : relancez-la pour la terminer.":
         "Working copy interrupted: start it again to finish it.",
-    "Copie de travail créée avec %d erreur(s) — voir le journal.":
-        "Working copy created with %d error(s) — see the log.",
     "Copie de travail créée : l'application travaille désormais sur la carte "
     "du Deluge.":
         "Working copy created: the application now works on the Deluge's "
@@ -103,12 +84,6 @@ TEXTS = {
         "Comparing with the backup…",
     "La sauvegarde est déjà à jour.": "The backup is already up to date.",
     "Mettre à jour la sauvegarde": "Update the backup",
-    "Dans %s :\n\n•  %d fichiers ajoutés\n•  %d remplacés — l'ancienne "
-    "version est gardée à côté\n•  %d que la carte n'a plus : gardés\n\n%s à "
-    "copier. Rien n'est supprimé. Continuer ?":
-        "In %s:\n\n•  %d files added\n•  %d replaced — the old version is "
-        "kept alongside\n•  %d that the card no longer has: kept\n\n%s to "
-        "copy. Nothing is deleted. Continue?",
     "Mise à jour de la sauvegarde": "Updating the backup",
     "Sauvegarde mise à jour : %s.": "Backup updated: %s.",
     "Liste des fichiers du Deluge…": "Listing the Deluge's files…",
@@ -116,4 +91,62 @@ TEXTS = {
         "Listing the changed folders on the Deluge…",
     "le Deluge a été débranché": "the Deluge was unplugged",
     "Deluge : %d / %d — %s": "Deluge: %d / %d — %s",
+    # Les messages comptés : le singulier et le pluriel.
+    "%d fichier attend le Deluge (%s, %s par le câble)":
+        "%d file waiting for the Deluge (%s, %s over the cable)",
+    "%d fichiers attendent le Deluge (%s, %s par le câble)":
+        "%d files waiting for the Deluge (%s, %s over the cable)",
+    "%d reçu": "%d received",
+    "%d reçus": "%d received",
+    "%d envoyé": "%d sent",
+    "%d envoyés": "%d sent",
+    "%d changé des deux côtés : les deux versions sont gardées":
+        "%d changed on both sides: both versions are kept",
+    "%d changés des deux côtés : les deux versions sont gardées":
+        "%d changed on both sides: both versions are kept",
+    "%d suppression à confirmer (Réglages)":
+        "%d deletion to confirm (Settings)",
+    "%d suppressions à confirmer (Réglages)":
+        "%d deletions to confirm (Settings)",
+    "%d erreur — voir le journal": "%d error — see the log",
+    "%d erreurs — voir le journal": "%d errors — see the log",
+    "•  %d fichier de musique dans votre sauvegarde mais pas sur la carte — "
+    "proposé juste après":
+        "•  %d music file in your backup but not on the card — offered right "
+        "after",
+    "•  %d fichiers de musique dans votre sauvegarde mais pas sur la carte — "
+    "proposés juste après":
+        "•  %d music files in your backup but not on the card — offered "
+        "right after",
+    "•  %d autre fichier de la sauvegarde, absent de la carte (ancien "
+    "firmware, anciens réglages) : laissé dans la sauvegarde":
+        "•  %d other file from the backup, missing from the card (old "
+        "firmware, old settings): left in the backup",
+    "•  %d autres fichiers de la sauvegarde, absents de la carte (ancien "
+    "firmware, anciens réglages) : laissés dans la sauvegarde":
+        "•  %d other files from the backup, missing from the card (old "
+        "firmware, old settings): left in the backup",
+    "Copie de travail créée avec %d erreur — voir le journal.":
+        "Working copy created with %d error — see the log.",
+    "Copie de travail créée avec %d erreurs — voir le journal.":
+        "Working copy created with %d errors — see the log.",
+    # Les messages comptés : le singulier et le pluriel.
+    "•  %d fichier repris de votre sauvegarde (%s, copie locale)":
+        "•  %d file taken from your backup (%s, local copy)",
+    "•  %d fichier reçu du Deluge par USB (%s, %s)":
+        "•  %d file received from the Deluge over USB (%s, %s)",
+    "… et %d autre": "… and %d more",
+    "Dans %s :\n\n•  %s\n•  %s\n•  %s\n\n%s à copier. Rien n'est supprimé. "
+    "Continuer ?":
+        "In %s:\n\n•  %s\n•  %s\n•  %s\n\n%s to copy. Nothing is deleted. "
+        "Continue?",
+    "%d fichier ajouté": "%d file added",
+    "%d fichiers ajoutés": "%d files added",
+    "%d remplacé — l'ancienne version est gardée à côté":
+        "%d replaced — the old version is kept alongside",
+    "%d remplacés — l'ancienne version est gardée à côté":
+        "%d replaced — the old version is kept alongside",
+    "%d que la carte n'a plus : gardé": "%d that the card no longer has: kept",
+    "%d que la carte n'a plus : gardés":
+        "%d that the card no longer has: kept",
 }

@@ -99,6 +99,7 @@ MODULES: tuple[str, ...] = (
     "ui_rowsampledialog",
     "ui_sendfiles",
     "ui_songexport",
+    "ui_spaces",
     "ui_tasks",
     "ui_theme",
     "ui_widgets_atelierviews",

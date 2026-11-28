@@ -3,8 +3,8 @@
 <h1 align="center">Noctiluca</h1>
 
 <p align="center">
-  <b>Le compagnon de bureau du Synthstrom Deluge</b> : carte SD, création de sons, composition.<br>
-  <i>A desktop companion for the Synthstrom Deluge: SD card, sound design, composition.</i>
+  <b>Le compagnon de bureau du Synthstrom Deluge</b> : de la boucle au morceau fini, création de sons, carte SD.<br>
+  <i>A desktop companion for the Synthstrom Deluge: from the loop to the finished song, sound design, SD card.</i>
 </p>
 
 <p align="center">
@@ -13,15 +13,17 @@
   &nbsp;·&nbsp; <a href="https://ko-fi.com/frenchfries29">Soutenir · Support ☕</a>
 </p>
 
-![L'atelier : un morceau en cinq étapes, du style au Deluge](.github/captures/atelier-fr.png)
+![L'atelier : un morceau en six étapes, de l'idée au fichier fini, le guide à côté](.github/captures/atelier-fr.png)
 
-Application de bureau qui accompagne un **Synthstrom Deluge** : elle gère le
-contenu de la carte SD, range les échantillons et les presets, répare les
-références cassées, génère des presets de synthé et des kits, compose avec
-vous un morceau du premier son à l'arrangement, fait du PC le centre de
-votre installation — claviers, surfaces de contrôle, Deluge et DAW reliés
-par son hub MIDI —, et réunit les outils utiles au quotidien d'un producteur
-de musique électronique.
+Application de bureau qui accompagne un **Synthstrom Deluge**. Elle reprend
+la boucle que vous avez enregistrée sur la machine et la mène avec vous
+**jusqu'au morceau fini** — développé, structuré, mixé, masterisé — en six
+étapes, un **guide** à vos côtés : il lit le morceau, mesure le mélange, dit
+ce qui accroche et propose un geste, que vous écoutez avant de le garder.
+Elle génère aussi des presets de synthé et des kits, gère le contenu de la
+carte SD, range les échantillons, répare les références cassées, et fait du
+PC le centre de votre installation — claviers, surfaces de contrôle, Deluge
+et DAW reliés par son hub MIDI.
 
 Tout tient sur votre ordinateur : pas de serveur, pas de compte, pas d'accès
 réseau. L'application lit la carte montée par un lecteur SD ou par l'USB du
@@ -57,22 +59,25 @@ c'est ce qui finance les soirées passées à le faire grandir.
   <a href="https://ko-fi.com/frenchfries29"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Soutenir Noctiluca sur Ko-fi"></a>
 </p>
 
-| Créer un son | Par où commencer |
-|---|---|
-| ![Le générateur de sons](.github/captures/generator-fr.png) | ![L'accueil](.github/captures/dashboard-fr.png) |
+| Mixer avec le guide | Créer un son | Par où commencer |
+|---|---|---|
+| ![L'étape Mixer : la console, et les cinq points du guide](.github/captures/mixer-fr.png) | ![Le générateur de sons](.github/captures/generator-fr.png) | ![L'accueil : votre morceau et ses six étapes](.github/captures/dashboard-fr.png) |
 
 <a id="english"></a>
 
 ## In English
 
 Noctiluca is a free desktop application for the **Synthstrom Deluge**. It
-manages the SD card (samples, presets, kits, songs), repairs broken
-references, generates synth presets and drum kits by genre, composes a whole
-song with you in five steps and sends it to the Deluge, and bridges the Deluge
-with your DAW. Its **MIDI hub** puts your computer at the centre: your USB
-keyboards and control surfaces play the Deluge — the selected instrument or a
-given track —, alongside your DAW. Nothing leaves your computer, and nothing is
-written to the card without showing you the plan first.
+picks up a loop you recorded on the machine — or a song composed by genre —
+and takes it with you to a **finished track** in six steps: idea, develop,
+structure, mix, master, release. A **guide** reads the song at every step,
+measures the mix and suggests a move; you listen before you keep anything.
+It also generates synth presets and drum kits by genre, manages the SD card
+(samples, presets, kits, songs), repairs broken references, and bridges the
+Deluge with your DAW. Its **MIDI hub** puts your computer at the centre: your
+USB keyboards and control surfaces play the Deluge — the selected instrument
+or a given track —, alongside your DAW. Nothing leaves your computer, and
+nothing is written to the card without showing you the plan first.
 
 **Download** the file for your system from the
 [Releases page](https://github.com/Blackminou29/noctiluca/releases/latest):
@@ -87,9 +92,9 @@ block the app until you allow it in *System Settings ▸ Privacy & Security*.
 **Support**: Noctiluca is free and will stay free. If it helps you, you can
 [buy its author a coffee on Ko-fi](https://ko-fi.com/frenchfries29).
 
-| Studio | Generator |
-|---|---|
-| ![The studio](.github/captures/atelier-en.png) | ![The generator](.github/captures/generator-en.png) |
+| Studio | Mixing with the guide | Generator |
+|---|---|---|
+| ![The studio: a song in six steps, with its guide](.github/captures/atelier-en.png) | ![The Mix step: the console and the guide's five points](.github/captures/mixer-en.png) | ![The generator](.github/captures/generator-en.png) |
 
 ## Licence
 
@@ -194,61 +199,71 @@ vous indiquez le dossier, soit vous la laissez **chercher toute seule** sur
 les lecteurs branchés. Ensuite, **Analyser la carte** (`Ctrl+R`) remplit
 l'index, et tout le reste s'allume.
 
-À partir de là, l'**accueil** demande « Que voulez-vous faire ? » : créer un
-morceau, créer un son, continuer un morceau du Deluge, explorer vos sons.
-Dessous, un bandeau **« À faire maintenant »** donne une suggestion, la plus
+À partir de là, l'**accueil** montre **votre morceau** : son résumé, et le
+ruban des six étapes de l'atelier — un clic sur une étape y mène, *Reprendre*
+rouvre l'atelier où vous l'avez laissé. Sans morceau en cours, il propose les
+deux départs : **partir d'une boucle du Deluge**, ou **composer selon un
+genre**. Dessous, « Que voulez-vous faire ? » réunit les autres gestes — un
+nouveau morceau, continuer un morceau du Deluge, créer un son, explorer vos
+sons —, et un bandeau **« À faire maintenant »** donne une suggestion, la plus
 utile sur le moment, avec le bouton qui l'exécute. Pas de sauvegarde ? Il le
 dit avant de proposer autre chose. Des sons manquent à des presets ? Il mène
 directement à l'écran qui les retrouve.
 
 **Simple ou avancé.** Au premier démarrage, chaque page ne montre que
-l'essentiel, de quoi créer sans se perdre. L'interrupteur « Simple | Avancé »
-de la barre du haut (`Ctrl+E`) montre tout : graines, moteurs, accords un à
-un, groove, rythmes euclidiens, exports MIDI, traitements de fichiers.
+l'essentiel, de quoi créer sans se perdre. L'interrupteur « Simple | Avancé »,
+dans la barre d'état en bas de la fenêtre (`Ctrl+E`), montre tout : graines,
+moteurs, accords un à un, groove, rythmes euclidiens, exports MIDI,
+traitements de fichiers.
 
 **Chaque commande s'explique** : laissez la souris dessus une seconde. Les
 actions qui écrivent sur la carte le disent avant d'être cliquées.
 
-**Le manuel** est dans le menu *Aide* : `F1` l'ouvre au chapitre de la page
-affichée, *Premiers pas* sur un parcours guidé de dix minutes. Vingt-cinq
-chapitres en six parties — prise en main, créer, la bibliothèque, la carte,
-le Deluge branché, référence —, mis en page comme le *Guide du Deluge* : papier, Georgia,
-encadrés, figures et ouvertures de partie au treillis. Il se lit en français
-ou en anglais, se parcourt par son sommaire ou sa recherche (accents et
-majuscules ignorés), ouvre d'un clic la page dont il parle, et s'enregistre en
-PDF.
+**Le manuel** est dans le menu *Aide* et derrière le pad « ? » de la barre du
+haut : `F1` l'ouvre au chapitre de la page affichée, *Premiers pas* sur **le
+parcours, de la boucle au morceau fini**. Vingt-sept chapitres en sept
+parties — la prise en main, puis une partie par espace (l'accueil, l'atelier,
+les sons, le Deluge, les réglages), et la référence —, mis en page comme le
+*Guide du Deluge* : papier, Georgia, encadrés, figures et ouvertures de partie
+au treillis. Il se lit en français ou en anglais, se parcourt par son sommaire
+ou sa recherche (accents et majuscules ignorés), ouvre d'un clic la page dont
+il parle, et s'enregistre en PDF.
 
 ---
 
 ## Se repérer
 
 L'interface reprend le *Guide du Deluge* : la façade sombre de la machine,
-ses pads lumineux, son écran, et le treillis de circuits des ouvertures de
-partie.
+ses pads lumineux, son écran.
 
+- **Cinq espaces, dans une colonne de pads** à gauche, chacun avec son nom :
+  *Accueil* (l'accueil et le mémo), *Atelier*, *Sons* (presets, kits,
+  échantillons, générateur), *Deluge* (morceaux, santé de la carte, hub MIDI,
+  pont vers le DAW) et, en bas, *Réglages*. `Ctrl+1` à `Ctrl+5` les ouvrent ;
+  un espace se souvient de la dernière page qu'on y a regardée.
+- **Les pages d'un espace sont des onglets**, en tête de page : un pad par
+  page, à sa couleur, celui de la page affichée allumé ; `Alt+1` à `Alt+4`
+  passent de l'un à l'autre. À côté, la phrase qui dit à quoi sert la page,
+  puis ses actions.
 - **Chaque page a sa couleur**, prise dans les pads de la machine : ambre
-  pour l'accueil, rouge pour l'atelier, magenta pour le générateur, menthe
-  pour le mémo, cyan pour les échantillons, violet pour les presets, vert
-  pour les kits, bleu pour les morceaux, rose pour le DAW, citron vert pour
-  le hub MIDI, orange pour la santé, indigo pour
-  les réglages. Comme chaque partie du guide a la sienne, la page la
-  porte partout : son pad allumé dans la colonne de gauche, le filet
-  lumineux sous la barre du haut, l'en-tête et son treillis, le bouton
-  principal, les sélections, les onglets, les cases et les curseurs.
-- **La colonne de gauche est une rangée de pads**, dans l'ordre du travail :
-  l'accueil, puis *Créer* (atelier, générateur, mémo), *Bibliothèque*
-  (échantillons, presets, kits, morceaux), *Relier* (le pont vers le DAW, le
-  hub MIDI) et *La carte* (santé, réglages).
-  Éteints, les pads montrent leur couleur en veilleuse ; celui de la page
-  affichée s'allume. Le signe à droite est son raccourci (`Ctrl+1` à
-  `Ctrl+9`, `Ctrl+M` pour le hub MIDI, `Ctrl+0` pour la santé ; les réglages
-  ont `Ctrl+,`), et `Ctrl+B` réduit la colonne à ses pads.
-- **L'écran en haut** est celui du Deluge : la carte ouverte et ce qu'elle
-  contient. Chaque message de l'application y passe quelques secondes, et
-  défile s'il est trop long, comme sur la machine. Un clic mène aux réglages
-  de la carte.
-- **La pastille « Deluge »** s'allume en or quand la machine est branchée, en
-  vert quand elle est connectée ; verte, un clic ouvre *Deluge en direct*.
+  pour l'accueil, menthe pour le mémo, rouge pour l'atelier, violet pour les
+  presets, vert pour les kits, cyan pour les échantillons, magenta pour le
+  générateur, bleu pour les morceaux, orange pour la santé, citron vert pour
+  le hub MIDI, rose pour le DAW, indigo pour les réglages. La page la porte
+  partout : son onglet, le pad de son espace tant qu'elle est affichée, le
+  filet lumineux sous la barre du haut, le bouton principal, les sélections,
+  les cases et les curseurs.
+- **La barre du haut**, de gauche à droite : **le lecteur** — écouter et
+  arrêter ce que montre la page, comme `Espace` ; dans l'atelier, c'est celui
+  du morceau, avec la boucle, le tempo, le ton que le guide entend et la
+  position — ; **l'écran**, celui du Deluge : la carte ouverte, et chaque
+  message de l'application, qui y défile s'il est trop long ; **le niveau** de
+  ce qui sort, en voyants ; **la pastille du Deluge** — grise, « Deluge
+  détecté » en or, « Deluge connecté » en vert, et ce qui attend la carte
+  (« 3 à envoyer ») ; le pad **« ? »**, qui ouvre le manuel au chapitre de la
+  page ; et **« ≡ »**, le menu (`F10`).
+- **La barre d'état**, en bas : le dernier message, la pastille du hub MIDI,
+  l'interrupteur **Simple | Avancé**, l'espace libre.
 
 Un raccourci montre la couleur de **sa destination** — sur l'accueil, la
 porte « Créer un son » est magenta parce qu'elle mène au générateur, et le
@@ -256,8 +271,9 @@ bouton « Sauvegarder » du bandeau est orange parce qu'il mène à la page
 *Santé*, **directement sur l'onglet des sauvegardes**.
 
 Un bouton éteint attend quelque chose de vous : la plupart du temps, une
-ligne choisie dans la liste. Sur une fenêtre étroite, les boutons d'une page
-se replient sur leur icône ; laissez la souris dessus pour lire leur nom.
+ligne choisie dans la liste. Sur une fenêtre étroite, la barre du haut cède
+d'abord ses afficheurs, puis les boutons d'une page se replient sur leur
+icône ; laissez la souris dessus pour lire leur nom.
 
 La couleur choisie dans *Réglages → Apparence* est celle de la façade : la
 barre du haut, les menus, et les fenêtres ouvertes hors des pages.
@@ -400,27 +416,26 @@ branchements, et les rend à l'arrêt.
 
 ---
 
-## Les douze pages
+## Les cinq espaces
 
-| Page | Raccourci | À quoi elle sert |
-| --- | --- | --- |
-| **Accueil** | `Ctrl+1` | par où commencer — créer un morceau, un son, continuer un morceau du Deluge, explorer — et l'état de la carte et de la machine |
-| **Atelier** | `Ctrl+2` | composer un morceau en cinq étapes — style, sons, clips, structure, Deluge — puis l'écrire, le jouer sur le Deluge, ou compléter un des vôtres |
-| **Générateur** | `Ctrl+3` | créer des presets de synthé et des kits : par **genre musical** ou au hasard, avec écoute avant d'écrire, et les essayer aussitôt dans le morceau |
-| **Mémo** | `Ctrl+4` | gammes et accords, calculatrice de tempo et de mémoire, mixage harmonique, aide-mémoire du Deluge |
-| **Échantillons** | `Ctrl+5` | parcourir, écouter, filtrer les 1700+ échantillons ; tempo, tonalité et catégorie détectés ; étiquettes et notes ; **traitement par lot** (mono, normalisation, rééchantillonnage, fondus) |
-| **Presets** | `Ctrl+6` | inspecter les presets de synthé : oscillateurs, filtre, enveloppes, modulations, échantillons employés ; les utiliser dans l'atelier |
-| **Kits** | `Ctrl+7` | voir les kits pad par pad, repérer les pads muets ou cassés ; les utiliser dans l'atelier |
-| **Morceaux** | `Ctrl+8` | tempo, gamme, pistes et instruments de chaque morceau (**lecture seule**) ; l'écouter, clip par clip ou en entier ; l'ouvrir dans l'atelier ; export MIDI et rassemblement des dépendances |
-| **DAW** | `Ctrl+9` | le pont avec votre logiciel de musique, au choix : un morceau **vers le DAW** (set Ableton Live, MIDI, DAWproject, Reaper, pistes audio), un projet **depuis le DAW** (MIDI, set Ableton Live, DAWproject, Reaper) en nouveau morceau, ou **jouer ensemble** — le DAW joue les sons du Deluge, chaque piste sur son canal |
-| **Hub MIDI** | `Ctrl+M` | le PC au centre : claviers et surfaces de contrôle USB, Deluge et DAW reliés d'une grille de pads ; l'instrument sélectionné ou une piste du Deluge pour cible, octave, boutons appris, moniteur |
-| **Santé** | `Ctrl+0` | diagnostic complet, réparation guidée, rangement, sauvegarde |
-| **Réglages** | `Ctrl+,` | carte SD, audio, analyse, niveau de l'interface, apparence, sauvegardes |
+| Espace | Page | Raccourci | À quoi elle sert |
+| --- | --- | --- | --- |
+| **Accueil** `Ctrl+1` | **Accueil** | `Alt+1` | par où commencer — votre morceau et ses six étapes, un nouveau morceau, un son, explorer — et l'état de la carte et de la machine |
+| | **Mémo** | `Alt+2` | gammes et accords, calculatrice de tempo et de mémoire, mixage harmonique, aide-mémoire du Deluge |
+| **Atelier** `Ctrl+2` | **Atelier** | | le morceau, de l'idée au fichier fini, en six étapes — idée, développer, structurer, mixer, masteriser, sortir — avec le guide ; une boucle du Deluge menée au bout, ou un morceau composé selon un genre |
+| **Sons** `Ctrl+3` | **Presets** | `Alt+1` | inspecter les presets de synthé : oscillateurs, filtre, enveloppes, modulations, échantillons employés ; les utiliser dans l'atelier |
+| | **Kits** | `Alt+2` | voir les kits pad par pad, repérer les pads muets ou cassés ; les utiliser dans l'atelier |
+| | **Échantillons** | `Alt+3` | parcourir, écouter, filtrer les 1700+ échantillons ; tempo, tonalité et catégorie détectés ; étiquettes et notes ; **traitement par lot** (mono, normalisation, rééchantillonnage, fondus) |
+| | **Générateur** | `Alt+4`, `Ctrl+G` | créer des presets de synthé et des kits : par **genre musical** ou au hasard, avec écoute avant d'écrire, et les essayer aussitôt dans le morceau |
+| **Deluge** `Ctrl+4` | **Morceaux** | `Alt+1` | tempo, gamme, pistes et instruments de chaque morceau (**lecture seule**) ; l'écouter, clip par clip ou en entier ; l'ouvrir dans l'atelier ; export MIDI et rassemblement des dépendances |
+| | **Santé** | `Alt+2` | diagnostic complet, réparation guidée, rangement, sauvegarde |
+| | **Hub MIDI** | `Alt+3`, `Ctrl+M` | le PC au centre : claviers et surfaces de contrôle USB, Deluge et DAW reliés d'une grille de pads ; l'instrument sélectionné ou une piste du Deluge pour cible, octave, boutons appris, moniteur |
+| | **DAW** | `Alt+4` | le pont avec votre logiciel de musique, au choix : un morceau **vers le DAW** (set Ableton Live, MIDI, DAWproject, Reaper, pistes audio), un projet **depuis le DAW** (MIDI, set Ableton Live, DAWproject, Reaper) en nouveau morceau, ou **jouer ensemble** — le DAW joue les sons du Deluge, chaque piste sur son canal |
+| **Réglages** `Ctrl+5` | **Réglages** | `Ctrl+,` | carte SD, audio, analyse, niveau de l'interface, apparence, sauvegardes |
 
-Autres raccourcis : `Ctrl+M` hub MIDI, `Ctrl+N` nouveau morceau, `Ctrl+E` mode avancé, `Ctrl+R`
-analyser, `Ctrl+F` rechercher, `Ctrl+G` générateur, `Ctrl+O` choisir la
-carte, `Ctrl+B` replier la barre latérale, `Ctrl+,` réglages, `Espace`
-écouter, `F1` le manuel, `Ctrl+Q` quitter. La
+Autres raccourcis : `Ctrl+N` nouveau morceau, `Ctrl+E` mode avancé, `Ctrl+R`
+analyser, `Ctrl+F` le champ de recherche de la page, `Ctrl+O` choisir la
+carte, `F10` le menu, `Espace` écouter, `F1` le manuel, `Ctrl+Q` quitter. La
 liste complète est dans *Aide › Raccourcis clavier*.
 
 ---
@@ -586,8 +601,8 @@ page *Morceaux* ouvre un morceau dans l'atelier.
 
 | Où | Bouton | Ce que contient le morceau |
 |---|---|---|
-| Atelier › Deluge | **Écrire le morceau** | le morceau composé : une section du Deluge par section, leurs clips, leurs répétitions et l'arrangement |
-| Atelier › Deluge | **Compléter le morceau** | votre morceau octet pour octet, plus les pistes, clips et sections ajoutés — dans une nouvelle version |
+| Atelier › Sortir | **Écrire le morceau** | le morceau composé : une section du Deluge par section, leurs clips, leurs répétitions et l'arrangement, le mixage reporté sur la machine |
+| Atelier › Sortir, pour un morceau ouvert depuis la carte | **Écrire le morceau** | une nouvelle version : votre morceau octet pour octet, plus vos retouches et vos ajouts |
 | Échantillons › Découper | **Écrire en morceau** | le kit des tranches et un clip qui rejoue la boucle |
 
 Le nom est demandé, puis le plan s'affiche — fichier, instruments, clips,
@@ -611,63 +626,74 @@ le kit TR-808, envoyés par le câble, se chargent et jouent.
 
 ## Composer dans l'atelier
 
-La page **Atelier** tient ensemble, autour d'**un morceau** et d'**un
-style**, tout ce qui crée — du choix des sons à l'arrangement —, en **cinq
-étapes** qu'une barre montre en haut de la page et que *Étape précédente* et
-*Étape suivante* parcourent :
+L'**atelier** tient sur un écran, autour d'**un morceau**. En haut, le ruban
+de ses **six étapes** ; dessous, **le morceau, toujours en vue** — une rangée
+par piste, une colonne par section — ; puis **le plan de travail** de
+l'étape ; et, à droite, **le guide**.
 
-1. **Style** — un genre, une tonalité, un tempo, l'ambiance des accords (et,
-   en mode avancé, les accords un à un et les six curseurs du générateur,
-   communs à tous les synthés du morceau : c'est ce qui les fait sonner
-   ensemble). *Composer le morceau* le fabrique en une seconde. Chaque partie — batterie, basse,
-   accords, arpège, mélodie — joue sur un kit, un synthé du Deluge, une
-   **piste MIDI** vers un appareil extérieur ou une **piste CV** vers un
-   modulaire.
-2. **Sons** — un son par piste, et **huit variantes dans le style** : chacune
-   ne retire qu'un aspect (le filtre, les enveloppes, l'espace…) ou ne pousse
-   qu'un curseur (plus brillant, plus sale…). Plus sale, c'est le même son en
-   plus sale, pas un autre son. **Modifier le son…** ouvre l'éditeur :
-   oscillateurs, filtres, enveloppes, LFO, effets et modulations, chaque
-   réglage au cran de la machine et, dessous, ce qu'il vaut sur le Deluge
-   (« decay 13 · 1,8 s »). Le même éditeur s'ouvre depuis le Générateur.
-   Un **volume par piste** fait l'équilibre du morceau, et reste celui de
-   la piste quand elle change de son.
-3. **Clips** — un premier clip par piste, puis ses **variations** : rythme
-   décalé, autres notes, plus ou moins de notes, réponse, octave, fin de
-   phrase ; pour la batterie, ornements, roulement, cassure, demi-temps,
-   montée. Toujours dans la gamme, toujours parentes de l'original. La
-   batterie **se dessine au clic**, les notes d'un synthé aussi — tirer
-   donne sa longueur à une note, un clic droit sa force ; un clip se
-   duplique, se double, change d'octave, ou part de zéro. En mode avancé,
-   groove, rythmes euclidiens et style de jeu des accords et de la basse.
-4. **Structure** — une grille pistes × sections, la structure du genre en un
-   clic ; un clic droit choisit le clip d'une case, une section se duplique.
-5. **Deluge** — **Écrire le morceau** : un morceau neuf, sections et
-   arrangement compris, qui part sur la machine par le câble.
+1. **Idée** — deux portes. *Partir d'une boucle du Deluge* : les derniers
+   morceaux de la carte, ceux que vous venez d'enregistrer en tête ; le
+   morceau arrive avec ses sons. Ou *composer un modèle* : un genre, une
+   tonalité, un tempo, l'ambiance des accords, et *Composer le morceau* le
+   fabrique en une seconde. Chaque partie — batterie, basse, accords, arpège,
+   mélodie — joue sur un kit, un synthé du Deluge, une **piste MIDI** vers un
+   appareil extérieur ou une **piste CV** vers un modulaire.
+2. **Développer** — piste par piste. Ses **notes** : un premier clip, puis ses
+   **variations** — rythme décalé, autres notes, réponse, octave, fin de
+   phrase ; pour la batterie, ornements, roulement, cassure, montée —,
+   toujours dans la gamme, toujours parentes de l'original. La batterie **se
+   dessine au clic**, les notes d'un synthé aussi ; les notes portent les
+   conditions de la machine, un clip son automation. Son **son** : un autre
+   son, **huit variantes dans le style**, des retouches d'un pad (plus sombre,
+   plus sale…), et l'éditeur complet — chaque réglage au cran de la machine et,
+   dessous, ce qu'il vaut sur le Deluge (« decay 13 · 1,8 s »).
+3. **Structurer** — la grille pistes × sections ; la structure du genre en un
+   clic ; des sections qu'on ajoute, duplique, retire.
+4. **Mixer** — une console qui répond pendant l'écoute : par piste, le
+   niveau, la place, un égaliseur et son passe-haut, la compression et la
+   pompe, les envois vers la réverbération et l'écho ; et le spectre de ce que
+   chaque piste occupe. Le guide **mesure** le mélange et le tient en **cinq
+   points** : niveaux, place, grave, espace, marge.
+5. **Masteriser** — la destination (écoute en ligne à −14 LUFS, club,
+   dynamique), la mesure du morceau entier — niveau, crête vraie, plage —, la
+   couleur de la sortie (celle du Deluge, ou nette), le ton, la colle, la
+   largeur, un limiteur à crête vraie, un morceau de référence. Le guide tient
+   **trois points** : couleur, niveau, crêtes.
+6. **Sortir** — *Exporter le morceau fini…* écrit le fichier audio (WAV 24 ou
+   16 bits), son plan mesuré avant d'écrire ; *Écrire le morceau* le pose sur
+   la carte, sections et arrangement compris, le mixage reporté sur la
+   machine ; exports MIDI.
+
+**Le guide.** À chaque étape, il lit le morceau et relève ce qui accroche :
+une note hors du ton, une basse contre l'accord, un double déclenchement, une
+section d'une longueur inhabituelle, une basse qui se perd dans le mélange.
+Chaque constat a son verdict — sans doute une erreur, à écouter, ou voulu —
+et sa proposition, qu'on **écoute avant de garder** : « avec » contre « tel
+quel ». *C'est voulu* le fait taire sur ce point, et il s'en souvient. Il
+accompagne ; il ne décide pas.
 
 **Écouter en composant.** Un clip ou une section tourne **en boucle**, en
 mesure, une barre suivant la lecture ; le clip s'écoute seul ou **avec le
 morceau**. Devant chaque piste, un pad la fait taire ou l'isole, comme sur
 la machine. Et la boucle **suit vos gestes** : un coup dessiné, une piste
-coupée, un volume retouché s'entendent sans la relancer.
+coupée, un curseur de la console s'entendent sans la relancer.
 
 **Travailler en même temps que la machine.** *Jouer sur le Deluge* envoie un
 clip à la machine, dans le clip que suit MIDI Follow, calé sur sa mesure —
-en enregistrement, il s'y inscrit. *Ouvrir un morceau du Deluge…* ouvre un de vos
-morceaux (les derniers reçus du Deluge en tête) ; *Compléter le morceau* en
-écrit une **nouvelle version** (« Cool1 5 » après « Cool1 4 ») qui le
-contient **octet pour octet**, plus vos pistes, vos clips et vos sections :
-le fichier est relu et la preuve refaite avant d'écrire, et l'original n'est
-jamais touché.
+en enregistrement, il s'y inscrit. Un morceau ouvert depuis la carte ne se
+réécrit jamais : *Écrire le morceau* en écrit une **nouvelle version**
+(« Cool1 5 » après « Cool1 4 ») qui le contient **octet pour octet**, plus vos
+retouches, vos pistes, vos clips et vos sections — le fichier est relu et la
+preuve refaite avant d'écrire.
 
 **Rien ne se perd.** *Défaire* et *Refaire* (Ctrl+Z, Ctrl+Y) remontent chaque
 geste, jusqu'à un morceau recomposé ; les sons qu'« Autre son » a remplacés
 restent dans la liste des **sons essayés** ; le morceau en cours est gardé sur
 l'ordinateur et revient au lancement suivant. Chaque morceau remplacé ou écrit
 rejoint les **brouillons**, d'où il se rouvre tel quel — sons retouchés, clips,
-sections. Une version écrite par l'atelier et restée telle quelle peut être
-**remplacée** au lieu d'être numérotée — à votre demande, l'ancienne gardée
-dans `_BACKUP`.
+sections, réglages de la console. Une version écrite par l'atelier et restée
+telle quelle peut être **remplacée** au lieu d'être numérotée — à votre
+demande, l'ancienne gardée dans `_BACKUP`.
 
 ---
 
@@ -728,6 +754,11 @@ delugeapp/
     songwriter.py        écriture de morceaux du Deluge depuis les outils
     variation.py         variations d'un clip, dans la gamme et parentes
     atelier.py           le projet de l'atelier : style, pistes, clips, sections
+    guide/               le guide : ce qu'il lit, ses constats, ses propositions
+    mixer.py mixdsp.py   la console et le mastering : le moteur, les traitements
+    loudness.py          le niveau d'un morceau : LUFS, crête vraie, plage
+    mixanalysis.py       ce que le guide mesure du mélange
+    songpatch.py         retoucher un morceau de la carte dans une copie
     atelierstore.py      ses brouillons : les morceaux gardés sur l'ordinateur
     songinsert.py        compléter un morceau sans le réécrire, preuve à l'appui
     midiport.py          MIDI et SysEx par winmm, sans dépendance
@@ -747,7 +778,8 @@ delugeapp/
     updates.py           une version plus récente, téléchargée, vérifiée, installée
     firmware.py          préparer la carte pour un nouveau firmware (sans flasher)
   ui/
-    mainwindow.py        assemblage des douze pages, le hub vivant
+    mainwindow.py        la fenêtre : cinq espaces, douze pages, la barre du haut
+    spaces.py            les cinq espaces et leurs pages, sans Qt
     theme.py icons.py    identité graphique, icônes dessinées à la main
     art.py               treillis de circuits et pads du guide, au QPainter
     tasks.py             travaux longs hors du fil de l'interface
@@ -761,7 +793,8 @@ delugeapp/
     manuel.py            le manuel : lecture, mise en page du guide, fenêtre
     manuel_dessins.py    ses ouvertures de partie et ses figures, au QPainter
     pages/               une page par domaine
-    widgets/             façade (écran, pads de navigation), potentiomètre,
+    widgets/             façade (colonne des espaces, barre du haut, écran),
+                         studio (ruban, zones, guide), console, potentiomètre,
                          enveloppe, forme d'onde, pads, piano, baie du hub…
 tests/
   test_core.py           le format du Deluge, la bibliothèque, les audits
@@ -772,9 +805,12 @@ tests/
   test_daw.py            le pont vers les DAW
   aides_coeur.py         aides partagées par ces six fichiers
   test_ui.py             tests d'interface, dont ceux du manuel
-  test_i18n.py           30 tests de la traduction
-  test_atelier.py        107 tests de l'atelier, des variations, de l'insertion et de l'éditeur de son
-  test_hub.py            66 tests du hub MIDI
+  test_i18n.py           la traduction, et les messages qui comptent
+  test_atelier.py        l'atelier, les variations, l'insertion, l'éditeur de son
+  test_guide.py test_retouche.py     le guide du studio, la retouche d'un morceau
+  test_mixer.py test_mixdsp.py test_loudness.py test_mixguide.py
+                         la console, ses traitements, la mesure, les points du guide
+  test_hub.py            le hub MIDI
   deluge_simule.py       un Deluge simulé, qui répond comme la vraie machine
   ports_simules.py       des claviers et des sorties simulés, pour le hub
 SPEC.md                  contrat d'architecture : formats, règles, budgets
@@ -792,7 +828,7 @@ long part dans un fil séparé pour que la fenêtre reste vivante.
 python -m unittest discover -s tests
 ```
 
-1 561 tests, exécutés sur une vraie carte montée en lecture, et sur des copies
+2 597 tests, exécutés sur une vraie carte montée en lecture, et sur des copies
 jetables pour tout ce qui écrit. **Ils n'écrivent jamais dans vos réglages** :
 chaque module de test déplace la configuration dans un dossier temporaire
 avant d'importer quoi que ce soit, et un test vérifie que ce déplacement a

@@ -1,15 +1,18 @@
 # -*- coding: utf-8 -*-
-"""Fenêtre principale : assemble les dix pages.
+"""Fenêtre principale : assemble les douze pages, en cinq espaces.
 
-Barre latérale à gauche, en-tête en haut, pages au centre, barre d'état en
-bas. Les pages sont **créées au premier affichage** : en construire dix au
-démarrage allongerait le lancement sans que l'utilisateur en voie plus d'une.
+La colonne des cinq espaces à gauche, sur toute la hauteur ; à sa droite la
+barre du haut, puis la page ; la barre d'état en bas. Les pages sont
+**créées au premier affichage** : en construire douze au démarrage
+allongerait le lancement sans que l'utilisateur en voie plus d'une.
 
-La colonne range les pages **par intention**, et non par sorte de fichier :
-l'accueil, puis *créer* (l'atelier, le générateur, le mémo), puis la
-*bibliothèque* (échantillons, presets, kits, morceaux), enfin *la carte*
-(santé, réglages). La barre du haut porte la bascule « Simple | Avancé » :
-l'essentiel de chaque page, ou tout.
+Les pages sont rangées **par ce qu'on vient y faire** (:mod:`.spaces`) :
+l'accueil et son mémo ; l'atelier ; les sons (presets, kits, échantillons,
+générateur) ; le Deluge (ses morceaux, sa carte, ses branchements) ; les
+réglages. Chaque espace se souvient de la dernière page qu'on y a vue. La
+barre du haut porte le lecteur de la page affichée et son écran ; les menus
+sont derrière son pad « ≡ », et la bascule « Simple | Avancé » — l'essentiel
+de chaque page, ou tout — dans la barre d'état.
 
 Deux points qui ne sont pas de simples détails d'assemblage :
 
@@ -28,7 +31,7 @@ import logging
 from datetime import datetime
 from pathlib import Path
 
-from PyQt6.QtCore import QEvent, QSettings, Qt, QTimer
+from PyQt6.QtCore import QPoint, QSettings, Qt, QTimer
 from PyQt6.QtGui import QAction, QActionGroup, QIcon, QKeySequence
 from PyQt6.QtWidgets import (
     QApplication,
@@ -37,11 +40,9 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMainWindow,
-    QMenuBar,
+    QMenu,
     QMessageBox,
     QPushButton,
-    QSizePolicy,
-    QSpacerItem,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -51,8 +52,9 @@ from .. import __version__
 from .. import i18n
 from ..config import APP_NAME, AppContext
 from ..core import sdcard as sdmod
-from ..i18n import LANGUAGES, N_, decimal, integer, tr, untranslated
-from . import icons, tasks
+from ..i18n import (LANGUAGES, N_, decimal, integer, plural, tr,
+                    untranslated)
+from . import icons, spaces, tasks
 from .theme import (
     GOLD,
     GREY,
@@ -62,56 +64,44 @@ from .theme import (
     apply_theme,
     page_color,
 )
-from .widgets.chrome import (DropVeil, LedButton, LedStrip, LevelSwitch,
-                             NavPad, OledDisplay, RailGroup, Wordmark)
-from .widgets.common import BusyBar, SearchBar, human_size
+from .widgets.chrome import (Backdrop, DelugePill, DropVeil, LedStrip,
+                             LevelSwitch, OutputMeter, PadButton, SpacePad,
+                             TopDeck, Wordmark)
+from .widgets.common import BusyBar, PadEmblem, human_size
 
 log = logging.getLogger(__name__)
 
-#: Largeurs de la barre latérale, dépliée et repliée. 212 px : le pad, le
-#: libellé en gras de la page choisie (« Tableau de bord ») et le chiffre de
-#: son raccourci tiennent sans troncature.
-RAIL_WIDE = 212
-RAIL_NARROW = 64
+#: Largeur de la colonne : celle d'un pad d'espace et de son nom. Elle ne
+#: se replie plus — cinq pads n'ont pas besoin de 212 px.
+RAIL_WIDTH = 64
 
-#: Hauteur de la barre du haut : celle de l'écran OLED et de ses marges.
-TOPBAR_HEIGHT = 56
+#: Hauteur de la barre du haut : celle de la maquette validée.
+TOPBAR_HEIGHT = 58
 
-#: Largeurs de fenêtre sous lesquelles la barre du haut se resserre : la
-#: recherche et l'écran rétrécissent, « POUR DELUGE » et l'étiquette du
-#: Deluge s'effacent. Mesuré : à 980 px, tout tient sans que les menus
-#: passent dans le débordement.
-TOPBAR_MEDIUM = 1360
-TOPBAR_NARROW = 1180
-
-#: Ce que l'écran et la recherche peuvent céder aux menus, au plus : en
-#: deçà, le nom de la carte et le mot cherché ne se lisent plus.
-HEADER_SCREEN_MIN = 150
-HEADER_SEARCH_MIN = 110
-#: Marge gardée en plus : le style arrondit les largeurs des boutons.
-HEADER_SLACK = 8
+#: Les paliers de la barre du haut, de 0 — tout tient — au plus serré : ce
+#: qu'elle cède à chacun est dit par :meth:`MainWindow._set_tier`.
+HEADER_TIERS = 5
 
 #: Clés de persistance de la géométrie et de la page courante.
 _GEOMETRY_KEY = "window/geometry"
 _STATE_KEY = "window/state"
 _PAGE_KEY = "window/page"
-_RAIL_KEY = "window/rail"
+#: La dernière page vue de chaque espace (``sons=Kits;deluge=Health``).
+_SPACES_KEY = "window/spaces"
 
 
 def _page_classes():
-    """Les douze pages, dans l'ordre de la barre latérale.
+    """Les douze pages, dans l'ordre des espaces (:data:`.spaces.PAGES`).
 
     Importées ici et non au niveau du module : chaque page tire ses propres
     dépendances, et les charger toutes à l'import ralentirait le démarrage
     sans raison.
 
-    L'ordre suit l'intention, pas la sorte de fichier : on part de
-    l'accueil ; on crée (un morceau dans l'atelier, un son dans le
-    générateur, le mémo sous la main) ; on puise dans sa bibliothèque ; on
-    relie le Deluge au reste — le DAW, qui emporte et rapporte les
-    morceaux, puis le hub MIDI, qui fait jouer ensemble claviers, machine et
-    DAW ; on prend soin de la carte. Les clés internes ne changent pas :
-    l'aide, le manuel et les adresses ``Page#Partie`` les citent.
+    L'ordre est celui des cinq espaces et de leurs onglets : l'accueil et
+    le mémo ; l'atelier ; les presets, les kits, les échantillons, le
+    générateur ; les morceaux, la santé de la carte, le hub MIDI, le DAW ;
+    les réglages. Les clés internes ne changent pas : l'aide, le manuel et
+    les adresses ``Page#Partie`` les citent.
     """
     from .pages.atelier import AtelierPage
     from .pages.dashboard import DashboardPage
@@ -126,39 +116,19 @@ def _page_classes():
     from .pages.synths import SynthsPage
     from .pages.toolbox import ToolboxPage
 
-    return (DashboardPage, AtelierPage, GeneratorPage, ToolboxPage,
-            SamplesPage, SynthsPage, KitsPage, SongsPage, DawPage, HubPage,
-            HealthPage, SettingsPage)
+    classes = {_short_name(classe): classe for classe in (
+        AtelierPage, DashboardPage, DawPage, GeneratorPage, HealthPage,
+        HubPage, KitsPage, SamplesPage, SettingsPage, SongsPage, SynthsPage,
+        ToolboxPage)}
+    return tuple(classes[cle] for cle in spaces.PAGES)
 
 
-def _page_marks(classes) -> dict[str, str]:
-    """La touche du raccourci de chaque page, à joindre à ``Ctrl+``.
-
-    Une page qui a sa lettre (``SHORTCUT`` : « M » pour le hub MIDI) la
-    garde ; les autres prennent les chiffres dans l'ordre de la colonne —
-    ``1`` à ``9``, puis ``0`` pour la dixième, la santé — et la dernière,
-    les Réglages, la virgule. Le hub est arrivé après les autres : sa
-    lettre laisse à chacune le chiffre qu'elle avait.
-    """
-    marques: dict[str, str] = {}
-    rang = 0
-    for classe in classes:
-        lettre = str(getattr(classe, "SHORTCUT", "") or "")
-        if lettre:
-            marques[_short_name(classe)] = lettre
-            continue
-        rang += 1
-        marques[_short_name(classe)] = str(rang % 10) if rang <= 10 else ","
-    return marques
-
-
-#: Le titre de chaque groupe de la colonne, posé avant sa première page.
-RAIL_GROUPS: dict[str, str] = {
-    "Atelier": N_("Créer"),
-    "Samples": N_("Bibliothèque"),
-    "Daw": N_("Relier"),
-    "Health": N_("La carte"),
-}
+def _page_letters(classes) -> dict[str, str]:
+    """La lettre du raccourci des pages qui en ont une, à joindre à
+    ``Ctrl+`` (``SHORTCUT`` : « M » pour le hub MIDI). Les chiffres, eux,
+    vont aux espaces : ``Ctrl+1`` à ``Ctrl+5``."""
+    return {_short_name(classe): str(classe.SHORTCUT)
+            for classe in classes if getattr(classe, "SHORTCUT", "")}
 
 
 #: La question du redémarrage, par (langue choisie, langue de la phrase).
@@ -212,11 +182,18 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.ctx = ctx
         self._pages: dict[str, object] = {}
-        self._buttons: dict[str, QPushButton] = {}
         self._classes = {_short_name(c): c for c in _page_classes()}
-        #: La touche du raccourci de chaque page (``Ctrl+`` devant).
-        self._marks = _page_marks(self._classes.values())
-        self._rail_wide = True
+        #: La lettre du raccourci des pages qui en ont une (``Ctrl+M``).
+        self._letters = _page_letters(self._classes.values())
+        #: La dernière page vue de chaque espace : y revenir la rouvre.
+        self._space_page: dict[str, str] = {}
+        #: La dernière liste de « Sons » qu'on a regardée : Ctrl+F y mène
+        #: depuis une page qui n'a rien à chercher.
+        self._last_searchable = self.SEARCHABLE[0]
+        #: Le lecteur que chaque page visitée offre à la barre du haut, par
+        #: clé de page ; ``None`` : elle n'en a pas, le lecteur commun la
+        #: sert.
+        self._page_decks: dict[str, QWidget | None] = {}
         #: Le Deluge était-il là au dernier battement ? ``None`` tant qu'on
         #: n'a pas encore regardé, pour ne pas annoncer une « apparition »
         #: au démarrage alors qu'il était déjà branché.
@@ -248,20 +225,22 @@ class MainWindow(QMainWindow):
         self.resize(1360, 860)
         self.setMinimumSize(980, 640)
 
-        central = QWidget(self)
-        outer = QVBoxLayout(central)
+        # La colonne court sur toute la hauteur ; la barre du haut et la
+        # page sont à sa droite. Derrière, le fond de la fenêtre et sa
+        # lueur, à la couleur de la page.
+        central = Backdrop(self)
+        outer = QHBoxLayout(central)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
-        # La barre de menus vit **dans** la barre du haut : une seule bande
-        # de façade, au lieu d'une barre de menus Windows posée sur un
-        # bandeau. :meth:`menuBar` la rend, comme Qt le ferait.
-        self._menubar = QMenuBar()
-        outer.addWidget(self._build_header())
+        outer.addWidget(self._build_rail())
 
-        body = QHBoxLayout()
+        body = QVBoxLayout()
         body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(0)
-        body.addWidget(self._build_rail())
+        # Le menu de l'application, que le pad « ≡ » de la barre du haut
+        # ouvre (:meth:`main_menu`) : plus de barre de menus.
+        self._menu = QMenu(self)
+        body.addWidget(self._build_header())
 
         self._stack = QStackedWidget(self)
         body.addWidget(self._stack, 1)
@@ -318,76 +297,98 @@ class MainWindow(QMainWindow):
 
     # -- en-tête ------------------------------------------------------------ #
 
-    def menuBar(self) -> QMenuBar:  # noqa: N802 - API Qt
-        """La barre de menus, logée dans la barre du haut.
+    def main_menu(self) -> QMenu:
+        """Le menu de l'application — Fichier, Édition, Outils, Langue,
+        Aide —, que le pad « ≡ » de la barre du haut ouvre.
 
-        Qt la placerait sur sa propre ligne, au-dessus de tout : une bande
-        grise de plus, et l'allure d'un logiciel de bureautique. Elle est
-        ici un élément de la façade, entre le logotype et l'écran.
+        Il n'y a plus de barre de menus : en ligne, les cinq prenaient
+        330 px de la barre du haut. Mesuré avant de les cacher : une barre
+        de menus qu'on ne montre pas perd ses raccourcis ; chaque action à
+        raccourci est donc aussi une action de la fenêtre
+        (:meth:`_add_action`).
         """
-        return self._menubar
+        return self._menu
+
+    def _open_menu(self) -> None:
+        """Ouvre le menu sous son pad, calé sur son bord droit."""
+        pad = self._menu_button
+        largeur = self._menu.sizeHint().width()
+        self._menu.popup(pad.mapToGlobal(
+            QPoint(pad.width() - largeur, pad.height() + 6)))
 
     def _build_header(self) -> QWidget:
+        """La barre du haut : le nom ; le lecteur de la page et son écran ;
+        puis, à droite, le niveau de sortie, la pastille du Deluge, l'aide
+        et le menu."""
         host = QFrame(self)
         host.setObjectName("Header")
         host.setFixedHeight(TOPBAR_HEIGHT)
+        self._header = host
         row = QHBoxLayout(host)
-        row.setContentsMargins(12, 0, 12, 0)
-        # 6 et non 8 : seize pixels gagnés à 980 px, où la bascule du niveau
-        # « ADVANCED », en anglais, poussait le menu Aide dans le débordement.
-        row.setSpacing(6)
+        row.setContentsMargins(14, 0, 12, 0)
+        row.setSpacing(10)
         self._header_row = row
+        #: Le palier de la barre : 0 quand tout tient, 4 au plus serré.
+        self._tier = 0
 
         self._wordmark = Wordmark(host)
         row.addWidget(self._wordmark)
-        row.addSpacing(6)
-        row.addWidget(self._menubar, 0, Qt.AlignmentFlag.AlignVCenter)
-        row.addStretch(1)
 
-        # L'écran du Deluge : la carte ouverte, et les messages de la barre
-        # d'état en surimpression. Un clic mène aux réglages de la carte.
-        self._card_button = OledDisplay(host)
+        # Le lecteur commun : écouter et arrêter ce que montre la page, et
+        # l'écran du Deluge — la carte ouverte, et les messages de la barre
+        # d'état en surimpression. Un clic sur l'écran mène aux réglages de
+        # la carte.
+        self._deck = TopDeck(host)
+        self._play_button = self._deck.pill.play_button
+        self._play_button.setAccessibleName(tr("Écouter"))
+        self._play_button.clicked.connect(
+            lambda _c=False: self._safely(self.play_page))
+        self._stop_button = self._deck.pill.stop_button
+        self._stop_button.setAccessibleName(tr("Arrêter"))
+        self._stop_button.setToolTip(
+            tr("Arrêter : coupe l'écoute en cours  (Espace)"))
+        self._stop_button.clicked.connect(
+            lambda _c=False: self._safely(self.stop_playback))
+        self._card_button = self._deck.display
         self._card_button.setToolTip(
             tr("Emplacement de la carte — cliquez pour le changer"))
         self._card_button.clicked.connect(
             lambda: self.go_to("Settings"))
-        row.addWidget(self._card_button)
+        row.addWidget(self._deck)
+        #: Le lecteur que la barre montre : le commun, ou celui de la page
+        #: affichée quand elle en a un (:meth:`_host_deck`).
+        self._current_deck: QWidget = self._deck
+        row.addStretch(1)
 
-        # Pastille du Deluge : éteinte tant qu'il n'est pas là, or quand il
-        # est détecté, verte et rayonnante dès qu'il est connecté. C'est la
-        # première chose qu'on regarde quand on vient de brancher un câble.
-        self._deluge_chip = LedButton("midi", "Deluge", host)
+        # Le niveau de sortie : ce qui sort de l'application, quelle que
+        # soit la page — et, dans l'atelier, sa valeur en LUFS
+        # (:meth:`_follow_output`).
+        self._meter = OutputMeter(host)
+        row.addWidget(self._meter)
+
+        # Pastille du Deluge : grise tant qu'il n'est pas là, or quand il
+        # est détecté, verte et rayonnante dès qu'il est connecté — et ce
+        # qui attend la carte. C'est la première chose qu'on regarde quand
+        # on vient de brancher un câble.
+        self._deluge_chip = DelugePill(host)
         self._deluge_chip.clicked.connect(self.guard_deluge_chip)
         row.addWidget(self._deluge_chip)
 
-        self._search = SearchBar(tr("Rechercher partout…"))
-        self._search.setFixedWidth(240)
-        self._search.searchChanged.connect(self._global_search)
-        row.addWidget(self._search)
-
-        # « Analyser » était le bouton le plus visible de l'application, et
-        # le moins utile depuis que l'index se tient à jour tout seul (au
-        # démarrage, après chaque échange avec le Deluge). Il vit désormais
-        # sur l'accueil, dans le menu Fichier et sous Ctrl+R ; sa place va à
-        # la bascule du niveau : l'essentiel de chaque page, ou tout.
-        self._level_switch = LevelSwitch(host)
-        self._level_switch.setChecked(self.ctx.settings.advanced)
-        self._level_switch.setToolTip(
-            tr("Simple : l'essentiel de chaque page. Avancé : tous les "
-               "réglages et toutes les commandes  (Ctrl+E)"))
-        self._level_switch.set_accent(self.ctx.settings.theme_accent or GOLD)
-        self._level_switch.clicked.connect(
-            lambda checked=False: self._safely(
-                lambda: self.set_interface_level(
-                    "avance" if checked else "simple")))
-        row.addWidget(self._level_switch)
-
-        # La touche PLAY de la machine : ronde, verte et rayonnante pendant
-        # une lecture.
-        self._play_button = LedButton("play", "", host)
-        self._play_button.setToolTip(tr("Écouter ou arrêter  (Espace)"))
-        self._play_button.clicked.connect(self.toggle_play)
-        row.addWidget(self._play_button)
+        # L'aide et le menu : deux pads, toujours là.
+        self._help_button = PadButton("help", parent=host)
+        self._help_button.setAccessibleName(tr("Aide"))
+        self._help_button.setToolTip(
+            tr("Le manuel, au chapitre de la page affichée  (F1)"))
+        self._help_button.clicked.connect(
+            lambda _c=False: self._safely(self.open_manual))
+        row.addWidget(self._help_button)
+        self._menu_button = PadButton("menu", parent=host)
+        self._menu_button.setAccessibleName(tr("Menu"))
+        self._menu_button.setToolTip(
+            tr("Menu : fichier, édition, outils, langue, aide  (F10)"))
+        self._menu_button.clicked.connect(
+            lambda _c=False: self._safely(self._open_menu))
+        row.addWidget(self._menu_button)
 
         # Le filet lumineux sous la barre, à la couleur de la page affichée :
         # un repère permanent de « où suis-je », visible même du coin de
@@ -401,63 +402,108 @@ class MainWindow(QMainWindow):
         colonne.addWidget(self._accent_strip)
         return conteneur
 
+    def current_deck(self):
+        """Le lecteur que la barre du haut montre : celui de la page
+        affichée, ou le commun."""
+        return self._current_deck
+
+    def _host_deck(self, key: str, page) -> None:
+        """Montre dans la barre du haut le lecteur de la page ``key`` : le
+        sien, logé à sa première visite — l'atelier y met sa barre du
+        morceau —, ou le commun. Un lecteur qui ne se donne pas laisse le
+        commun en place, et la page garde le sien."""
+        if key not in self._page_decks:
+            lecteur = None
+            try:
+                lecteur = page.top_deck()
+                if lecteur is not None:
+                    # Il se met en tenue avant de quitter sa page : s'il ne
+                    # le sait pas, il y reste.
+                    lecteur.set_docked(True)
+                    self._header_row.insertWidget(
+                        self._header_row.indexOf(self._deck) + 1, lecteur)
+            except Exception:  # noqa: BLE001 - le lecteur commun suffit
+                log.exception("lecteur de la page %s non logé", key)
+                lecteur = None
+            self._page_decks[key] = lecteur
+        affiche = self._page_decks[key] or self._deck
+        for lecteur in (self._deck, *self._page_decks.values()):
+            if lecteur is not None:
+                lecteur.setVisible(lecteur is affiche)
+        if affiche is not self._current_deck:
+            self._current_deck = affiche
+            self._fit_header(self.width())
+
+    def _flash(self, message: str) -> None:
+        """Chaque message de la barre d'état passe sur l'écran du lecteur
+        affiché, comme sur celui de la machine."""
+        self.current_deck().flash(message)
+
+    def header_tier(self) -> int:
+        """Le palier de la barre du haut : 0 quand tout tient, 4 au plus
+        serré."""
+        return self._tier
+
+    def _set_tier(self, tier: int) -> None:
+        """Ce que la barre cède à chaque palier, dans l'ordre : le nom
+        (palier 2) ; le texte du niveau de sortie, et ce que la pastille
+        dit de ce qui attend la carte (palier 3) ; puis le mot de la
+        pastille (palier 4). Le lecteur affiché cède le reste — sa part du
+        palier, d'abord (ses afficheurs, dès le palier 1), puis la largeur
+        de son écran."""
+        self._tier = int(tier)
+        self._wordmark.setVisible(tier < 2)
+        self._meter.set_compact(tier >= 3)
+        self._deluge_chip.set_compact(max(0, tier - 2))
+        self.current_deck().set_tier(tier)
+
     def _fit_header(self, largeur: int) -> None:
-        """Resserre la barre du haut quand la fenêtre rétrécit.
+        """Fait tenir la barre du haut dans une fenêtre de ``largeur`` px.
 
-        Mesuré : à 980 px, la barre complète demandait 1 100 px et ses menus
-        passaient dans un débordement « » ». L'écran et la recherche
-        rétrécissent, « POUR DELUGE » et l'étiquette « DELUGE » s'effacent ;
-        tout revient en élargissant.
-
-        Les menus passent avant l'écran et la recherche, qui leur cèdent ce
-        qu'il faut. La largeur des menus dépend de la langue : avec le menu
-        Langue, il manquait 56 px en français à 980 px, et 20 px encore à
-        1 360 px — « Aide » sortait de la barre sans que rien ne le montre.
+        Les paliers se calculent sur ce que la barre **demande**, dans la
+        langue affichée, et non sur des largeurs de fenêtre écrites
+        d'avance : le premier qui tient est le bon, et tout revient en
+        élargissant. L'écran du lecteur prend ensuite la place qui reste,
+        dans ses limites.
         """
         try:
-            if largeur >= TOPBAR_MEDIUM:
-                ecran, recherche, compact, legende = 330, 240, False, True
-            elif largeur >= TOPBAR_NARROW:
-                ecran, recherche, compact, legende = 260, 200, False, False
-            else:
-                ecran, recherche, compact, legende = 196, 150, True, False
-            self._wordmark.set_compact(compact)
-            self._deluge_chip.set_caption_visible(legende)
-            self._level_switch.set_compact(compact)
-            manque = self._header_demand(ecran, recherche) - int(largeur)
-            if manque > 0:
-                # Moitié chacun, dans la limite de ce qui reste lisible.
-                cede_ecran = min(manque - manque // 2, ecran - HEADER_SCREEN_MIN)
-                ecran -= cede_ecran
-                recherche -= min(manque - cede_ecran,
-                                 recherche - HEADER_SEARCH_MIN)
-            self._card_button.set_preferred_width(ecran)
-            self._search.setFixedWidth(recherche)
+            dispo = int(largeur) - RAIL_WIDTH
+            besoin = 0
+            for palier in range(HEADER_TIERS):
+                self._set_tier(palier)
+                besoin = self._header_demand()
+                if besoin <= dispo:
+                    break
+            lecteur = self.current_deck()
+            lecteur.set_screen_width(
+                lecteur.SCREEN_MIN + max(0, dispo - besoin))
         except Exception as exc:       # noqa: BLE001 - un ajustement ne casse rien
             log.debug("barre du haut non ajustée : %s", exc)
 
-    def _header_demand(self, ecran: int, recherche: int) -> int:
-        """Largeur que demande la barre du haut, écran et recherche à ces
-        largeurs, menus entiers."""
+    def _header_demand(self) -> int:
+        """Largeur que demande la barre du haut au palier en cours, l'écran
+        du lecteur au plus étroit."""
         row = self._header_row
         marges = row.contentsMargins()
-        total = marges.left() + marges.right() + HEADER_SLACK
-        elements = 0
+        total = marges.left() + marges.right()
+        pieces = 0
         for index in range(row.count()):
-            element = row.itemAt(index)
-            widget = element.widget()
-            if widget is None:
-                total += element.sizeHint().width()
-            elif widget.isHidden():
+            piece = row.itemAt(index)
+            widget = piece.widget()
+            # Le ressort ne compte pas : ni largeur, ni écart de plus
+            # (mesuré contre ce que la disposition demande elle-même).
+            if widget is None or widget.isHidden():
                 continue
-            elif widget is self._card_button:
-                total += ecran
-            elif widget is self._search:
-                total += recherche
+            if widget is self.current_deck():
+                total += widget.min_width()
             else:
-                total += widget.sizeHint().width()
-            elements += 1
-        return total + row.spacing() * max(0, elements - 1)
+                # Ce que la disposition lui garde au moins — pas ce que la
+                # pièce annonce : une pièce tracée à la main et de taille
+                # fixe n'annonce pas toujours la sienne (la pastille et son
+                # étiquette : 94 px d'écart, mesurés).
+                total += piece.minimumSize().width()
+            pieces += 1
+        return total + row.spacing() * max(0, pieces - 1)
 
     def resizeEvent(self, event) -> None:  # noqa: N802 - API Qt
         super().resizeEvent(event)
@@ -491,26 +537,50 @@ class MainWindow(QMainWindow):
         self.go_to("Settings")
 
     def _refresh_deluge_chip(self) -> None:
-        """Couleur et infobulle de la pastille, selon ce qui est branché."""
+        """Le point, le mot et l'infobulle de la pastille, selon ce qui est
+        branché — et ce qui attend la carte."""
         from ..core import midiport
 
+        pastille = self._deluge_chip
         if not midiport.available():
-            self._deluge_chip.setVisible(False)
+            pastille.setVisible(False)
             return
 
         lien = self.ctx.link
         connecte = bool(lien is not None and lien.is_connected)
         detecte = midiport.find("out") is not None
-        self._deluge_chip.setVisible(True)
+        pastille.setVisible(True)
 
         if connecte:
-            teinte, etat = PAD_GREEN, self._chip_details(lien)
+            teinte, mot = PAD_GREEN, tr("Deluge connecté")
+            etat = self._chip_details(lien)
         elif detecte:
-            teinte, etat = GOLD, tr("détecté — cliquez pour connecter")
+            teinte, mot = GOLD, tr("Deluge détecté")
+            etat = tr("détecté — cliquez pour connecter")
         else:
-            teinte, etat = GREY, tr("absent")
-        self._deluge_chip.set_state(teinte, connecte or detecte)
-        self._deluge_chip.setToolTip(tr("Deluge %s") % etat)
+            teinte, mot, etat = GREY, "Deluge", tr("absent")
+        largeur = pastille.sizeHint().width()
+        pastille.set_state(teinte, connecte or detecte)
+        pastille.set_label(mot)
+        pastille.set_detail(self._chip_waiting())
+        pastille.setAccessibleName(mot)
+        pastille.setToolTip(tr("Deluge %s") % etat)
+        if pastille.sizeHint().width() != largeur:
+            # Son mot a changé de longueur : la barre revoit ses paliers.
+            self._fit_header(self.width())
+
+    def _chip_waiting(self) -> str:
+        """Ce qui attend la carte, pour la pastille : l'échange en cours, ou
+        les fichiers de la copie de travail que le Deluge n'a pas encore —
+        ou rien."""
+        travail = getattr(self, "card_work", None)
+        if travail is None:
+            return ""
+        if travail.busy:
+            return tr("synchronisation…")
+        if travail.pending and travail.working_on_copy():
+            return tr("%d à envoyer") % len(travail.pending)
+        return ""
 
     def _poll_midi(self) -> None:
         """Surveille l'apparition et la disparition de la machine.
@@ -669,6 +739,7 @@ class MainWindow(QMainWindow):
 
     def _card_work_changed(self) -> None:
         self._refresh_header()
+        self._refresh_deluge_chip()
         for cle, methode in (("Settings", "_refresh_work"),
                              ("Dashboard", "refresh_exchanges")):
             page = self._pages.get(cle)
@@ -819,123 +890,50 @@ class MainWindow(QMainWindow):
         self._live_window.activateWindow()
 
 
-    # -- barre latérale ----------------------------------------------------- #
+    # -- la colonne des espaces ---------------------------------------------- #
 
     def _build_rail(self) -> QWidget:
+        """La colonne : l'emblème, puis un pad par espace — les réglages
+        en bas. Elle court sur toute la hauteur de la fenêtre, et garde
+        toujours la largeur de ses pads."""
         self._rail = QFrame(self)
         self._rail.setObjectName("Sidebar")
-        self._rail.setFixedWidth(RAIL_WIDE)
+        self._rail.setFixedWidth(RAIL_WIDTH)
 
         column = QVBoxLayout(self._rail)
-        column.setContentsMargins(4, 10, 8, 8)
-        column.setSpacing(2)
-        #: Les titres de groupe, que le repli réduit à un filet.
-        self._rail_groups: list[RailGroup] = []
-        #: Les cales posées avant chaque titre, et la hauteur que la colonne
-        #: demande à son aise : trop basse, elle se resserre
-        #: (:meth:`_fit_rail`).
-        self._rail_gaps: list[QSpacerItem] = []
-        self._rail_dense = False
-        self._rail_demand = 0
+        column.setContentsMargins(0, 0, 0, 8)
+        column.setSpacing(4)
 
-        for key, cls in self._classes.items():
-            groupe = RAIL_GROUPS.get(key)
-            if groupe:
-                titre = RailGroup(tr(groupe), self._rail)
-                cale = QSpacerItem(0, 4, QSizePolicy.Policy.Minimum,
-                                   QSizePolicy.Policy.Fixed)
-                column.addItem(cale)
-                self._rail_gaps.append(cale)
-                column.addWidget(titre)
-                self._rail_groups.append(titre)
-            # Chaque page est un pad de sa couleur : éteint, il la montre
-            # en veilleuse ; choisi, il s'allume. La colonne devient une
-            # rangée de pads de la machine, et l'on repère une destination à
-            # la teinte avant même d'avoir lu l'étiquette. Le chiffre — ou
-            # la lettre — est celui du raccourci ; la virgule des Réglages
-            # ne s'affiche pas.
-            marque = self._marks[key]
-            button = NavPad(tr(cls.TITLE), cls.ICON, page_color(key),
-                            None if marque == "," else marque, self._rail)
-            button.setToolTip("%s  (Ctrl+%s)" % (tr(cls.TITLE), marque))
-            button.setProperty("navColor", page_color(key))
-            button.clicked.connect(
-                lambda _c=False, k=key: self.go_to(k))
-            column.addWidget(button)
-            self._buttons[key] = button
+        # L'emblème du guide, à la hauteur de la barre du haut. Il scintille
+        # tant qu'un son joue (:meth:`_tick`), comme la noctiluque quand
+        # l'eau bouge ; au repos il ne bouge pas.
+        self._emblem = PadEmblem(GOLD, "", 36, self._rail, animated=False)
+        column.addWidget(self._emblem, 0, Qt.AlignmentFlag.AlignHCenter)
+        column.addSpacing(6)
 
-        column.addStretch(1)
-
-        self._fold_button = QPushButton("  " + tr("Replier"), self._rail)
-        self._fold_button.setObjectName("NavButton")
-        self._fold_button.setIcon(icons.icon("chevron-left", GREY, 14))
-        self._fold_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._fold_button.setToolTip(
-            tr("Réduire la colonne à ses pads, pour donner la place aux "
-               "listes  (Ctrl+B)"))
-        self._fold_button.clicked.connect(self.toggle_rail)
-        column.addWidget(self._fold_button)
-        self._rail.installEventFilter(self)
+        #: Le pad de chaque espace, par sa clé.
+        self._space_pads: dict[str, SpacePad] = {}
+        for espace in spaces.SPACES:
+            if espace is spaces.SPACES[-1]:
+                column.addStretch(1)
+            pad = SpacePad(tr(espace.title), espace.icon, self._rail)
+            pad.setToolTip("%s — %s  (Ctrl+%s)" % (
+                tr(espace.title), tr(espace.hint), spaces.mark(espace.key)))
+            pad.clicked.connect(
+                lambda _c=False, k=espace.key: self._safely(
+                    lambda: self.open_space(k)))
+            column.addWidget(pad)
+            self._space_pads[espace.key] = pad
         return self._rail
-
-    def eventFilter(self, objet, evenement) -> bool:  # noqa: N802 - API Qt
-        if objet is getattr(self, "_rail", None) \
-                and evenement.type() == QEvent.Type.Resize:
-            try:
-                self._fit_rail()
-            except Exception as exc:    # noqa: BLE001 - un décor ne casse rien
-                log.debug("colonne non ajustée : %s", exc)
-        return super().eventFilter(objet, evenement)
-
-    def _fit_rail(self) -> None:
-        """Resserre la colonne quand la fenêtre est trop basse pour elle.
-
-        Douze pads de 40 pixels et quatre titres demandent 640 pixels ; une
-        fenêtre de 640 n'en laisse que 556 à la colonne (mesuré le
-        12 novembre 2026). Qt écrasait alors tout en proportion. Les pads
-        passent à 32 pixels et les cales s'effacent — 552 pixels —, et
-        retrouvent leur aise dès que la place revient.
-        """
-        disposition = self._rail.layout()
-        if not self._rail_dense:
-            self._rail_demand = disposition.minimumSize().height()
-        dense = self._rail.height() < self._rail_demand
-        if dense == self._rail_dense:
-            return
-        self._rail_dense = dense
-        for bouton in self._buttons.values():
-            bouton.setFixedHeight(NavPad.DENSE if dense else NavPad.HAUTEUR)
-        for cale in self._rail_gaps:
-            cale.changeSize(0, 0 if dense else 4, QSizePolicy.Policy.Minimum,
-                            QSizePolicy.Policy.Fixed)
-        disposition.invalidate()
-
-    def toggle_rail(self) -> None:
-        """Replie ou déplie la barre latérale."""
-        self._rail_wide = not self._rail_wide
-        self._rail.setFixedWidth(RAIL_WIDE if self._rail_wide
-                                 else RAIL_NARROW)
-        for key, button in self._buttons.items():
-            cls = self._classes[key]
-            button.setText("  " + tr(cls.TITLE) if self._rail_wide else "")
-        for titre in self._rail_groups:
-            titre.set_compact(not self._rail_wide)
-        self._fold_button.setText("  " + tr("Replier") if self._rail_wide
-                                  else "")
-        self._fold_button.setIcon(
-            icons.icon("chevron-left" if self._rail_wide else "chevron-right",
-                       GREY, 14))
-        self._fold_button.setToolTip(
-            tr("Réduire la colonne à ses pads, pour donner la place aux "
-               "listes  (Ctrl+B)") if self._rail_wide else
-            tr("Déplier la colonne et ses étiquettes  (Ctrl+B)"))
 
     # -- barre d'état ------------------------------------------------------- #
 
     def _tint_header(self, teinte: str) -> None:
-        """Teinte le filet lumineux à la couleur de la page affichée."""
+        """Teinte le filet lumineux et la lueur du fond à la couleur de la
+        page affichée."""
         try:
             self._accent_strip.set_color(teinte)
+            self.centralWidget().set_color(teinte)
         except Exception as exc:        # noqa: BLE001 - simple décor
             log.debug("teinte d'en-tête impossible : %s", exc)
 
@@ -963,13 +961,28 @@ class MainWindow(QMainWindow):
         self._playing.setFixedWidth(90)
         bar.addPermanentWidget(self._playing)
 
+        # La bascule du niveau : l'essentiel de chaque page, ou tout. Elle
+        # était dans la barre du haut ; elle reste visible ici, sans rien y
+        # prendre au lecteur.
+        self._level_switch = LevelSwitch(height=22)
+        self._level_switch.setChecked(self.ctx.settings.advanced)
+        self._level_switch.setToolTip(
+            tr("Simple : l'essentiel de chaque page. Avancé : tous les "
+               "réglages et toutes les commandes  (Ctrl+E)"))
+        self._level_switch.set_accent(self.ctx.settings.theme_accent or GOLD)
+        self._level_switch.clicked.connect(
+            lambda checked=False: self._safely(
+                lambda: self.set_interface_level(
+                    "avance" if checked else "simple")))
+        bar.addPermanentWidget(self._level_switch)
+
         self._space = QLabel("")
         bar.addPermanentWidget(self._space)
 
         # Comme la machine affiche ses messages en surimpression sur son
         # écran, l'écran de la barre du haut reprend chaque message de la
         # barre d'état quelques secondes : on le lit là où l'on regarde.
-        bar.messageChanged.connect(self._card_button.flash)
+        bar.messageChanged.connect(self._flash)
 
         # L'indicateur de lecture et l'espace libre se rafraîchissent seuls.
         self._ticker = QTimer(self)
@@ -984,6 +997,14 @@ class MainWindow(QMainWindow):
         self._link_timer.setInterval(40)
         self._link_timer.timeout.connect(self._service_link)
         self._link_timer.start()
+
+        # Le niveau de sortie suit le lecteur vingt fois par seconde ; tant
+        # qu'aucun voyant ne change — et d'abord quand rien ne joue —, rien
+        # ne se retrace.
+        self._meter_timer = QTimer(self)
+        self._meter_timer.setInterval(50)
+        self._meter_timer.timeout.connect(self._follow_output)
+        self._meter_timer.start()
 
         # La carte reste dans le Deluge : la copie de travail se tient à son
         # image (firmware 1.3, par USB). Les pages l'interrogent par le
@@ -1016,9 +1037,9 @@ class MainWindow(QMainWindow):
                 self.statusBar().showMessage(
                     tr("Rien ne s'entend : %s.") % player.silence_reason(),
                     15000)
-            self._play_button.set_icon_name("stop" if playing else "play")
-            self._play_button.set_state(PAD_GREEN if playing else GREY,
-                                        playing)
+            # L'emblème de la colonne scintille tant qu'un son joue.
+            self._emblem.set_animated(playing)
+            self._refresh_transport()
 
             busy = tasks.active_count()
             self._progress.setVisible(busy > 0)
@@ -1033,6 +1054,24 @@ class MainWindow(QMainWindow):
         except Exception as exc:  # noqa: BLE001 - un indicateur ne casse rien
             log.debug("barre d'état : %s", exc)
 
+    def _follow_output(self) -> None:
+        """Le niveau de sortie suit ce que le lecteur vient de sortir, et
+        la valeur que la page affichée en dit — l'atelier, le niveau court
+        de ce que joue son moteur ; les autres, rien. Sans lecteur, ou s'il
+        ne répond pas, les voyants retombent."""
+        niveaux, valeur = (0.0, 0.0), ""
+        try:
+            lire = getattr(self.ctx.player, "output_levels", None)
+            if callable(lire):
+                niveaux = lire()
+            page = self._pages.get(self._current_key())
+            if page is not None:
+                valeur = page.output_reading()
+        except Exception as exc:  # noqa: BLE001 - un indicateur ne casse rien
+            log.debug("niveau de sortie non suivi : %s", exc)
+        self._meter.set_levels(*niveaux)
+        self._meter.set_reading(valeur)
+
     def _card_counts(self) -> str:
         """Le contenu de la carte en une ligne d'écran, ou rien."""
         try:
@@ -1041,11 +1080,16 @@ class MainWindow(QMainWindow):
             log.debug("statistiques indisponibles : %s", exc)
             return ""
         morceaux = []
-        for cle, nom in (("samples", N_("sons")), ("synths", N_("presets")),
-                         ("kits", N_("kits")), ("songs", N_("morceaux"))):
+        # « 1 morceau », « 56 morceaux » : chaque mot suit son compte.
+        for cle, un, plusieurs in (
+                ("samples", N_("son"), N_("sons")),
+                ("synths", N_("preset"), N_("presets")),
+                ("kits", N_("kit"), N_("kits")),
+                ("songs", N_("morceau"), N_("morceaux"))):
             valeur = int((stats or {}).get(cle, 0) or 0)
             if valeur:
-                morceaux.append("%s %s" % (integer(valeur), tr(nom)))
+                morceaux.append("%s %s" % (integer(valeur),
+                                           plural(valeur, un, plusieurs)))
         return " · ".join(morceaux)
 
     def _refresh_header(self) -> None:
@@ -1121,7 +1165,7 @@ class MainWindow(QMainWindow):
     # -- menus et raccourcis ------------------------------------------------ #
 
     def _build_menus(self) -> None:
-        bar = self.menuBar()
+        bar = self.main_menu()
 
         file_menu = bar.addMenu(tr("&Fichier"))
         self._add_action(file_menu, tr("Choisir la carte…"), self._choose_card,
@@ -1167,8 +1211,6 @@ class MainWindow(QMainWindow):
             tools_menu, tr("Mode avancé"), self.toggle_level, "Ctrl+E")
         self._level_action.setCheckable(True)
         self._level_action.setChecked(self.ctx.settings.advanced)
-        self._add_action(tools_menu, tr("Replier la barre latérale"),
-                         self.toggle_rail, "Ctrl+B")
 
         self._build_language_menu(bar)
 
@@ -1215,6 +1257,9 @@ class MainWindow(QMainWindow):
         action = QAction(label, self)
         if shortcut:
             action.setShortcut(QKeySequence(shortcut))
+            # Le menu ne se montre qu'ouvert : pour que le raccourci vaille
+            # menu fermé, l'action est aussi celle de la fenêtre.
+            self.addAction(action)
         action.triggered.connect(lambda _checked=False: self._safely(slot))
         menu.addAction(action)
         return action
@@ -1229,15 +1274,28 @@ class MainWindow(QMainWindow):
                 tr("Action impossible : voir le journal."), 8000)
 
     def _build_shortcuts(self) -> None:
-        """``Ctrl+1`` à ``Ctrl+0`` et ``Ctrl+M`` pour les pages, ``Espace``
-        pour l'écoute. ``Ctrl+,``, celui des Réglages, est dans le menu
-        Édition."""
-        for key in self._classes:
-            marque = self._marks[key]
-            if marque == ",":
-                continue
+        """``Ctrl+1`` à ``Ctrl+5`` pour les espaces, ``Alt+1`` à ``Alt+4``
+        pour les onglets de l'espace affiché, ``Ctrl+M`` pour le hub MIDI,
+        ``Espace`` pour l'écoute, ``F10`` pour le menu. ``Ctrl+,``, l'autre
+        raccourci des Réglages, est dans le menu Édition."""
+        for espace in spaces.SPACES:
             action = QAction(self)
-            action.setShortcut(QKeySequence(f"Ctrl+{marque}"))
+            action.setShortcut(
+                QKeySequence("Ctrl+%s" % spaces.mark(espace.key)))
+            action.triggered.connect(
+                lambda _c=False, k=espace.key: self._safely(
+                    lambda: self.open_space(k)))
+            self.addAction(action)
+        for rang in range(max(len(e.pages) for e in spaces.SPACES)):
+            action = QAction(self)
+            action.setShortcut(QKeySequence("Alt+%d" % (rang + 1)))
+            action.triggered.connect(
+                lambda _c=False, r=rang: self._safely(
+                    lambda: self.open_tab(r)))
+            self.addAction(action)
+        for key, lettre in self._letters.items():
+            action = QAction(self)
+            action.setShortcut(QKeySequence(f"Ctrl+{lettre}"))
             action.triggered.connect(
                 lambda _c=False, k=key: self.go_to(k))
             self.addAction(action)
@@ -1246,6 +1304,12 @@ class MainWindow(QMainWindow):
         play.setShortcut(QKeySequence(Qt.Key.Key_Space))
         play.triggered.connect(lambda _c=False: self._safely(self.toggle_play))
         self.addAction(play)
+
+        # F10, la touche des menus : elle ouvre celui de l'application.
+        menu = QAction(self)
+        menu.setShortcut(QKeySequence(Qt.Key.Key_F10))
+        menu.triggered.connect(lambda _c=False: self._safely(self._open_menu))
+        self.addAction(menu)
 
     # -- navigation --------------------------------------------------------- #
 
@@ -1276,11 +1340,21 @@ class MainWindow(QMainWindow):
         deja_affichee = (self._stack.currentWidget() is page
                          and page.isVisible())
         self._stack.setCurrentWidget(page)
-        for name, button in self._buttons.items():
-            # Le pad de la page s'allume, les autres retombent en veilleuse :
-            # on sait où l'on est sans avoir à comparer neuf icônes.
-            button.setChecked(name == key)
+        espace = spaces.space_of(key)
+        if espace is not None:
+            self._space_page[espace.key] = key
+        for cle, pad in self._space_pads.items():
+            # Le pad de l'espace s'allume, à la couleur de la page qu'on y
+            # montre ; les autres s'éteignent.
+            affiche = espace is not None and cle == espace.key
+            if affiche:
+                pad.set_color(page_color(key))
+            pad.setChecked(affiche)
         self._tint_header(page_color(key))
+        if key in self.SEARCHABLE:
+            self._last_searchable = key
+        self._host_deck(key, page)
+        self._refresh_transport()
         if deja_affichee:
             try:
                 page.refresh()
@@ -1290,6 +1364,33 @@ class MainWindow(QMainWindow):
             self._safely(lambda: self._offer_tempo(page))
         if partie:
             self._safely(lambda: page.focus_on(partie))
+
+    def open_space(self, key: str) -> None:
+        """Affiche un espace (``"sons"``) : la dernière page qu'on y a vue,
+        sa première à défaut. Redemandé alors qu'il est affiché, il revient
+        à sa première page — d'une page qui n'a pas su se construire, et
+        n'a donc pas d'onglets, on retrouve ainsi les autres. Une clé
+        inconnue ne fait rien."""
+        espace = spaces.space(key)
+        if espace is None:
+            log.debug("espace inconnu : %r", key)
+            return
+        page = self._space_page.get(espace.key)
+        if page not in espace.pages or self.current_space() == espace.key:
+            page = espace.pages[0]
+        self.go_to(page)
+
+    def open_tab(self, index: int) -> None:
+        """Affiche la page de rang ``index`` (0 en tête) dans l'espace
+        affiché ; rien si l'espace n'en a pas autant."""
+        espace = spaces.space(self.current_space())
+        if espace is not None and 0 <= int(index) < len(espace.pages):
+            self.go_to(espace.pages[int(index)])
+
+    def current_space(self) -> str:
+        """La clé de l'espace de la page affichée (``"sons"``), ou rien."""
+        espace = spaces.space_of(self._current_key())
+        return espace.key if espace is not None else ""
 
     def _offer_tempo(self, page) -> None:
         """Une page ouverte pendant que la machine joue prend son tempo.
@@ -1407,7 +1508,7 @@ class MainWindow(QMainWindow):
     def set_interface_level(self, level: str) -> None:
         """« simple » ou « avance » : retenu, puis appliqué à toutes les pages.
 
-        La bascule de la barre du haut, le menu et les réglages disent tous
+        La bascule de la barre d'état, le menu et les réglages disent tous
         trois le même état ; seules les pages déjà bâties se réarrangent, les
         autres liront le niveau à leur premier affichage.
         """
@@ -1491,45 +1592,97 @@ class MainWindow(QMainWindow):
         if callable(starter):
             starter(full=bool(full))
 
+    #: Ce qu'une page offre à l'écoute, du plus parlant au plus brut : son
+    #: écoute à elle, celle de sa rangée, sa lecture. Seules comptent celles
+    #: qui s'appellent sans argument (:meth:`_page_listener`) : sur les
+    #: pages Kits et Générateur, ``_play`` attend un son — [Espace]
+    #: l'appelait telle quelle, et n'y faisait rien.
+    LISTENERS = ("_listen", "_listen_row", "_play")
+
+    def _page_listener(self):
+        """La méthode d'écoute de la page affichée, ou rien : la première
+        de :data:`LISTENERS` qui s'appelle sans argument."""
+        from .pages.base import _arite
+
+        page = self._stack.currentWidget()
+        for name in self.LISTENERS:
+            action = getattr(page, name, None)
+            # Zéro argument — ou autant qu'on veut.
+            if callable(action) and not _arite(action):
+                return action
+        return None
+
+    def _refresh_transport(self) -> None:
+        """La touche d'écoute de la barre du haut est allumée quand la page
+        a quelque chose à faire entendre, éteinte — et le dit — sinon."""
+        ecoutable = self._page_listener() is not None
+        self._play_button.setEnabled(ecoutable)
+        self._play_button.setToolTip(
+            tr("Écouter ce que montre la page  (Espace)") if ecoutable
+            else tr("Rien à écouter sur cette page"))
+
+    def play_page(self) -> None:
+        """Lance l'écoute de la page affichée : sa sélection, son clip, son
+        morceau. (Sans lecteur audio, chaque page sait déjà ne rien
+        faire.)"""
+        action = self._page_listener()
+        if action is None:
+            return
+        try:
+            action()
+        except Exception:  # noqa: BLE001
+            log.exception("écoute impossible")
+
+    def stop_playback(self) -> None:
+        """Arrête ce qui joue — et ce que l'atelier s'apprêtait à faire
+        entendre : d'une autre page aussi, son écoute a plus à arrêter que
+        le lecteur (un rendu en calcul, le moteur, ses têtes de lecture)."""
+        player = self.ctx.player
+        if player is None:
+            return
+        atelier = self._pages.get("Atelier")
+        try:
+            if atelier is not None and getattr(atelier, "_built", False):
+                atelier._stop()
+            player.stop()
+        except Exception as exc:  # noqa: BLE001
+            log.debug("arrêt impossible : %s", exc)
+        self.statusBar().showMessage(tr("Lecture arrêtée."), 4000)
+
     def toggle_play(self) -> None:
-        """Arrête la lecture en cours, ou relance l'écoute de la page."""
+        """[Espace] : arrête la lecture en cours, ou lance l'écoute de la
+        page."""
         player = self.ctx.player
         if player is None:
             return
         try:
             if player.is_playing:
-                player.stop()
-                self.statusBar().showMessage(tr("Lecture arrêtée."), 4000)
+                self.stop_playback()
                 return
         except Exception as exc:  # noqa: BLE001
             log.debug("état du lecteur indisponible : %s", exc)
+        self.play_page()
 
-        page = self._stack.currentWidget()
-        for name in ("_play", "_listen", "_listen_row"):
-            action = getattr(page, name, None)
-            if callable(action):
-                try:
-                    action()
-                except Exception:  # noqa: BLE001
-                    log.exception("écoute impossible")
-                return
+    #: Les pages de « Sons » qui ont un champ de recherche, la première par
+    #: défaut.
+    SEARCHABLE = ("Synths", "Kits", "Samples")
 
     def _focus_search(self) -> None:
-        self._search.setFocus(Qt.FocusReason.ShortcutFocusReason)
-        self._search.selectAll()
+        """Ctrl+F : le champ de recherche de la page affichée. Sur une page
+        qui n'a rien à chercher, il mène à « Sons » — à la dernière liste
+        qu'on y a regardée, les presets à défaut.
 
-    def _global_search(self, text: str) -> None:
-        """Renvoie la recherche vers la page des échantillons."""
-        if not text:
-            return
-        self.go_to("Samples")
-        page = self._pages.get("Samples")
-        field = getattr(page, "_search", None)
-        if field is not None:
-            field.setText(text)
-            reload = getattr(page, "_reload", None)
-            if callable(reload):
-                reload()
+        (La barre du haut avait un champ « Rechercher partout… » qui ne
+        cherchait que des échantillons ; chaque liste a le sien.)"""
+        page = self._stack.currentWidget()
+        champ = getattr(page, "_search", None)
+        if champ is None:
+            self.go_to(self._last_searchable)
+            champ = getattr(self._pages.get(self._last_searchable),
+                            "_search", None)
+        if champ is not None:
+            champ.setFocus(Qt.FocusReason.ShortcutFocusReason)
+            champ.selectAll()
 
     # -- carte SD ----------------------------------------------------------- #
 
@@ -1587,7 +1740,9 @@ class MainWindow(QMainWindow):
             lines = "\n".join(f"  •  {p}" for p in found[:6])
             answer = QMessageBox.question(
                 self, tr("Carte Deluge détectée"),
-                tr("%d carte(s) trouvée(s) :\n\n%s\n\nUtiliser « %s » ?")
+                plural(len(found),
+                       N_("%d carte trouvée :\n\n%s\n\nUtiliser « %s » ?"),
+                       N_("%d cartes trouvées :\n\n%s\n\nUtiliser « %s » ?"))
                 % (len(found), lines, found[0]),
                 QMessageBox.StandardButton.Yes
                 | QMessageBox.StandardButton.No,
@@ -1766,20 +1921,24 @@ class MainWindow(QMainWindow):
             ("Ctrl+N", tr("Nouveau morceau, dans l'atelier")),
             ("Ctrl+E", tr("Mode simple ou avancé")),
             ("Ctrl+R", tr("Analyser la carte")),
-            ("Ctrl+F", tr("Recherche globale")),
+            ("Ctrl+F", tr("Le champ de recherche de la page affichée — ou, "
+                          "sans lui, celui de la dernière liste de sons")),
+            ("F10", tr("Le menu de l'application")),
             ("Ctrl+G", tr("Générateur")),
             ("Ctrl+,", tr("Réglages")),
             ("Ctrl+O", tr("Choisir la carte")),
             ("Ctrl+I", tr("Envoyer des fichiers au Deluge (ou glissez-les "
                           "sur la fenêtre)")),
+            (tr("Ctrl+Maj+I"), tr("Envoyer un dossier au Deluge")),
             (tr("Ctrl+Maj+D"), tr("Synchroniser avec le Deluge")),
             ("Ctrl+D", tr("Deluge en direct")),
-            ("Ctrl+B", tr("Replier la barre latérale")),
             ("Ctrl+Z, Ctrl+Y", tr("Dans l'atelier : défaire, puis refaire "
                                   "le dernier geste")),
             (tr("Espace"), tr("Écouter / arrêter")),
-            ("Ctrl+1 … Ctrl+0", tr("Aller à la page correspondante, de "
-                                   "l'accueil à la santé de la carte")),
+            ("Ctrl+1 … Ctrl+5", tr("Aller à un espace : l'accueil, "
+                                   "l'atelier, les sons, le Deluge, les "
+                                   "réglages")),
+            ("Alt+1 … Alt+4", tr("Aller à un onglet de l'espace affiché")),
             ("Ctrl+M", tr("Le hub MIDI")),
             ("F1", tr("Le manuel, au chapitre de la page affichée")),
             ("Ctrl+Q", tr("Quitter")),
@@ -2003,7 +2162,9 @@ class MainWindow(QMainWindow):
         return store
 
     def _restore_state(self) -> None:
-        """Restaure la géométrie et la dernière page consultée."""
+        """Restaure la géométrie et la dernière page consultée. (La
+        colonne ne se replie plus : un ``window/rail`` laissé par une
+        version d'avant n'est pas lu.)"""
         store = self._settings_store()
         try:
             geometry = store.value(_GEOMETRY_KEY)
@@ -2012,11 +2173,13 @@ class MainWindow(QMainWindow):
             state = store.value(_STATE_KEY)
             if state is not None:
                 self.restoreState(state)
-            if store.value(_RAIL_KEY, "wide") == "narrow":
-                self.toggle_rail()
         except Exception as exc:  # noqa: BLE001 - réglages illisibles
             log.debug("géométrie non restaurée : %s", exc)
 
+        # Une mémoire abîmée ne donne rien : ``remembered`` ne garde que
+        # des espaces et des pages connus.
+        self._space_page = spaces.remembered(
+            str(store.value(_SPACES_KEY, "") or ""))
         wanted = str(store.value(_PAGE_KEY, "Dashboard") or "Dashboard")
         self.go_to(wanted if wanted in self._classes else "Dashboard")
 
@@ -2025,7 +2188,7 @@ class MainWindow(QMainWindow):
         try:
             store.setValue(_GEOMETRY_KEY, self.saveGeometry())
             store.setValue(_STATE_KEY, self.saveState())
-            store.setValue(_RAIL_KEY, "wide" if self._rail_wide else "narrow")
+            store.setValue(_SPACES_KEY, spaces.remember(self._space_page))
             current = self._stack.currentWidget()
             for key, page in self._pages.items():
                 if page is current:
@@ -2044,11 +2207,17 @@ class MainWindow(QMainWindow):
         """
         busy = tasks.active_count()
         if busy:
-            texte = (tr("%d traitement(s) en cours.\n\nRedémarrer maintenant "
-                        "les interrompra. Continuer ?")
+            texte = (plural(busy,
+                            N_("%d traitement en cours.\n\nRedémarrer "
+                               "maintenant l'interrompra. Continuer ?"),
+                            N_("%d traitements en cours.\n\nRedémarrer "
+                               "maintenant les interrompra. Continuer ?"))
                      if self.restart_requested else
-                     tr("%d traitement(s) en cours.\n\nQuitter maintenant les "
-                        "interrompra. Continuer ?"))
+                     plural(busy,
+                            N_("%d traitement en cours.\n\nQuitter "
+                               "maintenant l'interrompra. Continuer ?"),
+                            N_("%d traitements en cours.\n\nQuitter "
+                               "maintenant les interrompra. Continuer ?")))
             answer = QMessageBox.question(
                 self, tr("Un traitement est en cours"), texte % busy,
                 QMessageBox.StandardButton.Yes
@@ -2060,6 +2229,7 @@ class MainWindow(QMainWindow):
 
         self._ticker.stop()
         self._link_timer.stop()
+        self._meter_timer.stop()
         # Le morceau de l'atelier, tel qu'on le laisse : il revient au
         # prochain lancement — après un changement de langue aussi.
         atelier_page = self._pages.get("Atelier")

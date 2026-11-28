@@ -137,6 +137,10 @@ class Worker(QObject):
     Les trois signaux sont émis depuis le fil de travail ; Qt les acheminera
     vers le fil de l'interface, les connexions étant automatiquement en file
     d'attente entre fils différents.
+
+    L'objet lui-même **reste dans le fil de l'interface** : c'est là qu'il
+    est créé, là qu'il est détruit. Seule sa méthode :meth:`run` s'exécute
+    ailleurs (:class:`_TaskThread`).
     """
 
     #: Objet de progression transmis tel quel par la fonction appelée.
@@ -211,6 +215,31 @@ class Worker(QObject):
             self._fn, self._args, self._kwargs = None, (), {}
 
 
+class _TaskThread(QThread):
+    """Le fil d'une tâche : il exécute le travail de son :class:`Worker`,
+    puis finit — sans boucle d'événements, et sans qu'aucun objet Qt écrit
+    en Python n'y vive.
+
+    Le ``Worker`` y était déplacé (``moveToThread``) et y mourait
+    (``deleteLater`` à la fin du fil) : en le détruisant, le fil de travail
+    prenait un verrou de Qt — celui des branchements de signaux —, puis
+    attendait le verrou de Python. Le fil de l'interface, qui tient le
+    verrou de Python dans le rappel du résultat, détruisait au même moment
+    d'autres objets branchés et attendait le premier verrou : l'application
+    se figeait, une fois sur quelques milliers de tâches. Reproduit à
+    volonté le 27 novembre 2026 (``tests/sonde_fin_de_tache.py``) ; deux
+    suites d'essais s'y étaient arrêtées.
+    """
+
+    def __init__(self, worker: Worker, parent: Any = None) -> None:
+        super().__init__(parent)
+        # Tient le worker tant que le fil existe.
+        self._worker = worker
+
+    def run(self) -> None:  # noqa: D102 - API Qt
+        self._worker.run()
+
+
 def _status_bar(parent: Any):
     """Barre d'état de la fenêtre contenant ``parent``, ou ``None``."""
     widget = parent
@@ -271,13 +300,11 @@ def run_task(parent: Any, fn: Callable[..., Any], *args: Any,
     """
     if title is None:
         title = tr("Traitement…")
+    # Le worker reste dans le fil de l'interface (voir ``_TaskThread``) ; le
+    # fil le tient, pour que le ramasse-miettes ne le prenne pas tant qu'il
+    # tourne.
     worker = Worker(fn, *args, **kwargs)
-    thread = QThread(parent)
-    worker.moveToThread(thread)
-
-    # Empêche le ramasse-miettes de prendre le worker tant que le fil tourne.
-    worker.setParent(None)
-    thread._worker = worker  # type: ignore[attr-defined]
+    thread = _TaskThread(worker, parent)
 
     status = None if (modal or quiet) else _status_bar(parent)
     dialog: QProgressDialog | None = None
@@ -313,7 +340,8 @@ def run_task(parent: Any, fn: Callable[..., Any], *args: Any,
                 log.exception("rappel de progression en échec")
 
     def _cleanup() -> None:
-        """Ferme l'affichage et arrête le fil, quoi qu'il arrive."""
+        """Ferme l'affichage, quoi qu'il arrive. Le fil, lui, finit seul :
+        son travail est fait."""
         try:
             if dialog is not None:
                 dialog.close()
@@ -322,7 +350,6 @@ def run_task(parent: Any, fn: Callable[..., Any], *args: Any,
                 status.clearMessage()
         except RuntimeError:
             pass
-        thread.quit()
 
     def _on_finished(result: Any) -> None:
         _cleanup()
@@ -357,7 +384,8 @@ def run_task(parent: Any, fn: Callable[..., Any], *args: Any,
     worker.progress.connect(_on_progress)
     worker.finished.connect(_on_finished)
     worker.failed.connect(_on_failed)
-    thread.started.connect(worker.run)
+    # Le fil fini, tout se défait dans le fil de l'interface, où vivent le
+    # worker et le fil : ces trois branchements y arrivent en file d'attente.
     thread.finished.connect(_forget)
     thread.finished.connect(worker.deleteLater)
     thread.finished.connect(thread.deleteLater)

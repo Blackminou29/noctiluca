@@ -35,22 +35,6 @@ TEXTS = {
     "remplacé":
         "Copies the planned files to the card; nothing existing is replaced",
     "Annuler": "Cancel",
-    "⚠ %d fichier(s) que le Deluge refuserait ne partiront pas — leur raison "
-    "est dans le détail.":
-        "⚠ %d file(s) the Deluge would refuse will not be sent — the reason "
-        "is in the details.",
-    "%d fichier(s) seront convertis pour que le Deluge les lise, sans perte "
-    "audible.":
-        "%d file(s) will be converted so the Deluge can read them, with no "
-        "audible loss.",
-    "%d fichier(s) du pack existent déjà sur la carte avec un autre contenu "
-    ": la carte garde les siens.":
-        "%d file(s) of the pack already exist on the card with different "
-        "contents: the card keeps its own.",
-    "⚠ %d preset(s), kit(s) ou morceau(x) citent des échantillons "
-    "introuvables : ces sons resteront muets.":
-        "⚠ %d preset(s), kit(s) or song(s) use samples that cannot be found: "
-        "those sounds will stay silent.",
     "Lecture de ce qui est déposé": "Reading what was dropped",
     "Lecture des fichiers impossible : %s": "Reading the files failed: %s",
     "… et %d autres": "… and %d more",
@@ -66,9 +50,45 @@ TEXTS = {
     "ils partiront à la prochaine connexion du Deluge":
         "they will go at the Deluge's next connection",
     "Envoi incomplet": "Transfer incomplete",
-    "%d fichier(s) n'ont pas pu être copiés :\n\n%s":
-        "%d file(s) could not be copied:\n\n%s",
     "Sons, presets, kits et morceaux du Deluge (%s)":
         "Deluge sounds, presets, kits and songs (%s)",
     "Tous les fichiers (*)": "All files (*)",
+    # Les messages comptés : le singulier et le pluriel.
+    "⚠ %d fichier que le Deluge refuserait ne partira pas — sa raison est "
+    "dans le détail.":
+        "⚠ %d file the Deluge would refuse will not be sent — the reason is "
+        "in the details.",
+    "⚠ %d fichiers que le Deluge refuserait ne partiront pas — leur raison "
+    "est dans le détail.":
+        "⚠ %d files the Deluge would refuse will not be sent — the reason is "
+        "in the details.",
+    "%d fichier sera converti pour que le Deluge le lise, sans perte audible.":
+        "%d file will be converted so the Deluge can read it, with no "
+        "audible loss.",
+    "%d fichiers seront convertis pour que le Deluge les lise, sans perte "
+    "audible.":
+        "%d files will be converted so the Deluge can read them, with no "
+        "audible loss.",
+    "%d fichier du pack existe déjà sur la carte avec un autre contenu : la "
+    "carte garde le sien.":
+        "%d file of the pack already exists on the card with different "
+        "contents: the card keeps its own.",
+    "%d fichiers du pack existent déjà sur la carte avec un autre contenu : "
+    "la carte garde les siens.":
+        "%d files of the pack already exist on the card with different "
+        "contents: the card keeps its own.",
+    "⚠ %d preset, kit ou morceau cite des échantillons introuvables : ces "
+    "sons resteront muets.":
+        "⚠ %d preset, kit or song uses samples that cannot be found: those "
+        "sounds will stay silent.",
+    "⚠ %d presets, kits ou morceaux citent des échantillons introuvables : "
+    "ces sons resteront muets.":
+        "⚠ %d presets, kits or songs use samples that cannot be found: those "
+        "sounds will stay silent.",
+    "%d fichier n'a pas pu être copié :\n\n%s":
+        "%d file could not be copied:\n\n%s",
+    "%d fichiers n'ont pas pu être copiés :\n\n%s":
+        "%d files could not be copied:\n\n%s",
+    # Les messages comptés : le singulier et le pluriel.
+    "… et %d autre": "… and %d more",
 }

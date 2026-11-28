@@ -88,7 +88,7 @@ from PyQt6.QtWidgets import (
 from .. import i18n
 from ..config import APP_NAME
 from ..i18n import LANGUAGES, tr, untranslated
-from . import icons, manuel_dessins as dessins
+from . import icons, manuel_dessins as dessins, spaces
 from .theme import GOLD, PAGE_COLORS
 
 log = logging.getLogger(__name__)
@@ -518,7 +518,8 @@ class _Lecteur:
         couleur = dessins.couleur_de(
             valeurs.get("couleur") or page,
             self.partie.couleur if self.partie else GOLD)
-        icone = valeurs.get("icone") or dessins.ICONES_PAGES.get(page, "info")
+        icone = valeurs.get("icone") or (
+            spaces.PAGES[page].icon if page in spaces.PAGES else "info")
         chapitre = Chapitre(len(self.manuel.chapitres) + 1, ident, titre,
                             self.partie, couleur, icone, page, accroche)
         self.manuel.chapitres.append(chapitre)
@@ -1114,6 +1115,11 @@ class FenetreManuel(QMainWindow):
         ligne = QHBoxLayout(barre)
         ligne.setContentsMargins(12, 0, 12, 0)
         ligne.setSpacing(8)
+        # L'emblème, puis le nom : dans la fenêtre principale, l'emblème est
+        # en tête de la colonne ; ici, la barre le porte.
+        embleme = QLabel(barre)
+        embleme.setPixmap(icons.app_icon(64).pixmap(30, 30))
+        ligne.addWidget(embleme)
         self._logotype = Wordmark(barre)
         ligne.addWidget(self._logotype)
         titre = QLabel(tr("MANUEL"))
@@ -1175,12 +1181,6 @@ class FenetreManuel(QMainWindow):
         self._pdf.clicked.connect(self.exporter_pdf)
         ligne.addWidget(self._pdf)
         return barre
-
-    def resizeEvent(self, event) -> None:  # noqa: N802 - API Qt
-        super().resizeEvent(event)
-        # « POUR DELUGE » s'efface en fenêtre étroite, comme dans la fenêtre
-        # principale : la place va à la recherche.
-        self._logotype.set_compact(self.width() < 1150)
 
     # -- langue et contenu -------------------------------------------------- #
 

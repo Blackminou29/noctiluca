@@ -144,7 +144,6 @@ TEXTS = {
     "détecter les tonalités.":
         "No sample: run the acoustic analysis from the settings to detect "
         "keys.",
-    "%d échantillon(s) compatible(s).": "%d compatible sample(s).",
     "Valeurs et limites du Deluge": "Deluge values and limits",
     "Mesuré sur une carte réelle, ou documenté par le firmware.":
         "Measured on a real card, or documented by the firmware.",
@@ -164,4 +163,7 @@ TEXTS = {
     "d'un morceau se choisissent dans l'atelier, à l'étape Idée.":
         "Choose a chord: its notes light up on the keyboard. A song's chords "
         "are chosen in the studio, at the Idea step.",
+    # Les messages comptés : le singulier et le pluriel.
+    "%d échantillon compatible.": "%d compatible sample.",
+    "%d échantillons compatibles.": "%d compatible samples.",
 }

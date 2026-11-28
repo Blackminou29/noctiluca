@@ -39,7 +39,7 @@ from ... import __version__
 from ...config import APP_NAME, CONFIG_DIR
 from ...core import sdcard as sdmod
 from ...core.delugelink import latency_text
-from ...i18n import N_, plural, tr
+from ...i18n import N_, counted, plural, tr
 from ..theme import (
     GOLD,
     GREY,
@@ -442,7 +442,8 @@ class SettingsPage(Page):
                 self.guard(lambda _checked=False, p=path: self._use(p)))
             self._detected_row.addWidget(button)
         self._detected_row.addStretch(1)
-        self.say(tr("%d carte(s) détectée(s).") % len(found))
+        self.say(counted(len(found), N_("%d carte détectée."),
+                         N_("%d cartes détectées.")))
 
     def _use(self, path: Path) -> None:
         self._path_edit.setText(str(path))
@@ -456,9 +457,10 @@ class SettingsPage(Page):
         # Aucune ligne n'est choisie : le texte d'attente s'affiche, et il
         # doit dire si la liste est vide ou non.
         self._recent_box.setPlaceholderText(
-            tr("%d chemin(s) déjà utilisé(s) — choisir…")
-            % self._recent_box.count() if self._recent_box.count()
-            else tr("Aucun chemin récent"))
+            counted(self._recent_box.count(),
+                    N_("%d chemin déjà utilisé — choisir…"),
+                    N_("%d chemins déjà utilisés — choisir…"))
+            if self._recent_box.count() else tr("Aucun chemin récent"))
         self._recent_box.setCurrentIndex(-1)
         self._recent_box.blockSignals(False)
 
@@ -932,10 +934,15 @@ class SettingsPage(Page):
             last = human_datetime(stats.get("last_scan"),
                                   absent=tr("jamais"))
             self._index_label.setText(
-                tr("Index : %d échantillons, %d presets, %d kits, %d "
-                   "morceaux — %s, dernière analyse : %s")
-                % (stats.get("samples", 0), stats.get("synths", 0),
-                   stats.get("kits", 0), stats.get("songs", 0), size, last))
+                tr("Index : %s, %s, %s, %s — %s, dernière analyse : %s")
+                % (counted(stats.get("samples", 0), N_("%d échantillon"),
+                           N_("%d échantillons")),
+                   counted(stats.get("synths", 0), N_("%d preset"),
+                           N_("%d presets")),
+                   counted(stats.get("kits", 0), N_("%d kit"), N_("%d kits")),
+                   counted(stats.get("songs", 0), N_("%d morceau"),
+                           N_("%d morceaux")),
+                   size, last))
         except Exception as exc:  # noqa: BLE001
             log.debug("état de l'index indisponible : %s", exc)
             self._index_label.setText(tr("Index indisponible."))
@@ -1006,8 +1013,8 @@ class SettingsPage(Page):
             "Simple : chaque page montre l'essentiel, de quoi créer sans se "
             "perdre. Avancé : tous les réglages et toutes les commandes — "
             "graines, moteurs, exports, retouches de fichiers. La bascule "
-            "« Simple | Avancé » de la barre du haut fait de même  "
-            "(Ctrl+E)."))
+            "« Simple | Avancé » de la barre d'état, en bas de la fenêtre, "
+            "fait de même  (Ctrl+E)."))
         hint.setProperty("role", "subtitle")
         hint.setWordWrap(True)
         body.addWidget(hint)
@@ -1049,9 +1056,10 @@ class SettingsPage(Page):
 
         hint = QLabel(tr(
             "La palette est celle du Guide du Deluge. Chaque page porte sa "
-            "couleur, celle de son pad dans la colonne de gauche. La couleur "
-            "choisie ici est celle de la façade : la barre du haut, les "
-            "menus et les fenêtres de dialogue."))
+            "couleur, celle de son onglet en tête de page ; le pad de son "
+            "espace, dans la colonne, la prend tant qu'elle est affichée. "
+            "La couleur choisie ici est celle de la façade : la barre du "
+            "haut, les menus et les fenêtres de dialogue."))
         hint.setProperty("role", "subtitle")
         hint.setWordWrap(True)
         body.addWidget(hint)

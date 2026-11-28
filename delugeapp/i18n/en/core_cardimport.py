@@ -25,12 +25,8 @@ TEXTS = {
         "firmware: it is installed by hand, never by the application",
     "documentation : reste sur le PC": "documentation: stays on the PC",
     "pas un fichier du Deluge": "not a Deluge file",
-    "%d fichier(s) à envoyer (%s)": "%d file(s) to send (%s)",
     "dont %d à convertir": "%d of them to convert",
     "%d déjà sur la carte": "%d already on the card",
-    "%d laissé(s) tel quel": "%d left as they are",
-    "%d refusé(s)": "%d refused",
-    "%d resté(s) sur le PC": "%d left on the PC",
     "— Échantillons introuvables, cités par —": "— Missing samples, used by —",
     "      … et %d autres": "      … and %d more",
     "— Resté sur le PC (%d) —": "— Left on the PC (%d) —",
@@ -49,8 +45,6 @@ TEXTS = {
     "en double dans ce qui est déposé": "duplicated in what was dropped",
     "nom déjà pris par un autre fichier déposé":
         "name already taken by another dropped file",
-    "%d fichier(s) posé(s) sur la carte": "%d file(s) put on the card",
-    "dont %d converti(s)": "%d of them converted",
     "conversion impossible : %s": "conversion failed: %s",
     "décodage impossible : %s": "decoding failed: %s",
     "le décodeur ne le lit pas (Opus, ou fichier abîmé) : exportez-le en "
@@ -64,4 +58,24 @@ TEXTS = {
     "apparu sur la carte depuis le plan":
         "appeared on the card since the plan",
     "%s : %s": "%s: %s",
+    # Les messages comptés : le singulier et le pluriel.
+    "%d fichier à envoyer (%s)": "%d file to send (%s)",
+    "%d fichiers à envoyer (%s)": "%d files to send (%s)",
+    "%d laissé tel quel": "%d left as it is",
+    "%d laissés tels quels": "%d left as they are",
+    "%d refusé": "%d refused",
+    "%d refusés": "%d refused",
+    "%d resté sur le PC": "%d left on the PC",
+    "%d restés sur le PC": "%d left on the PC",
+    "%d fichier posé sur la carte": "%d file put on the card",
+    "%d fichiers posés sur la carte": "%d files put on the card",
+    "dont %d converti": "%d of them converted",
+    "dont %d convertis": "%d of them converted",
+    "%d erreur": "%d error",
+    "%d erreurs": "%d errors",
+    "interrompu": "interrupted",
+    # Les messages comptés : le singulier et le pluriel.
+    "Lecture de ce qui est déposé : %d fichier…":
+        "Reading what was dropped: %d file…",
+    "      … et %d autre": "      … and %d more",
 }

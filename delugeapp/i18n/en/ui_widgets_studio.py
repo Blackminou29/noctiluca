@@ -112,4 +112,21 @@ TEXTS = {
     # Les points d'une étape : réglé, à voir, pas encore mesuré
     "a lu le morceau · pas encore mesuré":
         "has read the song · not measured yet",
+    "Le morceau en cours : d'où il vient et ce qu'il est — et, un instant, "
+    "chaque message de l'application":
+        "The current song: where it comes from and what it is — and, for a "
+        "moment, every message from the application",
+    "BPM": "BPM",
+    "Tonalité": "Key",
+    "Position": "Position",
+    "Le tempo du morceau": "The song's tempo",
+    "Où en est l'écoute : mesure, temps, double croche":
+        "Where playback stands: bar, beat, sixteenth",
+    "Entendu": "Heard",
+    "La tonalité que le guide entend dans le morceau":
+        "The key the guide hears in the song",
+    "La tonalité que le guide entend dans le morceau — celle qui est réglée "
+    "est %s":
+        "The key the guide hears in the song — the key that is set is %s",
+    "La tonalité réglée du morceau": "The key set for the song",
 }

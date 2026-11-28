@@ -3,13 +3,6 @@
 DAW."""
 
 TEXTS = {
-    "%d fichier(s) dans %s — le lisez-moi dit comment l'ouvrir dans chaque "
-    "DAW.":
-        "%d file(s) in %s — the readme says how to open it in each DAW.",
-    "%d piste(s) exportée(s) par le Deluge, dans %s.":
-        "%d track(s) exported by the Deluge, in %s.",
-    "%s — %s BPM, %d piste(s) de notes, %d scène(s), %d repère(s)":
-        "%s — %s BPM, %d note track(s), %d scene(s), %d marker(s)",
     "Ableton Live": "Ableton Live",
     "Canal": "Channel",
     "Ce projet n'a aucune piste de notes.":
@@ -117,11 +110,6 @@ TEXTS = {
     "Écrire la copie": "Write the copy",
     "Écrire la copie…": "Write the copy…",
     "Écrire le morceau…": "Write the song…",
-    "… et %d autre(s)": "… and %d more",
-    "%s BPM · %d piste(s) · %d clip(s) · %d notes · %d section(s) · %d "
-    "mesures":
-        "%s BPM · %d track(s) · %d clip(s) · %d notes · %d section(s) · %d "
-        "bars",
     "Ce que contient le dossier": "What the folder holds",
     "Choisissez un morceau à gauche.": "Choose a song on the left.",
     "L'arrangement est celui du morceau.": "The arrangement is the song's own.",
@@ -131,4 +119,32 @@ TEXTS = {
     "l'arrangement": "the arrangement",
     "les scènes": "the scenes",
     "tranches de %d mesures": "slices of %d bars",
+    # Les messages comptés : le singulier et le pluriel.
+    "%d piste": "%d track",
+    "%d pistes": "%d tracks",
+    "%d clip": "%d clip",
+    "%d clips": "%d clips",
+    "%d note": "%d note",
+    "%d notes": "%d notes",
+    "%d section": "%d section",
+    "%d sections": "%d sections",
+    "%d mesure": "%d bar",
+    "%d mesures": "%d bars",
+    "%d piste exportée par le Deluge, dans %s.":
+        "%d track exported by the Deluge, in %s.",
+    "%d pistes exportées par le Deluge, dans %s.":
+        "%d tracks exported by the Deluge, in %s.",
+    "… et %d autre": "… and %d more",
+    "… et %d autres": "… and %d more",
+    "%d fichier dans %s — le lisez-moi dit comment l'ouvrir dans chaque DAW.":
+        "%d file in %s — the readme says how to open it in each DAW.",
+    "%d fichiers dans %s — le lisez-moi dit comment l'ouvrir dans chaque DAW.":
+        "%d files in %s — the readme says how to open it in each DAW.",
+    "%s — %s BPM, %s, %s, %s": "%s — %s BPM, %s, %s, %s",
+    "%d piste de notes": "%d note track",
+    "%d pistes de notes": "%d note tracks",
+    "%d scène": "%d scene",
+    "%d scènes": "%d scenes",
+    "%d repère": "%d marker",
+    "%d repères": "%d markers",
 }

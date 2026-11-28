@@ -712,7 +712,9 @@ class TestSampleFix(unittest.TestCase):
         texte = plan.to_text()
         for edit in plan.edits:
             self.assertIn(edit.rel, texte)
-        self.assertIn("fichier(s)", plan.summary())
+        self.assertRegex(plan.summary(), r"^\d+ fichiers? — ")
+        self.assertEqual(plan.summary().startswith("1 fichier — "),
+                         len(plan.edits) == 1)
 
     def test_le_libelle_dit_ce_qui_change(self):
         plan = samplefix.plan_mono(self.sd, self.lib)
@@ -1528,7 +1530,9 @@ class TestSongPack(unittest.TestCase):
         texte = pack.to_text()
         for rel in pack.files():
             self.assertIn(rel, texte)
-        self.assertIn("fichier(s)", pack.summary())
+        self.assertRegex(pack.summary(),
+                         r"^\d+ fichiers? — \d+ presets?, \d+ échantillons?, ")
+        self.assertNotIn("(s)", pack.summary())
 
     # -- copie -------------------------------------------------------------- #
 

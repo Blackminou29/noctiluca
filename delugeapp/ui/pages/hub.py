@@ -584,7 +584,8 @@ class HubPage(Page):
         if reste == 0:
             return signe + (plural(octaves, N_("%d octave"), N_("%d octaves"))
                             % octaves)
-        return tr("%s%d demi-tons") % (signe, abs(route.transpose))
+        return plural(abs(route.transpose), N_("%s%d demi-ton"),
+                      N_("%s%d demi-tons")) % (signe, abs(route.transpose))
 
     @staticmethod
     def _range_text(route) -> str:

@@ -45,8 +45,6 @@ TEXTS = {
         "In the studio: undo, then redo the last action",
     "Emplacement de la carte — cliquez pour le changer":
         "Card location — click to change it",
-    "Rechercher partout…": "Search everywhere…",
-    "Écouter ou arrêter  (Espace)": "Play or stop  (Space)",
     "détecté — cliquez pour connecter": "detected — click to connect",
     "absent": "not connected",
     "Deluge %s": "Deluge %s",
@@ -68,13 +66,6 @@ TEXTS = {
         "Choose the card first, in the settings.",
     "Tempo du Deluge : %d BPM, repris par les outils.":
         "Deluge tempo: %d BPM, picked up by the tools.",
-    "Replier": "Collapse",
-    "Réduire la colonne à ses pads, pour donner la place aux listes  "
-    "(Ctrl+B)":
-        "Shrink the column to its pads, to give the lists more room  "
-        "(Ctrl+B)",
-    "Déplier la colonne et ses étiquettes  (Ctrl+B)":
-        "Expand the column and its labels  (Ctrl+B)",
     "Prêt.": "Ready.",
     "● lecture": "● playing",
     "● lecture muette": "● playing silently",
@@ -127,7 +118,6 @@ TEXTS = {
     "Deluge en direct": "Deluge Live",
     "Synchroniser avec le Deluge": "Sync with the Deluge",
     "Firmware du Deluge…": "Deluge firmware…",
-    "Replier la barre latérale": "Collapse the sidebar",
     "&Aide": "&Help",
     "Raccourcis clavier": "Keyboard shortcuts",
     "À propos": "About",
@@ -141,8 +131,6 @@ TEXTS = {
         "New card: run “Scan card” to index it.",
     "Carte : %s": "Card: %s",
     "Carte Deluge détectée": "Deluge card detected",
-    "%d carte(s) trouvée(s) :\n\n%s\n\nUtiliser « %s » ?":
-        "%d card(s) found:\n\n%s\n\nUse “%s”?",
     "Indiquez l'emplacement de votre carte SD pour commencer.":
         "Set the location of your SD card to get started.",
     "Choisir la racine de la carte Deluge":
@@ -153,7 +141,6 @@ TEXTS = {
         "“%s” does not contain a Deluge folder tree.",
     "Couleur d'accent appliquée à la façade.":
         "Accent colour applied to the front panel.",
-    "Recherche globale": "Global search",
     "Générateur": "Generator",
     "Réglages": "Settings",
     "Choisir la carte": "Choose card",
@@ -162,8 +149,6 @@ TEXTS = {
     "Ctrl+Maj+D": "Ctrl+Shift+D",
     "Espace": "Space",
     "Écouter / arrêter": "Play / stop",
-    "Aller à la page correspondante, de l'accueil à la santé de la carte":
-        "Go to the matching page, from home to the card's health",
     "Le manuel, au chapitre de la page affichée":
         "The manual, at the chapter of the page shown",
     "Manuel": "Manual",
@@ -179,17 +164,7 @@ TEXTS = {
         "Visual identity taken from the Deluge OLED Guide.",
     "Aucune écriture sur la carte sans confirmation.":
         "Nothing is written to the card without confirmation.",
-    "%d traitement(s) en cours.\n\nRedémarrer maintenant les interrompra. "
-    "Continuer ?":
-        "%d task(s) running.\n\nRestarting now will interrupt them. "
-        "Continue?",
-    "%d traitement(s) en cours.\n\nQuitter maintenant les interrompra. "
-    "Continuer ?":
-        "%d task(s) running.\n\nQuitting now will interrupt them. Continue?",
     "Un traitement est en cours": "A task is running",
-    "Créer": "Create",
-    "Bibliothèque": "Library",
-    "La carte": "The card",
     "Simple : l'essentiel de chaque page. Avancé : tous les réglages et "
     "toutes les commandes  (Ctrl+E)":
         "Simple: the essentials of each page. Advanced: every setting and "
@@ -208,7 +183,6 @@ TEXTS = {
     "Mode simple ou avancé": "Simple or advanced mode",
 
     # -- le hub MIDI --------------------------------------------------------- #
-    "Relier": "Connect",
     "« %s » branché : ses branchements reprennent.":
         "“%s” plugged in: its patches resume.",
     "« %s » branché : le hub MIDI peut le relier au Deluge  (Ctrl+M).":
@@ -219,4 +193,53 @@ TEXTS = {
     "Un clic ouvre le hub MIDI  (Ctrl+M)":
         "A click opens the MIDI hub  (Ctrl+M)",
     "Le hub MIDI": "The MIDI hub",
+    "Aller à un espace : l'accueil, l'atelier, les sons, le Deluge, les "
+    "réglages":
+        "Go to a space: home, the studio, sounds, the Deluge, settings",
+    "Aller à un onglet de l'espace affiché":
+        "Go to a tab of the space on screen",
+    "Écouter": "Listen",
+    "Arrêter": "Stop",
+    "Arrêter : coupe l'écoute en cours  (Espace)":
+        "Stop: cuts the current playback  (Space)",
+    "Aide": "Help",
+    "Le manuel, au chapitre de la page affichée  (F1)":
+        "The manual, at the chapter of the page shown  (F1)",
+    "Menu": "Menu",
+    "Menu : fichier, édition, outils, langue, aide  (F10)":
+        "Menu: file, edit, tools, language, help  (F10)",
+    "Écouter ce que montre la page  (Espace)":
+        "Listen to what the page shows  (Space)",
+    "Rien à écouter sur cette page": "Nothing to listen to on this page",
+    # La pastille du Deluge
+    "Deluge connecté": "Deluge connected",
+    "Deluge détecté": "Deluge detected",
+    "synchronisation…": "syncing…",
+    "%d à envoyer": "%d to send",
+    # Les messages comptés : le singulier et le pluriel.
+    "%d carte trouvée :\n\n%s\n\nUtiliser « %s » ?":
+        "%d card found:\n\n%s\n\nUse “%s”?",
+    "%d cartes trouvées :\n\n%s\n\nUtiliser « %s » ?":
+        "%d cards found:\n\n%s\n\nUse “%s”?",
+    "%d traitement en cours.\n\nRedémarrer maintenant l'interrompra. "
+    "Continuer ?":
+        "%d task running.\n\nRestarting now will interrupt it. Continue?",
+    "%d traitements en cours.\n\nRedémarrer maintenant les interrompra. "
+    "Continuer ?":
+        "%d tasks running.\n\nRestarting now will interrupt them. Continue?",
+    "%d traitement en cours.\n\nQuitter maintenant l'interrompra. Continuer ?":
+        "%d task running.\n\nQuitting now will interrupt it. Continue?",
+    "%d traitements en cours.\n\nQuitter maintenant les interrompra. "
+    "Continuer ?":
+        "%d tasks running.\n\nQuitting now will interrupt them. Continue?",
+    "son": "sample",
+    "preset": "preset",
+    "kit": "kit",
+    "morceau": "song",
+    "Le champ de recherche de la page affichée — ou, sans lui, celui de la "
+    "dernière liste de sons":
+        "The search field of the page shown — or, without one, that of the "
+        "last list of sounds",
+    "Le menu de l'application": "The application's menu",
+    "Ctrl+Maj+I": "Ctrl+Shift+I",
 }

@@ -53,7 +53,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..i18n import tr, untranslated
+from ..i18n import N_, plural, tr, untranslated
 
 log = logging.getLogger(__name__)
 
@@ -495,10 +495,14 @@ def write_als(song, path: Path, audio: dict[int, str] | None = None,
     # accepte.
     scenes = list(song.scenes)
     if live.max_scenes is not None and len(scenes) > live.max_scenes:
-        laisses.append(tr("Live %s : %d scènes au plus — %d scène(s) "
-                          "laissée(s), l'arrangement reste complet")
-                       % (live.edition, live.max_scenes,
-                          len(scenes) - live.max_scenes))
+        scenes_en_trop = len(scenes) - live.max_scenes
+        laisses.append(plural(
+            scenes_en_trop,
+            N_("Live %s : %d scènes au plus — %d scène laissée, "
+               "l'arrangement reste complet"),
+            N_("Live %s : %d scènes au plus — %d scènes laissées, "
+               "l'arrangement reste complet"))
+            % (live.edition, live.max_scenes, scenes_en_trop))
         scenes = scenes[:live.max_scenes]
     conteneur = ls.find("Scenes")
     modele_scene = copy.deepcopy(conteneur[0])
@@ -527,10 +531,13 @@ def write_als(song, path: Path, audio: dict[int, str] | None = None,
     if plafond is not None and total > plafond:
         # Les pistes de notes d'abord, puis l'audio dans les places libres ;
         # les autres pistes audio restent dans le dossier.
-        laisses.append(tr("Live %s : %d pistes au plus — %d piste(s) "
-                          "laissée(s) hors du set (les pistes audio restent "
-                          "dans le dossier)")
-                       % (live.edition, plafond, total - plafond))
+        laisses.append(plural(
+            total - plafond,
+            N_("Live %s : %d pistes au plus — %d piste laissée hors du set "
+               "(les pistes audio restent dans le dossier)"),
+            N_("Live %s : %d pistes au plus — %d pistes laissées hors du "
+               "set (les pistes audio restent dans le dossier)"))
+            % (live.edition, plafond, total - plafond))
         entrees = entrees[:plafond]
         sons = sons[:plafond - len(entrees)]
     routees = 0

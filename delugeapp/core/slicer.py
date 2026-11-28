@@ -40,7 +40,7 @@ from pathlib import Path
 
 import numpy as np
 
-from ..i18n import tr
+from ..i18n import N_, plural, tr
 from . import analysis, wav
 from .db import Library
 from .dxml import DelugeXMLError
@@ -137,7 +137,9 @@ class SliceSet:
             return tr("Aucune tranche.")
         court = min(s.frames for s in self.slices) / float(self.sr or 1)
         long = max(s.frames for s in self.slices) / float(self.sr or 1)
-        texte = (tr("%d tranches, de %.0f à %.0f ms")
+        texte = (plural(len(self.slices),
+                        N_("%d tranche, de %.0f à %.0f ms"),
+                        N_("%d tranches, de %.0f à %.0f ms"))
                  % (len(self.slices), court * 1000.0, long * 1000.0))
         if self.bpm:
             texte += " — %.1f BPM" % self.bpm
@@ -380,7 +382,9 @@ def save_sliced_kit(sd: SDCard, sliceset: SliceSet, name: str = "",
             return "", tr("Trop de kits portent déjà ce nom.")
 
     if not apply:
-        return rel, (tr("%d tranches seraient écrites dans %s.")
+        return rel, (plural(len(sliceset),
+                            N_("%d tranche serait écrite dans %s."),
+                            N_("%d tranches seraient écrites dans %s."))
                      % (len(sliceset), rel))
     sd.require_writable()
 
@@ -393,7 +397,9 @@ def save_sliced_kit(sd: SDCard, sliceset: SliceSet, name: str = "",
         # ``dxml.save`` traduit toute erreur d'écriture en DelugeXMLError.
         log.exception("écriture du kit impossible : %s", rel)
         return "", tr("Écriture impossible : %s") % exc
-    return rel, tr("%d tranches écrites dans %s.") % (len(sliceset), rel)
+    return rel, plural(len(sliceset), N_("%d tranche écrite dans %s."),
+                       N_("%d tranches écrites dans %s.")) % (len(sliceset),
+                                                              rel)
 
 
 # --------------------------------------------------------------------------- #

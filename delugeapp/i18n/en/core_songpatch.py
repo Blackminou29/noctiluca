@@ -31,9 +31,6 @@ TEXTS = {
     "le morceau n'est plus celui que le projet a ouvert":
         "the song is no longer the one the project opened",
     "Rangée %d": "Row %d",
-    "%s, clip %s : %d rangée(s) de notes retouchée(s)":
-        "%s, clip %s: %d row(s) of notes touched up",
-    ", longueur portée à %s mesure(s)": ", length brought to %s bar(s)",
     "rien n'est retouché : le projet ne change ni les notes ni la gamme du "
     "morceau":
         "nothing is touched up: the project changes neither the notes nor "
@@ -52,4 +49,11 @@ TEXTS = {
     "le fichier ne se relit pas : %s": "the file cannot be read back: %s",
     "le fichier ne dit pas ce que le plan annonce : rien n'est écrit":
         "the file does not say what the plan announces: nothing is written",
+    # Les messages comptés : le singulier et le pluriel.
+    "%s, clip %s : %d rangée de notes retouchée":
+        "%s, clip %s: %d row of notes touched up",
+    "%s, clip %s : %d rangées de notes retouchées":
+        "%s, clip %s: %d rows of notes touched up",
+    ", longueur portée à %s mesure": ", length brought to %s bar",
+    ", longueur portée à %s mesures": ", length brought to %s bars",
 }

@@ -671,8 +671,10 @@ def _chip_qss(color: str) -> str:
     """La feuille de l'étiquette d'une tranche : le nom de la piste sur sa
     couleur, comme sur la grille du morceau."""
     ink = text_on(color)
+    # Un pixel de marge de chaque côté, pas trois : « Arpeggio » s'abrégeait
+    # en « Arpeg… » pour trois pixels (vu en PNG, en anglais).
     return (
-        "QPushButton { font-size: 8pt; font-weight: 700; padding: 1px 3px;"
+        "QPushButton { font-size: 8pt; font-weight: 700; padding: 1px 1px;"
         " border-radius: 4px; min-height: 14px; background-color: %s;"
         " color: %s; border: 1px solid %s; }"
         "QPushButton:hover { background-color: %s; }"

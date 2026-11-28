@@ -79,7 +79,8 @@ from PyQt6.QtWidgets import (
 from ...core import (atelier, atelierstore, automation, conditions,
                      genres as genres_mod, guide as guide_mod, mixanalysis,
                      mixer, rhythm, theory, variation)
-from ...i18n import N_, decimal, plural, tr, untranslated
+from ...i18n import (N_, counted, decimal, language, plural, tr,
+                     untranslated)
 from ..theme import (GREY_LIGHT, PAD, PAD_CYAN, PAD_GREEN, PAD_MINT,
                      STAGE_COLORS, accent_qss)
 from ..widgets.atelierviews import ClipView, SectionMatrix, part_color
@@ -274,8 +275,8 @@ def _summary(genre: str, song_name: str, root: int, scale: str, bars: int,
     debut = ("« %s »" % song_name) if song_name else \
         genres_mod.genre(genre).label
     if bars:
-        fin = tr("%d mesures, %s") % (bars, human_duration(
-            bars * 4 * 60.0 / max(1.0, float(tempo))))
+        fin = plural(bars, N_("%d mesure, %s"), N_("%d mesures, %s")) % (
+            bars, human_duration(bars * 4 * 60.0 / max(1.0, float(tempo))))
     else:
         fin = "%g BPM" % tempo
     return "%s · %s · %s" % (
@@ -283,9 +284,32 @@ def _summary(genre: str, song_name: str, root: int, scale: str, bars: int,
         + tr(scale), fin)
 
 
+def _origin(genre: str, song_name: str) -> str:
+    """D'où vient le morceau : « SONG047 · du Deluge », ou son genre."""
+    return tr("%s · du Deluge") % song_name if song_name \
+        else genres_mod.genre(genre).label
+
+
+def _ribbon_lines(lines) -> list[tuple[str, bool]]:
+    """Les six lignes du ruban telles qu'une fiche les garde — ``(une
+    ligne, faite ?)`` —, ou rien si ce n'est pas cela : l'accueil n'en
+    invente pas."""
+    try:
+        paires = [(ligne[0], ligne[1]) for ligne in lines]
+    except (TypeError, IndexError, KeyError):
+        return []
+    if len(paires) != len(STAGES) or not all(
+            isinstance(texte, str) and isinstance(fait, bool)
+            for texte, fait in paires):
+        return []
+    return paires
+
+
 def draft_state() -> dict | None:
     """Ce que l'accueil dit d'un morceau laissé à la dernière séance, sans
-    relire le brouillon lui-même : sa fiche suffit."""
+    relire le brouillon lui-même : sa fiche suffit. Les mêmes clés que
+    ``ctx.atelier_state`` : le résumé, l'étape (son nom, son rang), d'où
+    vient le morceau, et ce que le ruban disait de chacune des six."""
     _data, fiche = draft_paths()
     try:
         meta = json.loads(fiche.read_text(encoding="utf-8"))
@@ -295,11 +319,19 @@ def draft_state() -> dict | None:
         noms = list(STEPS)
         vue = meta.get("step", STEPS[0])
         etape = stage_of(noms.index(vue)) if vue in noms else DEVELOP
+        genre, nom = meta.get("genre", "techno"), meta.get("song_name", "")
+        langue = language()
         return {"summary": _summary(
-                    meta.get("genre", "techno"), meta.get("song_name", ""),
-                    int(meta.get("root", 57)), meta.get("scale", "mineur"),
-                    int(meta.get("bars", 0)), float(meta.get("tempo", 120))),
-                "step": stage_name(etape)}
+                    genre, nom, int(meta.get("root", 57)),
+                    meta.get("scale", "mineur"), int(meta.get("bars", 0)),
+                    float(meta.get("tempo", 120))),
+                "step": stage_name(etape), "stage": etape,
+                "origin": _origin(genre, nom),
+                # Les phrases du ruban sont dans la langue de la séance qui
+                # les a laissées : dans une autre, elles ne se montrent pas.
+                "stages": _ribbon_lines(meta.get("stages"))
+                if meta.get("lang") == langue else [],
+                "lang": langue}
     except (OSError, ValueError, TypeError, AttributeError):
         return None
 
@@ -433,6 +465,10 @@ class AtelierPage(Page):
         #: Ce que le guide a à dire du morceau, à l'instant
         #: (:class:`guide.Bilan`) ; ``None`` sans morceau.
         self._bilan = None
+        #: Ce que le ruban dit de chacune des six étapes — ``(une ligne,
+        #: faite ?)`` —, tel que le guide l'a dit en dernier : l'accueil et
+        #: la fiche du brouillon le redisent.
+        self._ribbon_state: list[tuple[str, bool]] = []
         #: Le constat choisi dans le panneau : le rouleau cercle ses notes
         #: et montre l'autre piste en fantôme.
         self._marked = ""
@@ -578,9 +614,10 @@ class AtelierPage(Page):
         outer.setSpacing(8)
 
         # La barre du morceau : écouter, arrêter, la boucle ; le morceau sur
-        # son écran ; défaire, refaire ; le menu Morceau. Elle remplace
-        # l'en-tête à treillis des autres pages : ici, c'est le morceau qui
-        # fait l'en-tête.
+        # son écran ; défaire, refaire ; le menu Morceau. C'est le lecteur
+        # du studio : dans la fenêtre de l'application, elle monte dans la
+        # barre du haut (:meth:`top_deck`) ; ici, seule, la page la garde en
+        # tête.
         self._song_bar = SongBar()
         barre = self._song_bar
         self._listen_song_button = barre.play_button
@@ -656,6 +693,17 @@ class AtelierPage(Page):
         self._step_changed(STYLE)
         self._update_actions()
         self._load_draft()
+
+    def top_deck(self) -> QWidget | None:
+        """La barre du morceau : la barre du haut de la fenêtre la loge tant
+        que l'atelier est affiché."""
+        self._ensure_built()
+        return getattr(self, "_song_bar", None)
+
+    def output_reading(self) -> str:
+        """Le niveau court de ce que joue le moteur, tel que la tranche de
+        sortie le dit ; rien quand rien ne joue."""
+        return getattr(self, "_reading", "")
 
     def _wrap_step(self, content: QWidget, step: int) -> QWidget:
         """Une vue, et ce qu'elle montre tant qu'il n'y a pas de morceau :
@@ -2589,6 +2637,9 @@ class AtelierPage(Page):
             sortie.set_loudness(meters.short)
             sortie.set_limiter(meters.limiter)
             self._loudness.set_live(meters.short)
+            # Le même chiffre, pour la barre du haut — tant qu'il y en a un.
+            self._reading = sortie.loudness_text() \
+                if math.isfinite(meters.short) else ""
         except Exception as exc:     # noqa: BLE001 - un repère, rien de plus
             log.debug("vumètres non suivis : %s", exc)
 
@@ -2601,6 +2652,7 @@ class AtelierPage(Page):
         self._output_strip.set_loudness(None)
         self._output_strip.set_limiter(0.0)
         self._loudness.set_live(None)
+        self._reading = ""
 
     # -- les étapes --------------------------------------------------------- #
 
@@ -2735,20 +2787,23 @@ class AtelierPage(Page):
                           project.style.root, project.style.scale,
                           project.bars if project.sections else 0,
                           project.style.tempo())
-        origine = tr("%s · du Deluge") % project.song_name \
-            if project.song_rel \
-            else genres_mod.genre(project.style.genre).label
+        origine = _origin(project.style.genre,
+                          project.song_name if project.song_rel else "")
         ton = theory.note_to_name(int(project.style.root),
                                   with_octave=False) + " " \
             + tr(project.style.scale)
-        detail = "%g BPM · %s" % (project.style.tempo(), ton)
-        if project.sections:
-            detail += " · " + self._duration_text(project)
-        self._song_bar.set_summary(origine, detail)
-        # L'accueil propose de reprendre ce morceau, à l'étape où l'on en
-        # était : le nom de l'étape reste en français, traduit à l'affichage.
+        self._song_bar.set_song(
+            origine, "%g" % project.style.tempo(), ton,
+            self._duration_text(project) if project.sections else "")
+        # L'accueil montre ce morceau et son ruban, et propose de le
+        # reprendre à l'étape où l'on en était : le nom de l'étape reste en
+        # français, traduit à l'affichage ; les lignes du ruban sont celles
+        # que le guide a dites en dernier (:meth:`_guide_now`).
+        etape = self.current_stage()
         self.ctx.atelier_state = {
-            "summary": resume, "step": stage_name(self.current_stage())}
+            "summary": resume, "step": stage_name(etape), "stage": etape,
+            "origin": origine, "stages": list(self._ribbon_state),
+            "lang": language()}
 
     # -- état --------------------------------------------------------------- #
 
@@ -2798,8 +2853,20 @@ class AtelierPage(Page):
                     reference=self._master_reference(),
                     drive=self._reach_drive)
                 etat = self._bilan.status
+            # Le ton que le guide entend, sur l'afficheur de la barre du
+            # morceau : il peut ne pas être celui qui est réglé.
+            self._song_bar.set_heard_key(
+                guide_mod.key_name(self._bilan.reading.key.root,
+                                   self._bilan.reading.key.scale)
+                if self._bilan is not None else "")
             for rang, (ligne, fait) in enumerate(etat):
                 self._ribbon.set_status(rang, ligne, fait)
+            # L'accueil redit le ruban : il reçoit ses six lignes.
+            self._ribbon_state = [(str(ligne), bool(fait))
+                                  for ligne, fait in etat]
+            accueil = getattr(self.ctx, "atelier_state", None)
+            if accueil is not None:
+                accueil["stages"] = list(self._ribbon_state)
             suite = ""
             if self._bilan is not None and stage + 1 < len(STAGES):
                 suite = "%s — %s" % (tr(stage_name(stage + 1)),
@@ -2935,8 +3002,11 @@ class AtelierPage(Page):
                      project=projet, audible=self._audible)
         libelle = next((o.label for o in advice.options if o.key == key),
                        key)
-        self.say(tr("« %s » : « %s », %d mesure(s) — sur une copie, rien "
-                    "n'est changé.") % (
+        self.say(plural(count,
+                        N_("« %s » : « %s », %d mesure — sur une copie, "
+                           "rien n'est changé."),
+                        N_("« %s » : « %s », %d mesures — sur une copie, "
+                           "rien n'est changé.")) % (
             libelle, tr(projet.sections[index].name), count)
             + self._loop_hint(self._loop_on))
 
@@ -3688,7 +3758,12 @@ class AtelierPage(Page):
                 "tempo": float(project.style.tempo()),
                 "step": STEPS[max(0, self._tabs.currentIndex())],
                 "name_field": self._song_name.text(),
-                "reached": int(self._reached)}
+                "reached": int(self._reached),
+                # Ce que le ruban dit des six étapes, et dans quelle
+                # langue : l'accueil le montre au prochain lancement.
+                "stages": [[ligne, fait]
+                           for ligne, fait in self._ribbon_state],
+                "lang": language()}
 
     # -- les brouillons : les morceaux gardés sur l'ordinateur --------------- #
 
@@ -4025,10 +4100,12 @@ class AtelierPage(Page):
         self._reached = CLIPS
         self._set_project(project)
         self.show_step(CLIPS)
-        self.say(tr("Morceau composé : %d piste(s), %d section(s), %s. "
-                    "Écoutez-le, retouchez chaque piste, puis sa structure ; "
-                    "écrivez-le sur la carte à la dernière étape.") % (
-            len(project.tracks), len(project.sections),
+        self.say(tr("Morceau composé : %s, %s, %s. Écoutez-le, retouchez "
+                    "chaque piste, puis sa structure ; écrivez-le sur la "
+                    "carte à la dernière étape.") % (
+            counted(len(project.tracks), N_("%d piste"), N_("%d pistes")),
+            counted(len(project.sections), N_("%d section"),
+                    N_("%d sections")),
             self._duration_text(project)))
 
     def _set_project(self, project) -> None:
@@ -4346,7 +4423,8 @@ class AtelierPage(Page):
                 return tr("Batterie synthétisée pour l'écoute. Un kit de la "
                           "carte est bâti au moment d'écrire, ou choisissez-"
                           "en un.")
-            return tr("%s — %d rangée(s).") % (kit.name, len(kit.rows))
+            return plural(len(kit.rows), N_("%s — %d rangée."),
+                          N_("%s — %d rangées.")) % (kit.name, len(kit.rows))
         if track.kind == "midi":
             return tr("Piste MIDI : le Deluge envoie ses notes sur le canal "
                       "%d, à l'appareil que vous y branchez. L'écoute de "
@@ -4750,11 +4828,16 @@ class AtelierPage(Page):
                 origin = tr(clip.origin)
                 if clip.parent:
                     origin = tr("%s de %s") % (origin, clip.parent)
+                # « 4 mes. », abrégé comme l'en-tête d'une section : la
+                # rangée est étroite — écrit en entier, le quatrième clip
+                # passait à la ligne à 980 px.
                 item = QListWidgetItem(QIcon(pad_dot(part_color(track.part),
                                                      12)),
                                        "%s · %s · %s" % (
                                            clip.key, origin,
-                                           tr("%d mes.") % clip.bars))
+                                           counted(clip.bars,
+                                                   N_("%d mesure"),
+                                                   N_("%d mes."))))
                 item.setData(Qt.ItemDataRole.UserRole, clip.key)
                 self._clip_list.addItem(item)
             if self._clip_key is None and track.clips:
@@ -4807,12 +4890,18 @@ class AtelierPage(Page):
                 self._auto_defaults()
             used = [s.name for s in self._project.sections
                     if s.cells.get(track.uid) == clip.key]
-            text = tr("%d note(s) sur %d mesure(s).") % (clip.note_count,
-                                                         clip.bars)
+            text = plural(clip.note_count, N_("%d note sur %s."),
+                          N_("%d notes sur %s.")) % (
+                clip.note_count,
+                counted(clip.bars, N_("%d mesure"), N_("%d mesures")))
             marked = atelier.clip_conditions(clip)
             if marked:
-                text += " " + tr("%d avec une condition : la machine ne les "
-                                 "joue pas à chaque tour.") % marked
+                text += " " + counted(
+                    marked,
+                    N_("%d avec une condition : la machine ne la joue pas à "
+                       "chaque tour."),
+                    N_("%d avec une condition : la machine ne les joue pas "
+                       "à chaque tour."))
             if clip.automation:
                 text += " " + tr("Automation : %s.") % ", ".join(
                     automation.describe(param, nodes)
@@ -4910,9 +4999,13 @@ class AtelierPage(Page):
             self.say(tr("Aucun synthé ne joue dans cette section."))
             return
         self._refresh()
-        self.say(tr("« %s » : la coupure de %d synthé(s) s'ouvre sur toute "
-                    "la section — des copies des clips, les autres "
-                    "sections gardent les leurs.")
+        self.say(plural(len(made),
+                        N_("« %s » : la coupure de %d synthé s'ouvre sur "
+                           "toute la section — des copies des clips, les "
+                           "autres sections gardent les leurs."),
+                        N_("« %s » : la coupure de %d synthés s'ouvre sur "
+                           "toute la section — des copies des clips, les "
+                           "autres sections gardent les leurs."))
                  % (tr(project.sections[self._section].name), len(made)))
 
     # -- les conditions des notes ----------------------------------------- #
@@ -5244,9 +5337,11 @@ class AtelierPage(Page):
                     bars=bars, seamless=seamless,
                     audible=lambda uid=track.uid: self._with_track(uid))
                 if not seamless:
-                    self.say(tr("Clip %s avec le morceau : « %s », %d "
-                                "mesure(s).") % (
-                        clip.key, tr(project.sections[index].name), bars)
+                    self.say(plural(
+                        bars,
+                        N_("Clip %s avec le morceau : « %s », %d mesure."),
+                        N_("Clip %s avec le morceau : « %s », %d mesures."))
+                        % (clip.key, tr(project.sections[index].name), bars)
                         + self._loop_hint(looped))
                 return True
         return self._render_clip(track, clip.key, seamless=seamless)
@@ -5383,7 +5478,8 @@ class AtelierPage(Page):
             return
         index = choices[0][0]
         if len(choices) > 1:
-            labels = [tr("%s — %d note(s)") % (name, count)
+            labels = [plural(count, N_("%s — %d note"),
+                             N_("%s — %d notes")) % (name, count)
                       for _i, name, count in choices]
             label, ok = QInputDialog.getItem(
                 self, tr("Importer un clip MIDI"),
@@ -5402,12 +5498,19 @@ class AtelierPage(Page):
             return
         self._clip_key = clip.key
         self._fill_clips()
-        message = tr("Clip %s : %d note(s) sur %d mesure(s), depuis %s.") % (
-            clip.key, clip.note_count, clip.bars, Path(chosen).name)
+        message = plural(clip.note_count,
+                         N_("Clip %s : %d note sur %s, depuis %s."),
+                         N_("Clip %s : %d notes sur %s, depuis %s.")) % (
+            clip.key, clip.note_count,
+            counted(clip.bars, N_("%d mesure"), N_("%d mesures")),
+            Path(chosen).name)
         if dropped:
-            message += " " + tr("%d laissée(s) de côté : sans rôle de "
-                                "batterie, ou au-delà de seize mesures.") \
-                % dropped
+            message += " " + counted(
+                dropped,
+                N_("%d laissée de côté : sans rôle de batterie, ou au-delà "
+                   "de seize mesures."),
+                N_("%d laissées de côté : sans rôle de batterie, ou au-delà "
+                   "de seize mesures."))
         self.say(message)
 
     # -- jouer sur le Deluge --------------------------------------------- #
@@ -5553,7 +5656,9 @@ class AtelierPage(Page):
         from ...core.units import human_duration
 
         seconds = project.bars * 4 * 60.0 / project.style.tempo()
-        return tr("%d mesures, %s") % (project.bars, human_duration(seconds))
+        return plural(project.bars, N_("%d mesure, %s"),
+                      N_("%d mesures, %s")) % (project.bars,
+                                               human_duration(seconds))
 
     def _show_section(self) -> None:
         project = self._project
@@ -5569,7 +5674,9 @@ class AtelierPage(Page):
         self._section_bars.blockSignals(True)
         self._section_bars.setValue(int(section.bars))
         self._section_bars.blockSignals(False)
-        self._song_summary.setText(tr("%d section(s) — %s, à %g BPM.") % (
+        self._song_summary.setText(plural(
+            len(project.sections), N_("%d section — %s, à %g BPM."),
+            N_("%d sections — %s, à %g BPM.")) % (
             len(project.sections), self._duration_text(project),
             project.style.tempo()))
         self._update_actions()
@@ -5632,7 +5739,8 @@ class AtelierPage(Page):
             if clip.parent:
                 origin = tr("%s de %s") % (origin, clip.parent)
             action = menu.addAction("%s — %s, %s" % (
-                clip.key, origin, tr("%d mes.") % clip.bars))
+                clip.key, origin,
+                counted(clip.bars, N_("%d mesure"), N_("%d mesures"))))
             action.setCheckable(True)
             action.setChecked(clip.key == current)
             action.triggered.connect(self.guard(
@@ -5750,8 +5858,11 @@ class AtelierPage(Page):
         self._fill_song()
         self._update_hero()
         section = project.sections[self._section]
-        self.say(tr("« %s » : la copie, %d mesures, les mêmes clips. "
-                    "Changez-y ce qui doit varier.")
+        self.say(plural(section.bars,
+                        N_("« %s » : la copie, %d mesure, les mêmes clips. "
+                           "Changez-y ce qui doit varier."),
+                        N_("« %s » : la copie, %d mesures, les mêmes clips. "
+                           "Changez-y ce qui doit varier."))
                  % (tr(section.name), section.bars))
 
     def _remove_section(self) -> None:
@@ -5799,8 +5910,11 @@ class AtelierPage(Page):
         if not self._listen_bars(self._section, tr("Rendu de la section")):
             return
         section = self._project.sections[self._section]
-        self.say(tr("Écoute des %d premières mesures de « %s ».")
-                 % (min(8, int(section.bars)), tr(section.name))
+        mesures = min(8, int(section.bars))
+        self.say((tr("Écoute de la première mesure de « %s ».")
+                  % tr(section.name) if mesures == 1 else
+                  tr("Écoute des %d premières mesures de « %s ».")
+                  % (mesures, tr(section.name)))
                  + self._loop_hint(self._loop_on))
 
     def _listen_bars(self, index: int, title: str,
@@ -6090,7 +6204,10 @@ class AtelierPage(Page):
                 # du son.
                 self._clip_view.set_playhead(None)
                 self._matrix.set_playing(None)
+                self._song_bar.set_position("")
                 return
+            self._song_bar.set_position(self._position_text(
+                steps % total if self._heard_loop else steps))
             if heard[0] == "clip":
                 _kind, uid, key, _total = heard
                 clip = self._clip()
@@ -6117,6 +6234,15 @@ class AtelierPage(Page):
         self._heard_start = 0.0
         self._clip_view.set_playhead(None)
         self._matrix.set_playing(None)
+        self._song_bar.set_position("")
+
+    @staticmethod
+    def _position_text(steps: float) -> str:
+        """Où en est l'écoute, pour l'afficheur de la barre du morceau :
+        « mesure . temps . double croche », comptés de 1."""
+        pas = int(steps)
+        return "%d . %d . %d" % (pas // 16 + 1, pas % 16 // 4 + 1,
+                                 pas % 4 + 1)
 
     def _song_place(self, steps: float) -> tuple[int, float]:
         """La section du morceau où tombe le pas ``steps``, et sa place
@@ -6315,13 +6441,16 @@ class AtelierPage(Page):
         # Une boucle du Deluge s'ouvre à l'étape Développer : c'est là que
         # le guide dit ce qui accroche, et ce qui en ferait un morceau.
         self.show_step(CLIPS)
-        self.say(tr("« %s » est dans l'atelier : %d piste(s), %d clip(s), "
-                    "%d section(s). Retouchez ses clips, ajoutez des pistes "
-                    "et des sections : l'étape Sortir en écrit une nouvelle "
-                    "version, l'original reste tel quel.") % (
-            song.name, len(project.tracks),
-            sum(len(t.clips) for t in project.tracks),
-            len(project.sections)))
+        self.say(tr("« %s » est dans l'atelier : %s, %s, %s. Retouchez ses "
+                    "clips, ajoutez des pistes et des sections : l'étape "
+                    "Sortir en écrit une nouvelle version, l'original reste "
+                    "tel quel.") % (
+            song.name,
+            counted(len(project.tracks), N_("%d piste"), N_("%d pistes")),
+            counted(sum(len(t.clips) for t in project.tracks),
+                    N_("%d clip"), N_("%d clips")),
+            counted(len(project.sections), N_("%d section"),
+                    N_("%d sections"))))
         return True
 
     def _recent_songs(self) -> dict:
@@ -6574,9 +6703,12 @@ class AtelierPage(Page):
         except ValueError as exc:
             self.say(tr("Export impossible : %s.") % exc)
             return
-        self.say(tr("Morceau exporté : %s — %d piste(s), %d section(s), le "
-                    "nom des sections en repères.") % (
-            Path(chosen).name, pistes, len(project.sections)))
+        self.say(tr("Morceau exporté : %s — %s, %s, le nom des sections en "
+                    "repères.") % (
+            Path(chosen).name,
+            counted(pistes, N_("%d piste"), N_("%d pistes")),
+            counted(len(project.sections), N_("%d section"),
+                    N_("%d sections"))))
 
     def _export_song(self) -> None:
         """[Exporter le morceau fini…] : le morceau mixé et masterisé, en
@@ -6708,8 +6840,9 @@ class AtelierPage(Page):
                 first.name, decimal(measure.integrated, 1),
                 decimal(measure.true_peak, 1))
             if len(result.files) > 1:
-                text += " " + tr("%d piste(s) à côté.") % (
-                    len(result.files) - 1)
+                text += " " + counted(len(result.files) - 1,
+                                      N_("%d piste à côté."),
+                                      N_("%d pistes à côté."))
         self.say(text)
         self._export_result.setText(tr("Écrit : %s") % first + "\n" + text)
         self._export_result.setVisible(True)

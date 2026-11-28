@@ -31,7 +31,7 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..i18n import tr, untranslated
+from ..i18n import N_, plural, tr, untranslated
 from . import midifile
 from .daw import DawClip, DawNote, DawScene, DawSong, DawTrack, Placement
 
@@ -777,13 +777,18 @@ def build_song(song: DawSong, choices: list[ImportChoice], *, name: str,
             clips.append(sw.ClipSpec(track=len(tracks) - 1, length=ticks,
                                      rows=rows, section=s,
                                      name=sw.ascii_label(track.name)))
-        summary.append(tr("%s : %s, %d clip(s)") % (
+        summary.append(plural(len(mes_clips), N_("%s : %s, %d clip"),
+                              N_("%s : %s, %d clips")) % (
             track.name, built.name, len(mes_clips)))
         if choice.kind == "kit":
             sans = sorted(set(hauteurs) - set(rows_of))
             if sans:
-                summary.append(tr("%s : %d hauteur(s) sans son dans le kit, "
-                                  "leurs notes sont laissées (%s)") % (
+                summary.append(plural(
+                    len(sans),
+                    N_("%s : %d hauteur sans son dans le kit, ses notes "
+                       "sont laissées (%s)"),
+                    N_("%s : %d hauteurs sans son dans le kit, leurs notes "
+                       "sont laissées (%s)")) % (
                     track.name, len(sans), ", ".join(map(str, sans[:12]))))
     if not clips:
         raise ValueError(tr("aucune note à écrire dans le morceau"))

@@ -85,4 +85,6 @@ TEXTS = {
     "Hub MIDI : %s en service sur %d.": "MIDI hub: %s active out of %d.",
     "%d branchement": "%d patch",
     "%d branchements": "%d patches",
+    # Les messages comptés : le singulier et le pluriel.
+    ", transposé de %+d demi-ton": ", transposed by %+d semitone",
 }

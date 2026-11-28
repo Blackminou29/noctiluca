@@ -34,7 +34,7 @@ from PyQt6.QtWidgets import (
 
 from ..core import cardimport
 from ..core.delugefiles import WRITE_RATE
-from ..i18n import tr, untranslated
+from ..i18n import N_, counted, plural, tr, untranslated
 from . import tasks
 from .theme import PAD, PAD_AMBER
 
@@ -221,20 +221,33 @@ def _warnings(plan: cardimport.ImportPlan) -> list[str]:
     c = plan.counts()
     lignes = []
     if c.get("refused"):
-        lignes.append(tr("⚠ %d fichier(s) que le Deluge refuserait ne "
-                         "partiront pas — leur raison est dans le détail.")
-                      % c["refused"])
+        lignes.append(counted(
+            c["refused"],
+            N_("⚠ %d fichier que le Deluge refuserait ne partira pas — sa "
+               "raison est dans le détail."),
+            N_("⚠ %d fichiers que le Deluge refuserait ne partiront pas — "
+               "leur raison est dans le détail.")))
     if c.get("convert"):
-        lignes.append(tr("%d fichier(s) seront convertis pour que le Deluge "
-                         "les lise, sans perte audible.") % c["convert"])
+        lignes.append(counted(
+            c["convert"],
+            N_("%d fichier sera converti pour que le Deluge le lise, sans "
+               "perte audible."),
+            N_("%d fichiers seront convertis pour que le Deluge les lise, "
+               "sans perte audible.")))
     if c.get("kept"):
-        lignes.append(tr("%d fichier(s) du pack existent déjà sur la carte "
-                         "avec un autre contenu : la carte garde les siens.")
-                      % c["kept"])
+        lignes.append(counted(
+            c["kept"],
+            N_("%d fichier du pack existe déjà sur la carte avec un autre "
+               "contenu : la carte garde le sien."),
+            N_("%d fichiers du pack existent déjà sur la carte avec un "
+               "autre contenu : la carte garde les siens.")))
     if plan.missing:
-        lignes.append(tr("⚠ %d preset(s), kit(s) ou morceau(x) citent des "
-                         "échantillons introuvables : ces sons resteront "
-                         "muets.") % len(plan.missing))
+        lignes.append(counted(
+            len(plan.missing),
+            N_("⚠ %d preset, kit ou morceau cite des échantillons "
+               "introuvables : ces sons resteront muets."),
+            N_("⚠ %d presets, kits ou morceaux citent des échantillons "
+               "introuvables : ces sons resteront muets.")))
     return lignes
 
 
@@ -269,8 +282,9 @@ def _show_plan(window, sd, scan: cardimport.ImportScan, dest: str) -> None:
         lignes = ["  •  %s — %s" % (Path(c).name, r)
                   for c, r in scan.ignored[:10]]
         if len(scan.ignored) > 10:
-            lignes.append("  " + tr("… et %d autres")
-                          % (len(scan.ignored) - 10))
+            lignes.append("  " + counted(len(scan.ignored) - 10,
+                                         N_("… et %d autre"),
+                                         N_("… et %d autres")))
         QMessageBox.information(
             window, tr("Rien à envoyer au Deluge"),
             tr("Rien de ce qui est déposé n'est un son, un preset, un kit ou "
@@ -318,5 +332,7 @@ def _sent(window, resultat: cardimport.ImportResult) -> None:
     if resultat.errors:
         QMessageBox.warning(
             window, tr("Envoi incomplet"),
-            tr("%d fichier(s) n'ont pas pu être copiés :\n\n%s")
+            plural(len(resultat.errors),
+                   N_("%d fichier n'a pas pu être copié :\n\n%s"),
+                   N_("%d fichiers n'ont pas pu être copiés :\n\n%s"))
             % (len(resultat.errors), "\n".join(resultat.errors[:10])))

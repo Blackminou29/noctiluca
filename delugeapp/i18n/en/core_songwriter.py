@@ -21,18 +21,10 @@ TEXTS = {
         "%s has changed since the studio wrote it: nothing is replaced",
     "ancienne version non mise de côté (%s) : rien n'est remplacé":
         "old version not set aside (%s): nothing is replaced",
-    "Tempo : %g BPM — %d instrument(s), %d clip(s)":
-        "Tempo: %g BPM — %d instrument(s), %d clip(s)",
     "Sections : %s": "Sections: %s",
-    "%d échantillon(s) absent(s) de la carte : ces sons resteront muets.":
-        "%d sample(s) missing from the card: these sounds will stay silent.",
-    "%d échantillon(s) ancien(s) gardent leurs bornes d'origine.":
-        "%d old sample(s) keep their original points.",
     "%d mesure": "%d bar",
     "%d mesures": "%d bars",
     "%s mesure": "%s bars",
-    "Batterie : kit %s, %d rangée(s), clip de %s":
-        "Drums: kit %s, %d row(s), %s clip",
     "aucune partie à écrire": "no part to write",
     "%s : %s, clip de %s": "%s: %s, %s clip",
     "le motif ne joue aucune rangée du kit":
@@ -42,8 +34,28 @@ TEXTS = {
         "the Deluge knows %d sections at most",
     "Parties : %s": "Parts: %s",
     "aucune tranche": "no slice",
-    "Boucle : %d tranche(s) de %s, clip de %s à %g BPM":
-        "Loop: %d slice(s) of %s, %s clip at %g BPM",
     "SANS NOM": "UNTITLED",
     "Boucle": "Loop",
+    # Les messages comptés : le singulier et le pluriel.
+    "Tempo : %g BPM — %s, %s": "Tempo: %g BPM — %s, %s",
+    "%d instrument": "%d instrument",
+    "%d instruments": "%d instruments",
+    "%d clip": "%d clip",
+    "%d clips": "%d clips",
+    "%d échantillon absent de la carte : ce son restera muet.":
+        "%d sample missing from the card: this sound will stay silent.",
+    "%d échantillons absents de la carte : ces sons resteront muets.":
+        "%d samples missing from the card: these sounds will stay silent.",
+    "%d échantillon ancien garde ses bornes d'origine.":
+        "%d old sample keeps its original points.",
+    "%d échantillons anciens gardent leurs bornes d'origine.":
+        "%d old samples keep their original points.",
+    "Batterie : kit %s, %d rangée, clip de %s":
+        "Drums: kit %s, %d row, %s clip",
+    "Batterie : kit %s, %d rangées, clip de %s":
+        "Drums: kit %s, %d rows, %s clip",
+    "Boucle : %d tranche de %s, clip de %s à %g BPM":
+        "Loop: %d slice of %s, %s clip at %g BPM",
+    "Boucle : %d tranches de %s, clip de %s à %g BPM":
+        "Loop: %d slices of %s, %s clip at %g BPM",
 }

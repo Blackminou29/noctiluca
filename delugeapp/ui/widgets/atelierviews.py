@@ -1501,7 +1501,11 @@ class SectionMatrix(QWidget):
         return bold, petite
 
     def _bars_text(self, col: int) -> str:
-        return tr("%d mes.") % int(self._sections[col][1])
+        """« 8 mes. » : la durée d'une section, abrégée — l'en-tête est
+        étroit. Une seule mesure s'écrit en entier : l'anglais, lui,
+        distingue « 1 bar » de « 8 bars »."""
+        mesures = int(self._sections[col][1])
+        return plural(mesures, N_("%d mesure"), N_("%d mes.")) % mesures
 
     def bars_shown(self, col: int) -> bool:
         """La durée de la section ``col`` se montre-t-elle à côté de son

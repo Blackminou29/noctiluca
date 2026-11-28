@@ -7,7 +7,7 @@ traductions anglaises vivent dans :mod:`delugeapp.i18n.en`, un fichier par
 module du code (``ui/pages/health.py`` → ``en/ui_pages_health.py``). On
 trouve ainsi l'anglais d'un écran à côté de l'endroit où il se traduit.
 
-Quatre règles, que des tests vérifient :
+Cinq règles, que des tests vérifient :
 
 * un texte visible passe par :func:`tr` **au moment où il s'affiche**, jamais
   à l'import d'un module : la langue se choisit dans le menu, la fenêtre se
@@ -16,7 +16,10 @@ Quatre règles, que des tests vérifient :
 * une constante de module ou de classe se marque par :func:`N_`, qui ne fait
   rien, et se traduit là où elle s'affiche — ``tr(self.TITLE)`` ;
 * un gabarit garde ses marques, et sa traduction porte exactement les mêmes :
-  ``tr("%d fichier(s)") % n``, ``tr("Carte : {chemin}").format(chemin=c)`` ;
+  ``tr("Carte : %s") % chemin``, ``tr("Carte : {chemin}").format(chemin=c)`` ;
+* un message qui **compte** s'accorde, dans les deux langues — jamais
+  « %d fichier(s) » : ``counted(n, N_("%d fichier"), N_("%d fichiers"))``,
+  ou :func:`plural` quand le gabarit porte autre chose que son nombre ;
 * un **identifiant** ne se traduit pas et se marque par :func:`untranslated` :
   une clé comparée dans le code, une balise XML, un dossier système. Ce que
   l'application **écrit** — nom de clip, de dossier, de piste MIDI — prend
@@ -40,7 +43,7 @@ __all__ = ["LANGUAGES", "DEFAULT", "FIRST_RUN", "N_", "tr", "untranslated",
            "sources",
            "set_language", "language", "is_english", "normalize",
            "catalogue", "decimal", "integer", "clock", "day_month",
-           "full_date", "plural", "tr_stored"]
+           "full_date", "plural", "counted", "stored_plural", "tr_stored"]
 
 #: Les langues proposées, chacune écrite dans sa propre langue : celui qui
 #: ne lit pas la langue affichée doit pouvoir retrouver la sienne.
@@ -176,17 +179,55 @@ def _remplir(gabarit: str, valeurs: tuple[str, ...]) -> str:
                        else next(restantes, ""), gabarit)
 
 
+#: Un pluriel entre parenthèses, comme l'application les écrivait avant
+#: d'accorder ses messages : « fichier(s) », « morceau(x) », « canal(aux) ».
+_ENTRE_PARENTHESES = re.compile(r"al\(aux\)|(?<=\w)\((s|x|es)\)")
+#: Un nombre, et ce qui le suit jusqu'au nombre suivant.
+_COMPTE = re.compile(r"(\d+(?:[.,]\d+)?)(\D*)")
+#: Le résumé d'un kit, gardé « %d rangées » quel que soit le nombre.
+_AVANT = {"0 rangées": "aucune rangée", "1 rangées": "1 rangée"}
+
+
+def _accorder(text: str) -> str:
+    """Un texte gardé **avant** que les messages ne s'accordent — « 3
+    erreur(s) », « 1 rangées » —, remis au nombre qui précède chaque
+    parenthèse. Sans nombre devant, rien ne dit le compte : elle reste."""
+    if text in _AVANT:
+        return _AVANT[text]
+    if "(" not in text:
+        return text
+
+    def segment(trouve: re.Match) -> str:
+        pluriel = float(trouve.group(1).replace(",", ".")) >= 2
+
+        def forme(parenthese: re.Match) -> str:
+            if parenthese.group(1) is None:          # « al(aux) »
+                return "aux" if pluriel else "al"
+            return parenthese.group(1) if pluriel else ""
+
+        return trouve.group(1) + _ENTRE_PARENTHESES.sub(forme,
+                                                        trouve.group(2))
+
+    return _COMPTE.sub(segment, text)
+
+
 def tr_stored(text: str) -> str:
     """Un texte **gardé en français** — dans l'index, dans l'historique —
     traduit au moment où il s'affiche.
 
-    Un tel texte a été rempli avant d'être gardé : « 3 '&' non échappé(s)
-    corrigé(s) ». :func:`tr` n'y trouve pas de clé ; on reconnaît alors le
+    Un tel texte a été rempli avant d'être gardé : « 3 '&' non échappés
+    corrigés ». :func:`tr` n'y trouve pas de clé ; on reconnaît alors le
     gabarit dont il est issu, et on remplit sa traduction avec les mêmes
     valeurs. Les morceaux séparés par « ; » se traduisent un à un, et un nom
     d'exception en tête est conservé. Un texte inconnu passe tel quel.
+
+    Dans les deux langues, un texte gardé avant que les messages ne
+    s'accordent — « 3 erreur(s) » — est d'abord remis à son nombre.
     """
-    if _lang == DEFAULT or not text:
+    if not text:
+        return text
+    text = _accorder(text)
+    if _lang == DEFAULT:
         return text
     table = catalogue()
     if text in table:
@@ -214,15 +255,38 @@ def N_(text: str) -> str:
     return text
 
 
-def plural(count: int, one: str, many: str) -> str:
+def plural(count: float, one: str, many: str) -> str:
     """Le gabarit au singulier ou au pluriel, selon la règle de la langue.
 
-    Le français garde le singulier jusqu'à un (« 0 fichier »), l'anglais
-    seulement pour un (« 0 files »). Les deux gabarits se marquent par
-    ``N_`` à l'appel : ``plural(n, N_("%d fichier"), N_("%d fichiers")) % n``.
+    Le français garde le singulier en dessous de deux (« 0 fichier »,
+    « 1,5 mesure »), l'anglais seulement pour un (« 0 files », « 1.5 bars »)
+    — sans regarder le signe : « −1 demi-ton », « −1 semitone ».
+    Les deux gabarits se marquent par ``N_`` à l'appel :
+    ``plural(n, N_("%d fichier"), N_("%d fichiers")) % n``.
     """
-    singulier = count == 1 if _lang == "en" else abs(count) <= 1
+    singulier = abs(count) == 1 if _lang == "en" else abs(count) < 2
     return tr(one if singulier else many)
+
+
+def counted(count: int, one: str, many: str) -> str:
+    """Le compte, accordé : « 1 piste », « 3 pistes ».
+
+    ``plural(count, one, many) % count``, pour un gabarit qui ne porte que
+    son nombre. Une phrase qui compte plusieurs choses se compose de ses
+    comptes : ``tr("%s, %s") % (counted(…), counted(…))``.
+    """
+    return plural(count, one, many) % count
+
+
+def stored_plural(count: float, one: str, many: str) -> str:
+    """Le gabarit d'un texte **gardé en français** — dans l'index, dans
+    l'historique —, accordé selon le français quelle que soit la langue
+    affichée : il se traduira à l'affichage, par :func:`tr_stored`.
+
+    À zéro, un texte gardé dit « aucune rangée » plutôt que de compter :
+    l'anglais, qui reconnaît le gabarit français, rendrait « 0 row ».
+    """
+    return one if abs(count) < 2 else many
 
 
 def untranslated(value):

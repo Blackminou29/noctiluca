@@ -33,7 +33,7 @@ from PyQt6.QtWidgets import (
 
 from ...core import soundedit
 from ...core.fixedpoint import to_display
-from ...i18n import tr
+from ...i18n import N_, counted, tr
 from ..theme import GOLD, PAD
 from .common import Card
 from .envelope import EnvelopeEditor
@@ -488,7 +488,8 @@ class SoundEditorDialog(QDialog):
             more = len(changes) - len(shown)
             text = " · ".join(shown)
             if more > 0:
-                text += " · " + tr("et %d autre(s)") % more
+                text += " · " + counted(more, N_("et %d autre"),
+                                        N_("et %d autres"))
             self.summary.setText(tr("Modifié : %s") % text)
         else:
             self.summary.setText(tr(

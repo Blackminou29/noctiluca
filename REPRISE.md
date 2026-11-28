@@ -1,6 +1,6 @@
 # Point d'étape — Noctiluca
 
-**Dernière mise à jour :** 27 novembre 2026 (le studio accompagné, chantier 2 : mixer, masteriser, sortir, §3 duosexagies — **rien n'est commité**, le chantier 1 non plus)
+**Dernière mise à jour :** 28 novembre 2026 (le studio accompagné, chantier 3 : cinq espaces, la façade, les messages comptés, le manuel par espaces, §3 trisexagies — **non commité** ; les chantiers 1 et 2 sont commités, `01d158d`, envoi à faire par lui)
 **Nom :** l'application s'appelait **Deluge Companion** jusqu'au 5 novembre 2026. Les
 paragraphes datés d'avant gardent l'ancien nom et ses chemins (`%APPDATA%/DelugeCompanion`,
 `.deluge-companion`, `DELUGE_COMPANION_CONFIG`) : c'est ce qui existait alors.
@@ -42,7 +42,8 @@ morceau d'un clic — et a **deux niveaux**, simple et avancé — voir §3 quad
 **Le PC est au centre** : le hub MIDI relie claviers, surfaces de contrôle, Deluge et DAW — une baie de brassage en pads, l'instrument sélectionné ou une piste du Deluge pour cible, aucune note coincée, une boucle MIDI coupée d'office — voir §3 quaterquinquagies.
 **L'atelier et le générateur vont plus loin** : un son se retouche d'un pad (plus sombre, plus sale…) et garde ce qu'on aime quand on en tire un autre ; les notes portent les conditions de la machine (probabilité, « 1 sur 2 », remplissage), entendues sur le PC selon le firmware ; un kit se compose rangée par rangée, son échantillon choisi à l'oreille ; un fichier MIDI devient un clip ; le morceau sort en WAV, mélange et pistes — voir §3 quinquinquagies.
 **Le relevé se vide** : l'automation d'un clip s'écrit et s'entend, un morceau entier joue pendant que la suite se calcule, les MP3 et FLAC arrivent sur la carte en WAV, et l'écoute porte le filtre SVF, le compresseur maître, le « tape warble » et l'arpégiateur du firmware — voir §3 sexquinquagies.
-**L'atelier devient le studio accompagné** — un écran, trois zones (le morceau toujours en vue, le plan de travail, le guide), six étapes de l'idée à la sortie ; un morceau du Deluge garde ses sons et s'écrit de la façon la plus fidèle (retouché, complété ou rebâti) ; le guide lit le morceau, relève ce qui accroche sans prendre un choix pour une faute, fait entendre ses corrections sur une copie et propose la suite. Premier de trois chantiers ; rien n'est commité — voir §3 unsexagies.
+**L'atelier devient le studio accompagné** — un écran, trois zones (le morceau toujours en vue, le plan de travail, le guide), six étapes de l'idée à la sortie ; un morceau du Deluge garde ses sons et s'écrit de la façon la plus fidèle (retouché, complété ou rebâti) ; le guide lit le morceau, relève ce qui accroche sans prendre un choix pour une faute, fait entendre ses corrections sur une copie et propose la suite. Premier de trois chantiers — voir §3 unsexagies ; le deuxième, mixer, masteriser, sortir, est en §3 duosexagies ; les deux sont commités (`01d158d`, 27 novembre).
+**L'application a cinq espaces au lieu de douze pages alignées** — Accueil, Atelier, Sons, Deluge, Réglages ; une barre du haut qui porte le lecteur de la page, le niveau de sortie et la pastille du Deluge ; des surfaces sans cadres ; l'accueil autour du parcours ; des messages qui s'accordent ; un manuel rangé par espaces. Troisième chantier, non commité — voir §3 trisexagies.
 **Objet :** ce qui a été construit, ce qui a été mesuré, et ce qu'il faut savoir avant
 de modifier quoi que ce soit.
 
@@ -336,6 +337,167 @@ signaux, et `Page.run()` pour les travaux longs.
 
 ---
 
+## 3 trisexagies. Le studio accompagné, chantier 3 : cinq espaces, la façade, les messages comptés (27–28 novembre 2026)
+
+**Le but** : mettre **le reste de l'application dans le dessin du studio** — ce qu'il a validé
+le 25 novembre, troisième chantier de la refonte : « cinq espaces au lieu de douze pages
+(Accueil, Studio, Sons, Deluge, Réglages), la barre du haut et la colonne refaites, le
+lecteur du studio monte dans la barre du haut, le manuel refait autour du parcours ».
+Conception : `docs/superpowers/specs/2026-11-27-studio-chantier-3-cinq-espaces-design.md`
+(huit décisions prises pour lui, §13) ; plan en quatorze tâches :
+`docs/superpowers/plans/2026-11-27-studio-chantier-3.md`. Chaque décision de la réalisation
+est dans le registre du chantier, `.superpowers/sdd/2026-11-27-studio-chantier-3/progress.md`
+(lignes « Ruling »), et, pour qu'il les lise, dans
+`docs/superpowers/decisions/2026-11-27-studio-chantier-3-decisions.md`. Il a dit
+« continuer » ; le mandat du 25 tient : décider à sa place, ne pas s'arrêter. **Les
+chantiers 1 et 2 sont commités** (`01d158d`, le 27 novembre, à sa demande, sans version —
+l'envoi reste à faire par lui) ; **celui-ci ne l'est pas** : les commits restent à sa
+demande. **Je ne peux pas écouter** : ce qui touche au son est mesuré, rien n'est entendu.
+
+### Ce que les essais ont montré, en chemin
+
+* **L'application se figeait à la fin d'une tâche de fond**, une fois sur quelques milliers :
+  c'était « l'essai figé » qui arrêtait la suite sans un mot depuis le chantier 2. Le
+  `Worker` — un objet Qt écrit en Python — était déplacé dans le fil de travail et y
+  mourait ; en le détruisant, ce fil prenait un verrou de Qt puis attendait celui de Python,
+  pendant que le fil de l'interface, qui tient celui de Python dans le rappel du résultat,
+  détruisait d'autres objets et attendait le premier. Reproduit à volonté
+  (`tests/sonde_fin_de_tache.py` : figé après 100 et 840 tâches), corrigé — le `Worker`
+  reste dans le fil de l'interface (`ui/tasks.py`, `_TaskThread`) —, puis cinq fois
+  4 000 tâches sans un arrêt. Un chien de garde écrit en Python ne dit rien d'un tel
+  blocage (le fil figé tient le verrou de Python) : celui de `faulthandler` parle.
+* **Une synchronisation partait après l'arrêt des tâches** : remise à plus tard par un
+  minuteur ou par la fin de la précédente, elle lançait son fil une fois le contexte
+  fermé — un essai échouait une fois sur huit à sa fermeture, et à la sortie de
+  l'application un fil encore en marche la fait tomber. `CardWork` ne lance plus rien une
+  fois `ctx.closed`.
+* **Un essai vert ne prouvait rien** sur un défaut qui vit dans une bande de 22 px : sous
+  la plateforme d'essai les polices sont deux fois plus larges, la phrase se repliait
+  toujours ; aux vraies polices, la liste des anomalies débordait encore. D'où
+  `LignesRepliees`, et un essai qui balaie les largeurs.
+* **140 messages disaient « fichier(s) »**, dans 35 modules ; 48 autres comptaient toujours
+  au pluriel (« 1 fichiers écrits », « Index : 1 échantillons »). Tous s'accordent, dans
+  les deux langues ; l'index garde encore des textes d'avant (« 70 '&' non échappé(s)
+  corrigé(s) », « 1 rangées ») : ils sont remis à leur nombre à l'affichage.
+* **Les morceaux composés sont déséquilibrés**, vu de nouveau sur la capture du README :
+  un morceau House composé sur place, « Basse joue 20,8 dB sous la batterie ». Le guide le
+  dit et le répare ; composer équilibré reste à lui proposer.
+* **La revue finale a trouvé quatre textes de travers** (tâche 14), chacun corrigé après un
+  essai qui échouait. (1) En accordant les messages, « A · généré · 4 mes. » était devenu
+  « 4 mesures » dans la liste des clips : à 980 px en français le quatrième clip d'une
+  batterie passait à la ligne et poussait les commandes du clip hors de vue — l'essai avait
+  été mis d'accord avec le nouveau texte, c'est la comparaison des images avec celles de la
+  tâche 10 qui l'a montré (5 % de l'écran changé). (2) L'écran de la barre du haut disait
+  « 1 morceaux » : ses mots étaient assemblés hors de toute phrase, l'essai des messages
+  comptés ne les voyait pas. (3) Aide ▸ Raccourcis clavier annonçait encore une « recherche
+  globale » pour `Ctrl+F` et taisait `F10` et `Ctrl+Maj+I`. (4) Les Réglages situaient la
+  bascule Simple | Avancé « dans la barre du haut », qu'elle a quittée.
+
+### Ce qui a été construit
+
+Le contrat est en SPEC §5.42. En bref :
+
+* **Cinq espaces** (`ui/spaces.py`, sans Qt) : Accueil (accueil, mémo), Atelier, Sons
+  (presets, kits, échantillons, générateur), Deluge (morceaux, santé, hub MIDI, DAW),
+  Réglages. Les douze pages gardent leur clé. Une colonne de cinq pads nommés, sur toute la
+  hauteur ; les pages d'un espace en onglets dans l'en-tête de page ; un espace se souvient
+  de sa dernière page. `Ctrl+1` à `Ctrl+5`, `Alt+1` à `Alt+4`.
+* **La barre du haut** : le nom, le lecteur de la page, l'écran, le niveau de sortie en
+  voyants (`Player.output_levels`), la pastille du Deluge avec son mot et ce qui attend la
+  carte, « ? », « ≡ ». Les menus derrière « ≡ », la recherche « partout » retirée, la
+  bascule Simple | Avancé dans la barre d'état. Dans l'atelier, la barre du morceau monte
+  dans la barre du haut, avec trois afficheurs : tempo, ton entendu, position. La barre
+  cède par paliers **calculés** sur ce qu'elle demande.
+* **Des surfaces, pas des cadres** : `Card` se peint lui-même (filet clair en haut, rayon
+  14, aucune bordure), les vues sont des creux, le fond de la fenêtre a sa lueur.
+* **L'accueil autour du parcours** : « Votre morceau », le ruban des six étapes, les deux
+  départs.
+* **Chaque page revue** : 216 écrans rendus (douze pages et six étapes, trois tailles, deux
+  niveaux, deux langues), six défauts corrigés.
+* **Les messages comptés** : `i18n.counted`, `stored_plural`, `plural` pour les nombres à
+  virgule et les nombres négatifs ; quatre essais lisent le code (aucun pluriel entre
+  parenthèses ; les deux gabarits d'un accord portent les mêmes marques ; chaque accord
+  reçoit autant de valeurs que de marques ; un compte suivi d'un pluriel passe par un
+  accord, sauf 37 textes au pluriel à bon droit).
+* **Le manuel par espaces** : sept parties, « Le parcours : de la boucle au morceau fini »,
+  les figures de la fenêtre, des espaces, de la pastille et des lecteurs.
+* **Le README** : la boucle menée au morceau fini, les six étapes et le guide, les cinq
+  espaces ; ses captures refaites sans aucune donnée de l'utilisateur
+  (`.superpowers/outils/captures_readme.py` : configuration neuve, aucune carte, un morceau
+  composé sur place), plus une capture de l'étape Mixer.
+
+### Ce qu'il faut savoir avant d'y toucher
+
+* **Aucun objet Qt écrit en Python ne vit ni ne meurt dans un fil de travail.** Le fil
+  n'exécute qu'une fonction ; ses signaux traversent, l'objet reste.
+* **Rien ne se lance une fois le contexte fermé** : une page passe par `Page.guard`, ce qui
+  n'est pas une page vérifie `ctx.closed` avant `tasks.run_task`.
+* **La plateforme d'essai n'a pas de vraies polices** : ce qui dépend d'une largeur de
+  texte se regarde en PNG, sans `QT_QPA_PLATFORM=offscreen`, et s'éprouve par un essai qui
+  ne dépend pas de la police (balayer les largeurs, mesurer ce que le widget demande).
+* **Un widget tracé à la main est un `QAbstractButton`** ; un palier de mise en page se
+  calcule sur `minimumSizeHint`, jamais sur une largeur de fenêtre écrite d'avance.
+* **Un message qui compte** passe par `counted` ou `plural` ; un texte gardé dans l'index
+  par `stored_plural`, et ne compte pas zéro. Un nom de variable ajouté dans une longue
+  fonction peut en masquer un autre (`clips`, dans `core/atelier.py`) : c'est un essai qui
+  l'a montré.
+* **Un essai mis d'accord avec un texte qui change ne garde plus rien** : quand un libellé
+  bouge, comparer les écrans d'avant et d'après (`.superpowers/outils/revue_compare.py` :
+  constats nouveaux, part de chaque écran qui a changé) avant de récrire l'essai. Et une
+  pièce déplacée laisse des phrases derrière elle : chercher dans les textes le nom de son
+  ancienne place.
+* **Une capture publiée ne montre rien de lui** : configuration neuve, aucune carte.
+* **Une suite qui semble figée à 95 %** ne l'est pas forcément : elle dure de douze à dix-neuf
+  minutes selon la charge, et le chien de garde des essais (120 s par essai) arrête un
+  vrai blocage en écrivant la pile de chaque fil dans `essai-fige.txt`.
+
+### Vérifié
+
+* Suite entière, après la relecture finale : **2 596 réussis, 1 ignoré** sous pytest
+  (12 min) ; **2 597 lancés, OK (1 ignoré)** sous unittest. Le test ignoré est celui du
+  port MIDI réel, comme avant.
+* **365 mutations** en treize fichiers (`.superpowers/outils/mutations_c3_t*.py`), campagne
+  entière rejouée à la tâche 14 — chaque correctif retiré une fois, son essai échoue. Quatre
+  mutations des tâches 1 et 4 remises sur le code que les tâches 5 et 7 avaient déplacé,
+  une retirée ; une qui passait (ce que la barre compte pour une pièce) a maintenant son
+  essai.
+* **Les 1 671 mutations des chantiers 1 et 2 rejouées** sur le code d'aujourd'hui :
+  1 639 font échouer leur essai ; 29 ne trouvent plus leur texte (24 visaient du code que
+  le chantier 2 avait récrit ; 5, périmées par ce chantier, sont récrites dans
+  `mutations_c3_t14.py`) ; 3 passaient — deux parce que la page a gagné 148 px (des
+  tranches de console de 72 px tiennent maintenant à 1 366 et à 1 440 px : la mutation va à
+  92 px), une depuis le chantier 2 (la tolérance d'un libellé de bouton du guide : un essai
+  mène le bouton au point près).
+* **Les écrans** (`revue_pages.py`) : 204 rendus — douze pages et six étapes, 980 × 640,
+  1 440 × 900 et 1 920 × 1 080, simple et avancé, français et anglais — sur la copie fantôme
+  de sa carte avec son brouillon, 24 de plus avec SONG047 ouvert dans l'atelier, le manuel
+  dans les deux langues. Comparés par programme à ceux de la tâche 10
+  (`revue_compare.py` : aucun constat nouveau ; dix écrans changés de plus de 0,5 %, tous
+  expliqués), une soixantaine regardés. Ses réglages et sa carte : empreintes inchangées à
+  chaque passe.
+* **Mesuré en alternance** contre `01d158d` exporté par `git archive` (`chrono_fenetre.py`,
+  cinq tours, au meilleur ; l'état de fenêtre de son registre recopié dans un magasin
+  d'essai — `window/rail = wide`, `window/page = Dashboard`, pas de `window/spaces` : la
+  fenêtre s'ouvre sur l'accueil, à 1 022 × 1 201) : ouvrir la fenêtre 666 → 649 ms ; entrer
+  dans l'atelier 530 → 526 ms ; douze pages en première visite 1 892 → 1 888 ms ; en seconde
+  visite 658 → 731 ms (l'atelier 64 → 92, l'accueil 180 → 201 : la fenêtre loge le lecteur
+  et recalcule les paliers de la barre). Le rappel audio (`chrono_rappel.py`, sept tours) :
+  1,72 → 6,13 µs pour 256 trames — 0,08 % du bloc.
+* Aucun dossier de pistes laissé dans le dossier temporaire par les suites ni par les
+  campagnes.
+
+### Ce qui attend la machine, ou lui
+
+* **Regarder** : la façade entière est neuve, et je ne la vois qu'en image.
+* **Écouter** et **essayer sur la machine** : rien n'a changé depuis le chantier 2
+  (`ameliorations.md` §5) ; le niveau de sortie de la barre du haut se mesure, il ne
+  s'écoute pas.
+* **Sa copie de travail annonce « 1 à envoyer »** : un fichier attend le Deluge.
+* **Un dossier « Requetes utilisateurs »** est apparu dans le dépôt pendant le chantier
+  (`1.txt` : une demande d'opérations par lots sur le volume des presets et des kits). Ce
+  n'était pas une consigne : rien n'en est fait ; relevé dans `ameliorations.md` §3.5.
+* **Le commit** de ce chantier, et **l'envoi** de `01d158d` : à sa demande.
+
 ## 3 duosexagies. Le studio accompagné, chantier 2 : mixer, masteriser, sortir (25–27 novembre 2026)
 
 **Le but** : mener le morceau structuré jusqu'au **fichier audio fini** — ce qu'il a demandé
@@ -349,8 +511,8 @@ est dans le registre du chantier, `.superpowers/sdd/2026-11-25-studio-chantier-2
 (lignes « Ruling ») — et, pour qu'il les lise, dans
 `docs/superpowers/decisions/2026-11-25-studio-chantier-2-decisions.md` (tiré du registre par
 `decisions.py`). Le 26, il a repris la main tâche par tâche (« finit la tâche 12 et continu
-ensuite avec la tâche 13 »), puis dit « continuer ». **Rien n'est commité** : les commits restent à sa
-demande. **Je ne peux pas écouter** : tout ce qui suit est mesuré, rien n'est entendu.
+ensuite avec la tâche 13 »), puis dit « continuer ». **Rien n'était commité** à la fin du chantier ; il
+l'a demandé le 27 novembre : `01d158d`, avec le chantier 1, sans version. **Je ne peux pas écouter** : tout ce qui suit est mesuré, rien n'est entendu.
 
 ### Ce que la mesure a montré, avant d'écrire et en chemin
 
@@ -533,7 +695,8 @@ souvent — l'écran le dit.
   sa marge reportée (ses volumes divisés par deux au cran de la machine) — sature-t-il
   encore, sonne-t-il trop bas ?
 * **Composer équilibré** : à lui proposer, plutôt que de laisser le guide réparer.
-* **Le commit** : rien n'est commité, ni ce chantier ni le premier.
+* **Le commit** : fait à sa demande le 27 novembre (`01d158d`, les chantiers 1 et 2 ensemble,
+  sans version) ; l'envoi reste à faire par lui.
 * **Chantier 3** — le reste de l'application dans le nouveau dessin : la colonne de douze
   pages ramenée à cinq, les autres pages, le README et ses captures, les messages
   « piste(s), clip(s) » à accorder. Les autres touches tracées à la main (`NavPad`,
@@ -731,8 +894,8 @@ demandait de viser ont chacun leur test.
   un morceau 3.0.4 rebâti ; un clip rallongé qui porte une automation ; la fenêtre d'un clip
   en mode gamme après un réglage de gamme ; l'écoute des morceaux anciens, changée par les
   conversions de la machine (SONG049 +5,3 dB).
-* **Le commit** : rien n'est commité ; `docs/superpowers/` (conception, plan) est à ajouter
-  ou non, à son choix.
+* **Le commit** : fait le 27 novembre avec le chantier 2 (`01d158d`), `docs/superpowers/`
+  compris.
 * **Le README et ses captures** décrivent encore l'atelier en cinq étapes : à reprendre à la
   fin de la refonte, avec les captures du nouvel écran.
 * **Chantier 2** — mixer, masteriser, sortir : un seul chemin d'écoute (l'équilibre

@@ -26,7 +26,7 @@ import copy
 import math
 from dataclasses import dataclass
 
-from ..i18n import N_, decimal, tr, untranslated
+from ..i18n import N_, decimal, plural, tr, untranslated
 from . import paramlaws as laws
 from .fixedpoint import from_display, to_display
 from .model import PARAM_BIPOLAR, PatchCable, Sound, param_of_destination
@@ -407,16 +407,19 @@ def _describe(sound: Sound, key: str) -> str:
     if key == "unison.detune":
         if sound.unison_num < 2:
             return tr("une seule voix")
-        return tr("±%s cents") % decimal(sound.unison_detune / 2.0, 1)
+        return plural(sound.unison_detune / 2.0, N_("±%s cent"),
+                      N_("±%s cents")) % decimal(sound.unison_detune / 2.0, 1)
     if key == "unison.num":
         return tr("%d voix") % sound.unison_num
     if key in ("transpose", "osc1.transpose", "osc2.transpose",
                "modulator1.transpose", "modulator2.transpose"):
         n = int(value(sound, key))
-        return tr("%+d demi-tons") % n if n else tr("à l'unisson")
+        return (plural(n, N_("%+d demi-ton"), N_("%+d demi-tons")) % n
+                if n else tr("à l'unisson"))
     if key in ("osc1.cents", "osc2.cents"):
         n = int(value(sound, key))
-        return tr("%+d cents") % n if n else ""
+        return (plural(n, N_("%+d cent"), N_("%+d cents")) % n
+                if n else "")
     return ""
 
 
@@ -467,7 +470,8 @@ def describe_cable(cable: PatchCable) -> str:
                 semis = abs(octaves) * 12.0
                 text = tr("%s demi-ton") % decimal(semis, 2)
             else:
-                text = tr("%s octave(s)") % decimal(abs(octaves), 1)
+                text = plural(abs(octaves), N_("%s octave"),
+                              N_("%s octaves")) % decimal(abs(octaves), 1)
             return ("±" if bipolar else "+") + text
         if kind in ("linear", "volume"):
             low = float(laws.cable_factor(lo, a))

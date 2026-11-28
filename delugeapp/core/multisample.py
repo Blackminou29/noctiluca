@@ -46,7 +46,7 @@ import statistics
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..i18n import N_, tr
+from ..i18n import N_, counted, plural, tr
 from . import wav
 from .fixedpoint import INT32_MIN
 from .model import SampleRange, SynthPreset, Zone, repeat_mode_for
@@ -153,7 +153,9 @@ class InstrumentPlan:
         out = []
         for layer in self.layers:
             if layer.ranges:
-                out.append(tr("%s : %d tranche(s), de %s à %s") % (
+                out.append(plural(len(layer.ranges),
+                                  N_("%s : %d tranche, de %s à %s"),
+                                  N_("%s : %d tranches, de %s à %s")) % (
                     layer.name, len(layer.ranges), note_label(layer.low),
                     note_label(layer.high)))
         if self.convention:
@@ -161,8 +163,9 @@ class InstrumentPlan:
         for rel, why in self.skipped[:8]:
             out.append(tr("Écarté : %s — %s") % (Path(rel).name, why))
         if len(self.skipped) > 8:
-            out.append(tr("… et %d autre(s) fichier(s) écarté(s)")
-                       % (len(self.skipped) - 8))
+            out.append(counted(len(self.skipped) - 8,
+                               N_("… et %d autre fichier écarté"),
+                               N_("… et %d autres fichiers écartés")))
         return out
 
 
@@ -262,10 +265,17 @@ def _convention(samples: list[SampleNote], paths: dict[str, Path],
             octave = int(round(statistics.median(ecarts) / 12.0)) * 12
             if octave in (0, 12):
                 return octave, (
-                    tr("Noms lus avec « C4 = 60 », confirmé à l'écoute de %d "
-                       "fichier(s)") if octave == 0 else
-                    tr("Noms lus avec « C3 = 60 », la convention du Deluge, "
-                       "confirmée à l'écoute de %d fichier(s)")) % len(ecarts)
+                    plural(len(ecarts),
+                           N_("Noms lus avec « C4 = 60 », confirmé à "
+                              "l'écoute de %d fichier"),
+                           N_("Noms lus avec « C4 = 60 », confirmé à "
+                              "l'écoute de %d fichiers")) if octave == 0 else
+                    plural(len(ecarts),
+                           N_("Noms lus avec « C3 = 60 », la convention du "
+                              "Deluge, confirmée à l'écoute de %d fichier"),
+                           N_("Noms lus avec « C3 = 60 », la convention du "
+                              "Deluge, confirmée à l'écoute de %d fichiers"))
+                ) % len(ecarts)
     return 0, tr("Noms lus avec « C4 = 60 », la convention de la plupart des "
                  "banques : l'écoute n'a pas pu trancher")
 

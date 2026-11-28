@@ -97,8 +97,6 @@ TEXTS = {
     "Utiliser cette carte": "Use this card",
     "Chemins récents": "Recent paths",
     "Aucun chemin récent": "No recent path",
-    "%d chemin(s) déjà utilisé(s) — choisir…":
-        "%d path(s) used before — choose…",
     "Ce dossier n'existe pas.": "This folder does not exist.",
     "Arborescence Deluge reconnue — %s libres sur %s.":
         "Deluge folder tree recognised — %s free out of %s.",
@@ -120,7 +118,6 @@ TEXTS = {
         "No Deluge card detected automatically.",
     "Aucune carte détectée.": "No card detected.",
     "Utiliser la carte %s": "Use the card %s",
-    "%d carte(s) détectée(s).": "%d card(s) detected.",
     "Écoute": "Listening",
     "Périphérique par défaut": "Default device",
     "Sortie audio": "Audio output",
@@ -253,9 +250,6 @@ TEXTS = {
     "Remise à zéro impossible : voir le journal.": "Reset failed: see the log.",
     "Index vidé. Relancez une analyse.": "Index emptied. Run a scan again.",
     "jamais": "never",
-    "Index : %d échantillons, %d presets, %d kits, %d morceaux — %s, "
-    "dernière analyse : %s":
-        "Index: %d samples, %d presets, %d kits, %d songs — %s, last scan: %s",
     "Index indisponible.": "Index unavailable.",
     "Sûreté des écritures": "Write safety",
     "L'application ne modifie jamais la carte sans confirmation, et toute "
@@ -269,13 +263,6 @@ TEXTS = {
     "Dossier des sauvegardes": "Backup folder",
     "Choisir le dossier des sauvegardes": "Choose the backup folder",
     "Apparence": "Appearance",
-    "La palette est celle du Guide du Deluge. Chaque page porte sa couleur, "
-    "celle de son pad dans la colonne de gauche. La couleur choisie ici est "
-    "celle de la façade : la barre du haut, les menus et les fenêtres de "
-    "dialogue.":
-        "The palette is the Deluge Guide's. Each page wears its colour, the "
-        "one of its pad in the left column. The colour chosen here is the "
-        "front panel's: the top bar, the menus and the dialog windows.",
     "Couleur d'accent : %s": "Accent colour: %s",
     "À propos": "About",
     "Accompagne l'utilisation d'un Synthstrom Deluge : gestion de la carte "
@@ -287,16 +274,42 @@ TEXTS = {
     "Dossier de configuration :": "Configuration folder:",
     "Ouvrir": "Open",
     "Niveau de l'interface": "Interface level",
-    "Simple : chaque page montre l'essentiel, de quoi créer sans se "
-    "perdre. Avancé : tous les réglages et toutes les commandes — "
-    "graines, moteurs, exports, retouches de fichiers. La bascule « "
-    "Simple | Avancé » de la barre du haut fait de même  (Ctrl+E).":
-        "Simple: each page shows the essentials, enough to create without "
-        "getting lost. Advanced: every setting and every command — seeds, "
-        "engines, exports, file edits. The “Simple | Advanced” switch in "
-        "the top bar does the same  (Ctrl+E).",
     "Simple": "Simple",
     "Avancé": "Advanced",
     "Les écoutes resteront muettes : %s.":
         "Listening will stay silent: %s.",
+    "La palette est celle du Guide du Deluge. Chaque page porte sa couleur, "
+    "celle de son onglet en tête de page ; le pad de son espace, dans la "
+    "colonne, la prend tant qu'elle est affichée. La couleur choisie ici est "
+    "celle de la façade : la barre du haut, les menus et les fenêtres de "
+    "dialogue.":
+        "The palette is the Deluge Guide's. Each page wears its colour, the "
+        "one of its tab at the top of the page; the pad of its space, in the "
+        "column, takes it while the page is on screen. The colour chosen "
+        "here is the front panel's: the top bar, the menus and the dialog "
+        "windows.",
+    # Les messages comptés : le singulier et le pluriel.
+    "%d carte détectée.": "%d card detected.",
+    "%d cartes détectées.": "%d cards detected.",
+    "%d chemin déjà utilisé — choisir…": "%d path used before — choose…",
+    "%d chemins déjà utilisés — choisir…": "%d paths used before — choose…",
+    # Les messages comptés : le singulier et le pluriel.
+    "Index : %s, %s, %s, %s — %s, dernière analyse : %s":
+        "Index: %s, %s, %s, %s — %s, last scan: %s",
+    "%d échantillon": "%d sample",
+    "%d échantillons": "%d samples",
+    "%d preset": "%d preset",
+    "%d presets": "%d presets",
+    "%d kit": "%d kit",
+    "%d kits": "%d kits",
+    "%d morceau": "%d song",
+    "%d morceaux": "%d songs",
+    "Simple : chaque page montre l'essentiel, de quoi créer sans se perdre. "
+    "Avancé : tous les réglages et toutes les commandes — graines, moteurs, "
+    "exports, retouches de fichiers. La bascule « Simple | Avancé » de la "
+    "barre d'état, en bas de la fenêtre, fait de même  (Ctrl+E).":
+        "Simple: each page shows the essentials, enough to create without "
+        "getting lost. Advanced: every setting and every command — seeds, "
+        "engines, exports, file edits. The “Simple | Advanced” switch in the "
+        "status bar, at the bottom of the window, does the same  (Ctrl+E).",
 }

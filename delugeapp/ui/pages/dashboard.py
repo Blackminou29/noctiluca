@@ -1,12 +1,19 @@
 # -*- coding: utf-8 -*-
 """Page « Accueil ».
 
-La première chose que voit l'utilisateur, et la question qu'elle lui pose :
-**que voulez-vous faire ?** Créer un morceau, créer un son, continuer un
-morceau du Deluge, explorer ses sons — quatre portes, chacune à la couleur
-de la page où elle mène. Dessous, ce qui demande attention (« À faire
-maintenant »), le lien avec le Deluge, puis la carte : son contenu, son
-état de santé, sa dernière analyse.
+La première chose que voit l'utilisateur : **son morceau**. En tête, la
+carte « Votre morceau » dit le morceau en cours et montre le ruban des six
+étapes de l'atelier, avec ce que chacune dit d'elle — un clic y mène ; sans
+morceau, elle propose les deux départs. Puis la question : **que
+voulez-vous faire ?** Un nouveau morceau, continuer un morceau du Deluge,
+créer un son, explorer ses sons — quatre portes, chacune à la couleur de la
+page où elle mène. Dessous, ce qui demande attention (« À faire
+maintenant »), le lien avec le Deluge, puis la carte : son contenu, son état
+de santé, sa dernière analyse.
+
+L'accueil n'ouvre pas le brouillon et ne fait tourner aucun guide : ce que
+son ruban dit vient de l'atelier, qui le lui laisse (``ctx.atelier_state``)
+— ou, au lancement, de la fiche du brouillon.
 
 L'accueil marche sans carte : on peut composer et fabriquer des sons avant
 même d'en avoir choisi une. Il le dit, et montre où l'indiquer.
@@ -22,7 +29,8 @@ import logging
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import QRectF, Qt, pyqtSignal
+from PyQt6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath
 from PyQt6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
@@ -34,8 +42,10 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from ...core import guide as guide_mod
 from ...core.scan import scan_card
-from ...i18n import N_, clock, day_month, integer, tr
+from ...i18n import N_, clock, counted, day_month, integer, tr
+from .. import art
 from ..theme import (
     GOLD,
     GREY,
@@ -45,6 +55,9 @@ from ..theme import (
     PAD_GREEN,
     PAD_MAGENTA,
     PANEL_HI,
+    STAGE_COLORS,
+    SURFACE,
+    SURFACE_RADIUS,
     pad_color,
     page_color,
     severity_color,
@@ -66,6 +79,7 @@ from ..widgets.common import (
     human_duration,
     human_size,
 )
+from ..widgets.studio import StageRibbon
 from .base import Page, avance, tool_button
 
 log = logging.getLogger(__name__)
@@ -139,8 +153,82 @@ class _LigneAnomalie(QWidget):
         super().mouseReleaseEvent(event)
 
 
+class SongCard(Card):
+    """La carte « Votre morceau » : un panneau qui porte, en haut à droite,
+    le treillis du guide à la couleur de l'étape où l'on en est — il a
+    quitté les en-têtes de page pour elle. Sans morceau, pas de treillis :
+    une surface nue."""
+
+    #: La hauteur de la bande où le treillis se trace.
+    BANDE = 84.0
+
+    def __init__(self, title: str = "", parent: QWidget | None = None,
+                 color: str = GOLD) -> None:
+        super().__init__(title, parent, color=color)
+        self._couleur = color
+        self._treillis = False
+
+    def color(self) -> str:
+        return self._couleur
+
+    def set_color(self, color: str) -> None:
+        """La couleur du treillis et du titre : celle de l'étape."""
+        if color and color != self._couleur:
+            self._couleur = color
+            if self._title is not None:
+                self._title.set_color(color)
+            self.update()
+
+    def set_treillis(self, shown: bool) -> None:
+        if bool(shown) != self._treillis:
+            self._treillis = bool(shown)
+            self.update()
+
+    def treillis_rect(self) -> QRectF:
+        """Là où le treillis se trace : le haut de la carte, sur sa moitié
+        droite — il s'efface vers la gauche, derrière le résumé."""
+        largeur = self.width() * 0.56
+        return QRectF(self.width() - largeur, 0.0, largeur,
+                      min(float(self.height()), self.BANDE))
+
+    def paintEvent(self, event) -> None:  # noqa: N802 - API Qt
+        super().paintEvent(event)
+        if not self._treillis:
+            return
+        try:
+            p = QPainter(self)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            contour = QPainterPath()
+            contour.addRoundedRect(
+                QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5),
+                SURFACE_RADIUS, SURFACE_RADIUS)
+            p.setClipPath(contour)
+            zone = self.treillis_rect()
+            dessin = art.circuit(int(zone.width()), int(zone.height()),
+                                 self._couleur, seed=art.seed_of("Atelier"),
+                                 dpr=self.devicePixelRatioF(), density=0.36,
+                                 fade=(0.0, 0.60))
+            p.setOpacity(0.55)
+            p.drawPixmap(zone.topLeft(), dessin)
+            p.setOpacity(1.0)
+            # Le bas de la bande se fond dans la surface : le ruban des
+            # étapes est dessous.
+            fondu = QLinearGradient(zone.left(), zone.bottom() - 26.0,
+                                    zone.left(), zone.bottom())
+            nu = QColor(SURFACE)
+            nu.setAlpha(0)
+            fondu.setColorAt(0.0, nu)
+            fondu.setColorAt(1.0, QColor(SURFACE))
+            p.fillRect(QRectF(zone.left(), zone.bottom() - 26.0,
+                              zone.width(), 26.0), fondu)
+            p.end()
+        except Exception as exc:  # noqa: BLE001 - un décor ne casse rien
+            log.debug("treillis de la carte du morceau non tracé : %s", exc)
+
+
 class DashboardPage(Page):
-    """L'accueil : par où commencer, et où en sont la carte et le Deluge."""
+    """L'accueil : le morceau en cours, par où commencer, et où en sont la
+    carte et le Deluge."""
 
     TITLE = N_("Accueil")
     ICON = "home"
@@ -209,6 +297,7 @@ class DashboardPage(Page):
         scroll.setWidget(inner)
         outer.addWidget(scroll, 1)
 
+        column.addWidget(self._build_song())
         column.addWidget(self._build_start(scroll))
         column.addWidget(self._build_next_step())
         column.addWidget(self._build_no_card())
@@ -234,6 +323,112 @@ class DashboardPage(Page):
             [self._tiles[cle] for cle in self._tile_order], 3, 2, 930)
         self._rangee_sante = RangeeAdaptative(scroll.viewport(), row, 900)
 
+    # -- votre morceau -------------------------------------------------------- #
+
+    def _build_song(self) -> QWidget:
+        """« Votre morceau » : le morceau en cours et le ruban de ses six
+        étapes — ou, sans morceau, les deux façons d'en commencer un."""
+        from .atelier import STAGES as etapes_atelier
+
+        carte = SongCard(tr("Votre morceau"), color=self.color)
+        self._song_card = carte
+        rangee = QHBoxLayout()
+        rangee.setSpacing(8)
+        self._song_summary = QLabel("")
+        self._song_summary.setWordWrap(True)
+        rangee.addWidget(self._song_summary, 1)
+        self._resume_button = tool_button(
+            tr("Reprendre"), "play",
+            tr("Rouvre l'atelier là où vous l'avez laissé"), primary=True,
+            color=page_color("Atelier"))
+        self._resume_button.clicked.connect(self.guard(
+            lambda: self.navigateRequested.emit("Atelier")))
+        rangee.addWidget(self._resume_button)
+        self._from_loop_button = tool_button(
+            tr("Partir d'une boucle du Deluge"), "song",
+            tr("Ouvre dans l'atelier un morceau enregistré sur la machine : "
+               "vous lui ajoutez pistes, clips et sections"),
+            color=page_color("Songs"))
+        self._from_loop_button.clicked.connect(
+            self.guard(lambda: self.songRequested.emit()))
+        rangee.addWidget(self._from_loop_button)
+        self._from_genre_button = tool_button(
+            tr("Composer selon un genre"), "atelier",
+            tr("Choisissez un style : l'atelier compose le morceau entier, "
+               "vous l'affinez étape par étape"), primary=True,
+            color=page_color("Atelier"))
+        self._from_genre_button.clicked.connect(self.guard(
+            lambda: self.navigateRequested.emit("Atelier#Style")))
+        rangee.addWidget(self._from_genre_button)
+        carte.body().addLayout(rangee)
+
+        # Le ruban de l'atelier : les mêmes six étapes, ce que chacune dit
+        # d'elle, et un clic qui y mène.
+        self._song_ribbon = StageRibbon(
+            [tr(nom) for nom in guide_mod.STAGES])
+        for (aide, _vues), bouton in zip(etapes_atelier,
+                                         self._song_ribbon.buttons):
+            bouton.set_hint(tr(aide))
+        self._song_ribbon.stageClicked.connect(self.guard(self._open_stage))
+        carte.body().addWidget(self._song_ribbon)
+        return carte
+
+    def _open_stage(self, index: int) -> None:
+        """Un clic sur une étape du ruban : l'atelier s'ouvre dessus."""
+        etapes = guide_mod.STAGES
+        self.navigateRequested.emit(
+            "Atelier#%s" % etapes[max(0, min(len(etapes) - 1, int(index)))])
+
+    @staticmethod
+    def _stage_index(etat: dict) -> int:
+        """Le rang de l'étape où l'on en est : celui que l'état donne, ou
+        celui de son nom — un état d'avant le chantier 3 n'a que lui."""
+        etapes = list(guide_mod.STAGES)
+        rang = etat.get("stage")
+        if isinstance(rang, int) and 0 <= rang < len(etapes):
+            return rang
+        nom = etat.get("step", "")
+        return etapes.index(nom) if nom in etapes else 0
+
+    def _fill_song(self) -> None:
+        """La carte dit le morceau en cours et son ruban — ou propose les
+        deux départs."""
+        etat = getattr(self.ctx, "atelier_state", None)
+        en_cours = bool(etat)
+        self._song_ribbon.setVisible(en_cours)
+        self._resume_button.setVisible(en_cours)
+        self._from_loop_button.setVisible(not en_cours)
+        self._from_genre_button.setVisible(not en_cours)
+        self._song_card.set_treillis(en_cours)
+        # Le résumé d'un morceau s'écrit en titre ; l'invitation, en texte.
+        self._song_summary.setProperty("role", "title" if en_cours else "")
+        style = self._song_summary.style()
+        style.unpolish(self._song_summary)
+        style.polish(self._song_summary)
+        if not en_cours:
+            self._song_summary.setText(tr(
+                "Pas encore de morceau. Partez d'une boucle enregistrée sur "
+                "le Deluge, ou laissez l'atelier en composer un selon un "
+                "genre : il vous mène ensuite d'étape en étape, jusqu'au "
+                "fichier fini."))
+            self._song_card.set_color(self.color)
+            return
+        self._song_summary.setText(str(etat.get("summary", "")))
+        etape = self._stage_index(etat)
+        # Six lignes, ou aucune : une fiche d'avant, ou d'une autre langue,
+        # donne un ruban aux seuls noms.
+        try:
+            lignes = [(str(ligne[0]), bool(ligne[1]))
+                      for ligne in etat.get("stages") or []]
+        except (TypeError, IndexError, KeyError):
+            lignes = []
+        if len(lignes) != len(self._song_ribbon.buttons):
+            lignes = [("", False)] * len(self._song_ribbon.buttons)
+        for rang, (ligne, fait) in enumerate(lignes):
+            self._song_ribbon.set_status(rang, ligne, fait)
+        self._song_ribbon.set_current(etape)
+        self._song_card.set_color(STAGE_COLORS[etape])
+
     # -- que voulez-vous faire ? -------------------------------------------- #
 
     def _build_start(self, scroll) -> QWidget:
@@ -241,12 +436,13 @@ class DashboardPage(Page):
         card = Card(tr("Que voulez-vous faire ?"), color=self.color)
         grid = QGridLayout()
         grid.setSpacing(10)
-        self._song_pad = ActionPad(
-            tr("Créer un morceau"),
+        self._new_song_pad = ActionPad(
+            tr("Un nouveau morceau"),
             tr("Choisissez un style : l'atelier compose le morceau entier, "
                "vous l'affinez étape par étape, le Deluge le joue."),
             "atelier", page_color("Atelier"))
-        self._song_pad.clicked.connect(self.guard(self._open_atelier))
+        self._new_song_pad.clicked.connect(self.guard(
+            lambda: self.navigateRequested.emit("Atelier#Style")))
         self._sound_pad = ActionPad(
             tr("Créer un son"),
             tr("Un preset de synthé ou un kit de batterie, par genre ou au "
@@ -269,7 +465,7 @@ class DashboardPage(Page):
             "samples", page_color("Samples"))
         self._explore_pad.clicked.connect(
             self.guard(lambda: self.navigateRequested.emit("Samples")))
-        pads = [self._song_pad, self._sound_pad, self._continue_pad,
+        pads = [self._new_song_pad, self._continue_pad, self._sound_pad,
                 self._explore_pad]
         ActionPad.grouper(pads)
         card.body().addLayout(grid)
@@ -277,27 +473,6 @@ class DashboardPage(Page):
         self._grille_portes = GrilleAdaptative(scroll.viewport(), grid, pads,
                                                2, 1, 640)
         return card
-
-    def _open_atelier(self) -> None:
-        """« Créer un morceau » mène au style ; « Reprendre », à l'étape où
-        l'on en était."""
-        etat = getattr(self.ctx, "atelier_state", None)
-        self.navigateRequested.emit("Atelier" if etat else "Atelier#Style")
-
-    def _fill_start(self) -> None:
-        """La première porte dit s'il y a un morceau en cours."""
-        etat = getattr(self.ctx, "atelier_state", None)
-        if etat:
-            self._song_pad.setText(tr("Reprendre le morceau"))
-            self._song_pad.set_description(
-                tr("%s — l'atelier vous attend à l'étape « %s ».")
-                % (etat.get("summary", ""), tr(etat.get("step", ""))))
-        else:
-            self._song_pad.setText(tr("Créer un morceau"))
-            self._song_pad.set_description(
-                tr("Choisissez un style : l'atelier compose le morceau "
-                   "entier, vous l'affinez étape par étape, le Deluge le "
-                   "joue."))
 
     def _build_no_card(self) -> QWidget:
         """Sans carte : où l'indiquer — et ce qu'on peut déjà faire."""
@@ -428,9 +603,16 @@ class DashboardPage(Page):
         en_retard = travail.backup_missing() if (
             travail is not None and travail.working_on_copy()) else 0
         if en_retard:
-            return (tr("Votre sauvegarde n'a pas encore %d fichier(s) de la "
-                       "carte — ce que vous avez enregistré sur le Deluge ou "
-                       "créé ici depuis sa dernière mise à jour.") % en_retard,
+            return (counted(
+                        en_retard,
+                        N_("Votre sauvegarde n'a pas encore %d fichier de "
+                           "la carte — ce que vous avez enregistré sur le "
+                           "Deluge ou créé ici depuis sa dernière mise à "
+                           "jour."),
+                        N_("Votre sauvegarde n'a pas encore %d fichiers de "
+                           "la carte — ce que vous avez enregistré sur le "
+                           "Deluge ou créé ici depuis sa dernière mise à "
+                           "jour.")),
                     tr("Mettre à jour la sauvegarde"), "@backup", "backup",
                     page_color("Health"))
 
@@ -446,25 +628,38 @@ class DashboardPage(Page):
 
         absents = anomalies.get("MISSING_SAMPLE")
         if absents is not None and absents.count:
-            return (tr("%d échantillon(s) réclamé(s) par des presets sont "
-                       "absents de la carte : ces pads resteront muets sur "
-                       "la machine.") % absents.count,
+            return (counted(
+                        absents.count,
+                        N_("%d échantillon réclamé par des presets est "
+                           "absent de la carte : ce pad restera muet sur la "
+                           "machine."),
+                        N_("%d échantillons réclamés par des presets sont "
+                           "absents de la carte : ces pads resteront muets "
+                           "sur la machine.")),
                     tr("Les retrouver"), "Health#Manquants", "warning",
                     page_color("Health"))
 
         doublons = anomalies.get("DUPLICATE_SAMPLE")
         if doublons is not None and doublons.count:
-            return (tr("%d fichier(s) en double, vérifiés octet par octet "
-                       ": de la place à récupérer sans rien perdre.")
-                    % doublons.count,
+            return (counted(
+                        doublons.count,
+                        N_("%d fichier en double, vérifié octet par octet : "
+                           "de la place à récupérer sans rien perdre."),
+                        N_("%d fichiers en double, vérifiés octet par octet "
+                           ": de la place à récupérer sans rien perdre.")),
                     tr("Voir les doublons"), "Health#Doublons", "copy",
                     page_color("Health"))
 
         inutilises = anomalies.get("ORPHAN_SAMPLE")
         if inutilises is not None and inutilises.count > 200:
-            return (tr("%d échantillons ne servent à aucun preset, kit ni "
-                       "morceau. Les archiver allège la carte sans rien "
-                       "supprimer.") % inutilises.count,
+            return (counted(
+                        inutilises.count,
+                        N_("%d échantillon ne sert à aucun preset, kit ni "
+                           "morceau. L'archiver allège la carte sans rien "
+                           "supprimer."),
+                        N_("%d échantillons ne servent à aucun preset, kit "
+                           "ni morceau. Les archiver allège la carte sans "
+                           "rien supprimer.")),
                     tr("Les ranger"), "Health#Inutilisés", "folder",
                     page_color("Health"))
 
@@ -593,8 +788,11 @@ class DashboardPage(Page):
                                     and self._next_target != "@backup")
         if manque:
             self._backup_text.setText(
-                tr("Votre sauvegarde n'a pas encore %d fichier(s) de la "
-                   "carte.") % manque)
+                counted(manque,
+                        N_("Votre sauvegarde n'a pas encore %d fichier de la "
+                           "carte."),
+                        N_("Votre sauvegarde n'a pas encore %d fichiers de "
+                           "la carte.")))
 
         if role == "sauvegarde":
             self._set_link(GREY, "backup",
@@ -679,7 +877,7 @@ class DashboardPage(Page):
 
         # Chaque tuile qui mène à une page prend **la couleur de cette
         # page** : le cyan veut dire « échantillons » partout dans
-        # l'application, dans la barre latérale comme ici. Les deux tuiles
+        # l'application, sur l'onglet de la page comme ici. Les deux tuiles
         # qui ne mènent nulle part gardent une teinte neutre et n'affichent
         # pas de curseur de main : une tuile qui ne réagit pas ne doit pas
         # faire croire qu'elle est cliquable.
@@ -888,8 +1086,11 @@ class DashboardPage(Page):
                      + result.songs - result.skipped)
             self.say(tr("Index à jour : rien n'a changé sur la carte.")
                      if relus <= 0 else
-                     tr("Index à jour : %d fichier(s) relu(s) depuis la "
-                        "dernière analyse.") % relus)
+                     counted(relus,
+                             N_("Index à jour : %d fichier relu depuis la "
+                                "dernière analyse."),
+                             N_("Index à jour : %d fichiers relus depuis la "
+                                "dernière analyse.")))
         else:
             self.say(result.summary())
         if result.errors:
@@ -915,7 +1116,7 @@ class DashboardPage(Page):
     # -- rafraîchissement --------------------------------------------------- #
 
     def _refresh(self) -> None:
-        self._fill_start()
+        self._fill_song()
         carte = bool(self.ctx.has_card)
         self._no_card.setVisible(not carte)
         for panneau in (self._exchanges_card, self._tiles_card,

@@ -25,7 +25,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
-from ..i18n import N_, decimal, tr
+from ..i18n import N_, counted, decimal, plural, stored_plural, tr
 from . import wav
 from .db import Library
 from .model import Kit, Song, SynthPreset
@@ -77,19 +77,22 @@ class ScanResult:
     def summary(self) -> str:
         """Phrase de bilan, affichable dans la barre d'état."""
         parts = ", ".join([
-            tr("%d échantillons") % self.samples,
-            tr("%d presets") % self.presets,
-            tr("%d kits") % self.kits,
-            tr("%d morceaux") % self.songs,
+            counted(self.samples, N_("%d échantillon"),
+                    N_("%d échantillons")),
+            counted(self.presets, N_("%d preset"), N_("%d presets")),
+            counted(self.kits, N_("%d kit"), N_("%d kits")),
+            counted(self.songs, N_("%d morceau"), N_("%d morceaux")),
         ])
         if self.stopped:
             return tr("Analyse interrompue : %s") % parts
         text = tr("Analyse terminée : %s") % parts
         if self.skipped:
-            text += tr(" (%d inchangés)") % self.skipped
+            text += counted(self.skipped, N_(" (%d inchangé)"),
+                            N_(" (%d inchangés)"))
         text += tr(" en %s s") % decimal(self.seconds)
         if self.errors:
-            text += tr(" — %d erreur(s)") % len(self.errors)
+            text += counted(len(self.errors), N_(" — %d erreur"),
+                            N_(" — %d erreurs"))
         return text
 
 
@@ -456,6 +459,15 @@ def _links(sd: SDCard, refs) -> list[tuple[str, bool, str]]:
     return out
 
 
+def _rows_summary(count: int) -> str:
+    """« 16 rangées » — le résumé d'un kit, gardé en français dans l'index
+    et traduit à l'affichage par ``tr_stored``. Un kit vide ne compte pas
+    zéro : l'anglais d'un texte gardé ne saurait pas l'accorder."""
+    if not count:
+        return N_("aucune rangée")
+    return stored_plural(count, N_("%d rangée"), N_("%d rangées")) % count
+
+
 def _scan_presets(sd: SDCard, lib: Library, paths: list[Path], kind: str, *,
                   full: bool, result: ScanResult,
                   progress: Callable[[ScanProgress], None] | None,
@@ -524,7 +536,7 @@ def _scan_presets(sd: SDCard, lib: Library, paths: list[Path], kind: str, *,
                     "fx": kit.mod_fx_type,
                     # Gardé en français dans l'index, traduit à
                     # l'affichage par ``tr_stored``.
-                    "summary": N_("%d rangées") % len(kit.rows),
+                    "summary": _rows_summary(len(kit.rows)),
                 })
                 refs = kit.sample_paths()
                 if kit.doc is not None:
@@ -751,9 +763,13 @@ def scan_card(sd: SDCard, lib: Library, *, compute_hash: bool = True,
         full = True
 
     if not sd.is_valid():
+        absents = sd.missing_dirs()
         result.errors.append(
-            tr("La carte ne contient pas l'arborescence attendue "
-               "(%s absent(s)).") % ", ".join(sd.missing_dirs())
+            plural(len(absents),
+                   N_("La carte ne contient pas l'arborescence attendue "
+                      "(%s absent)."),
+                   N_("La carte ne contient pas l'arborescence attendue "
+                      "(%s absents).")) % ", ".join(absents)
         )
         result.seconds = time.monotonic() - started
         return result

@@ -442,7 +442,8 @@ def plan_dedupe(sd: SDCard, lib: Library,
                 continue
             used = row["used_count"] or 0
             note = (tr("identique à %s") % kept["rel"]
-                    + (tr(" ; %d référence(s) redirigée(s)") % used
+                    + (plural(used, N_(" ; %d référence redirigée"),
+                              N_(" ; %d références redirigées")) % used
                        if used else ""))
             # dst porte le fichier conservé : apply() redirigera les références.
             plan.ops.append(Op("delete", path, kept_path, note))

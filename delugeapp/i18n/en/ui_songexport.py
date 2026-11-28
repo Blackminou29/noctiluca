@@ -25,10 +25,6 @@ TEXTS = {
     "_BACKUP.":
         "Replace this song on the card? The old version is kept in _BACKUP.",
     "Morceau non écrit : %s.": "Song not written: %s.",
-    "Morceau écrit : %s — %d échantillon(s) absent(s) de la carte. Il se "
-    "charge sur le Deluge comme tout autre morceau.":
-        "Song written: %s — %d sample(s) missing from the card. It loads on "
-        "the Deluge like any other song.",
     "Morceau écrit : %s. Il se charge sur le Deluge comme tout autre "
     "morceau.":
         "Song written: %s. It loads on the Deluge like any other song.",
@@ -52,4 +48,13 @@ TEXTS = {
     "reste tel quel.":
         "Edited copy written: %s. Load it on the Deluge; the original stays "
         "as it is.",
+    # Les messages comptés : le singulier et le pluriel.
+    "Morceau écrit : %s — %d échantillon absent de la carte. Il se charge "
+    "sur le Deluge comme tout autre morceau.":
+        "Song written: %s — %d sample missing from the card. It loads on the "
+        "Deluge like any other song.",
+    "Morceau écrit : %s — %d échantillons absents de la carte. Il se charge "
+    "sur le Deluge comme tout autre morceau.":
+        "Song written: %s — %d samples missing from the card. It loads on "
+        "the Deluge like any other song.",
 }

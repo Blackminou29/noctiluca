@@ -40,7 +40,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..i18n import N_, tr
+from ..i18n import N_, plural, tr
 from . import dxml
 from .sdcard import SDCard
 
@@ -459,9 +459,12 @@ def _plan_lines(plan: LivePlan, follow: set[int]) -> list[str]:
         else:
             detail = tr("nouveau")
         if route.kind == "kit" and not route.whole_kit:
-            lignes.append(tr("%s : canal %d (%s), %d sons sur leurs notes "
-                             "General MIDI") % (route.name, canal + 1, detail,
-                                                len(route.drums)))
+            lignes.append(plural(
+                len(route.drums),
+                N_("%s : canal %d (%s), %d son sur sa note General MIDI"),
+                N_("%s : canal %d (%s), %d sons sur leurs notes General "
+                   "MIDI")) % (route.name, canal + 1, detail,
+                               len(route.drums)))
         else:
             lignes.append(tr("%s : canal %d (%s)") % (route.name, canal + 1,
                                                      detail))

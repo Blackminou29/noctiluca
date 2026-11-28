@@ -38,13 +38,17 @@ TEXTS = {
         "The song %s stays as it is; the new one contains it byte for byte, "
         "plus what follows.",
     "Piste ajoutée : %s": "Track added: %s",
-    "Section %d : %d clip(s) neuf(s), %d repris du morceau":
-        "Section %d: %d new clip(s), %d taken from the song",
-    ", %d répétition(s)": ", %d repeat(s)",
     ", répétée sans fin": ", repeated endlessly",
     "Notes au format %s (firmware %s).":
         "Notes in the %s format (firmware %s).",
     "%s existe déjà : rien n'a été écrit":
         "%s already exists: nothing was written",
     "écriture impossible : %s": "could not write: %s",
+    # Les messages comptés : le singulier et le pluriel.
+    "Section %d : %d clip neuf, %d repris du morceau":
+        "Section %d: %d new clip, %d taken from the song",
+    "Section %d : %d clips neufs, %d repris du morceau":
+        "Section %d: %d new clips, %d taken from the song",
+    ", %d répétition": ", %d repeat",
+    ", %d répétitions": ", %d repeats",
 }

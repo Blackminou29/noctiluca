@@ -140,14 +140,35 @@ def _exec_refuse(dialogue, *args):
     return QDialog.DialogCode.Rejected
 
 
-def _armer_chien_de_garde() -> bool:
-    """Arme le minuteur de :data:`_DELAI_MAX_TEST` secondes.
+#: Où le chien de garde écrit la pile de chaque fil d'un essai figé. Pas dans
+#: la sortie d'erreur : pytest la capture, la pile s'y perdait, et la suite
+#: s'arrêtait sans un mot — code 1, pas de résumé (27 novembre 2026, trois
+#: fois). Le fichier nomme l'essai en cours, et ne garde que lui.
+FICHIER_DE_GARDE = BAC_A_SABLE / "essai-fige.txt"
+#: Le fichier ouvert, une fois pour le processus.
+_GARDE: list = []
 
-    Rend ``False`` quand ``sys.stderr`` n'a pas de descripteur de fichier
-    (certains lanceurs d'IDE) : on se passe alors de chien de garde.
+
+def _armer_chien_de_garde(essai: str = "") -> bool:
+    """Arme le minuteur de :data:`_DELAI_MAX_TEST` secondes pour ``essai`` :
+    passé ce délai, la pile de chaque fil s'écrit dans
+    :data:`FICHIER_DE_GARDE` et le processus s'arrête.
+
+    Rend ``False`` quand le fichier ne s'ouvre pas : on se passe alors de
+    chien de garde.
     """
     try:
-        faulthandler.dump_traceback_later(_DELAI_MAX_TEST, exit=True)
+        if not _GARDE:
+            _GARDE.append(open(FICHIER_DE_GARDE, "w", encoding="utf-8"))
+        fichier = _GARDE[0]
+        fichier.seek(0)
+        fichier.truncate()
+        fichier.write("essai en cours : %s\n(s'il s'est figé plus de %d s, la "
+                      "pile de chaque fil suit)\n\n"
+                      % (essai, _DELAI_MAX_TEST))
+        fichier.flush()
+        faulthandler.dump_traceback_later(_DELAI_MAX_TEST, exit=True,
+                                          file=fichier)
     except (RuntimeError, ValueError, OSError):
         return False
     return True
@@ -232,7 +253,7 @@ class WidgetCase(unittest.TestCase):
         self._widgets: list = []
         # Les nettoyages passent après tous les ``tearDown``, file d'événements
         # vidée ; ils s'exécutent dans l'ordre inverse de leur inscription.
-        if _armer_chien_de_garde():
+        if _armer_chien_de_garde(self.id()):
             self.addCleanup(faulthandler.cancel_dump_traceback_later)
         self.addCleanup(self._aucune_modale)
         self.addCleanup(self._aucun_rempart_epingle)
@@ -336,11 +357,33 @@ class TestRempartsDeLaSuite(WidgetCase):
         # ``tearDownModule``, qui rétablirait les vrais dialogues en plein
         # milieu de la suite — le test suivant s'est figé ainsi.
         Oublieux("test_oubli").run(resultat)
-        _armer_chien_de_garde()     # le test imbriqué a désarmé le minuteur
+        # Le test imbriqué a désarmé le minuteur.
+        _armer_chien_de_garde(self.id())
 
         self.assertEqual(len(resultat.failures), 1, resultat.errors)
         self.assertIn("QMessageBox.information(Kit écrit",
                       resultat.failures[0][1])
+
+    def test_le_chien_de_garde_ecrit_dans_un_fichier(self):
+        """Un essai figé plus de deux minutes arrête la suite. La pile de
+        ses fils partait dans la sortie d'erreur — que pytest capture : la
+        suite s'arrêtait sans un mot, code 1, sans résumé (trois fois le
+        27 novembre 2026). Elle s'écrit dans un fichier, qui nomme l'essai
+        en cours."""
+        texte = FICHIER_DE_GARDE.read_text(encoding="utf-8")
+        self.assertIn(self.id(), texte)
+        self.assertNotIn("Thread 0x", texte)
+        self.assertNotIn("most recent call first", texte)
+        # C'est bien dans ce fichier que faulthandler sait écrire.
+        faulthandler.dump_traceback(file=_GARDE[0])
+        texte = FICHIER_DE_GARDE.read_text(encoding="utf-8")
+        self.assertIn("most recent call first", texte)
+        self.assertIn("test_le_chien_de_garde_ecrit_dans_un_fichier", texte)
+        # Réarmé, il ne garde que l'essai en cours.
+        self.assertTrue(_armer_chien_de_garde("un autre essai"))
+        texte = FICHIER_DE_GARDE.read_text(encoding="utf-8")
+        self.assertIn("un autre essai", texte)
+        self.assertNotIn("most recent call first", texte)
 
     def test_aucun_port_midi_n_est_visible(self):
         from delugeapp.core import midiport
@@ -1141,6 +1184,70 @@ class TestTasks(WidgetCase):
         self.assertIsNotNone(worker)
         self.assertEqual([temoin() for temoin in temoins], [None, None])
 
+    def test_rien_de_python_ne_meurt_dans_le_fil_de_travail(self):
+        """Le ``Worker`` — un objet Qt écrit en Python — reste dans le fil
+        de l'interface, et c'est là qu'il est détruit. Détruit par le fil
+        de travail à sa fin, il y prenait un verrou de Qt puis attendait
+        celui de Python, pendant que le fil de l'interface, qui tient celui
+        de Python dans le rappel du résultat, attendait le premier :
+        l'application se figeait, une fois sur quelques milliers de tâches
+        (27 novembre 2026 ; ``sonde_fin_de_tache.py`` le reproduit)."""
+        import threading
+
+        from PyQt6.QtWidgets import QMainWindow
+
+        from delugeapp.ui import tasks
+
+        window = self.shown(QMainWindow(), 300, 100)
+        ici = threading.get_ident()
+        fils: dict = {"travail": None, "resultat": None, "mort": None}
+        recu = []
+
+        def travail():
+            fils["travail"] = threading.get_ident()
+            return "fait"
+
+        def resultat(valeur):
+            recu.append(valeur)
+            fils["resultat"] = threading.get_ident()
+
+        worker = tasks.run_task(window, travail, on_result=resultat,
+                                quiet=True)
+        self.assertIs(worker.thread(), _APP.thread(),
+                      "le Worker a quitté le fil de l'interface")
+        # Un branchement direct : le relais s'exécute dans le fil qui
+        # détruit le Worker, et dit lequel.
+        worker.destroyed.connect(
+            lambda *_a: fils.__setitem__("mort", threading.get_ident()),
+            Qt.ConnectionType.DirectConnection)
+        for _ in range(150):
+            _pump(20)
+            if fils["mort"] is not None:
+                break
+        self.assertEqual(recu, ["fait"])
+        self.assertNotEqual(fils["travail"], ici, "le travail n'est pas parti")
+        self.assertEqual(fils["resultat"], ici)
+        self.assertEqual(fils["mort"], ici,
+                         "le Worker a été détruit hors du fil de l'interface")
+        self.assertEqual(tasks.active_count(), 0)
+
+    def test_mille_taches_sans_interblocage(self):
+        """La fin d'une tâche sous charge, dans un processus à part : mille
+        tâches dont le rappel crée, branche et détruit des objets Qt. Avant
+        le correctif, une fois sur deux à ce nombre, plus rien n'avançait."""
+        import subprocess
+        import sys
+
+        sonde = Path(__file__).resolve().parent / "sonde_fin_de_tache.py"
+        fini = subprocess.run(
+            [sys.executable, str(sonde), "1000", "300"],
+            capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=180,
+            env=dict(os.environ, PYTHONIOENCODING="utf-8"))
+        bilan = (fini.stdout[-1500:] + "\n" + fini.stderr[-3000:]).strip()
+        self.assertEqual(fini.returncode, 0, bilan)
+        self.assertIn("aucun interblocage", fini.stdout, bilan)
+
 
 # --------------------------------------------------------------------------- #
 # Pages
@@ -1449,7 +1556,11 @@ class TestSettingsPage(PageCase):
         self.assertEqual(page._recent_box.count(), 2)
         self.assertEqual(page._recent_box.currentIndex(), -1)
         self.assertEqual(page._recent_box.placeholderText(),
-                         "2 chemin(s) déjà utilisé(s) — choisir…")
+                         "2 chemins déjà utilisés — choisir…")
+        self.ctx.settings.recent_paths = [str(self.root)]
+        page._fill_recent()
+        self.assertEqual(page._recent_box.placeholderText(),
+                         "1 chemin déjà utilisé — choisir…")
 
 
 class TestDashboardPage(PageCase):
@@ -1813,6 +1924,40 @@ class TestSynthsAndKits(PageCase):
             self.assertEqual(page._rows.item(index, 2).text(), "oui")
         self.assertIn("jouables", page._summary.text())
 
+    def test_a_980_px_les_six_colonnes_des_rangees_tiennent(self):
+        """Vu en PNG à 980 × 640 : « Decay » coupé, « Polyphonie » hors du
+        tableau, une barre de défilement sous deux rangées. Cinq colonnes
+        gardaient leurs 100 px d'office."""
+        from delugeapp.ui.pages.kits import KitsPage
+
+        page = self.open(KitsPage)
+        page.resize(916, 554)
+        page._table.selectRow(0)
+        _APP.processEvents()
+        tableau = page._rows
+        self.assertEqual(tableau.columnCount(), 6)
+        entete = tableau.horizontalHeader()
+        self.assertEqual(tableau.horizontalScrollBar().maximum(), 0)
+        # Elles se partagent toute la largeur, ni plus ni moins.
+        self.assertEqual(sum(entete.sectionSize(i) for i in range(6)),
+                         tableau.viewport().width())
+        derniere = entete.sectionViewportPosition(5) + entete.sectionSize(5)
+        self.assertLessEqual(derniere, tableau.viewport().width())
+        # Le nom de l'échantillon a la plus grande part.
+        self.assertGreaterEqual(entete.sectionSize(1), 120)
+        for autre in (0, 2, 3, 4, 5):
+            self.assertGreater(entete.sectionSize(1),
+                               entete.sectionSize(autre))
+        # Élargi, le tableau garde ses proportions.
+        avant = [entete.sectionSize(i) for i in range(6)]
+        page.resize(1500, 800)
+        _APP.processEvents()
+        self.assertEqual(tableau.horizontalScrollBar().maximum(), 0)
+        self.assertEqual(sum(entete.sectionSize(i) for i in range(6)),
+                         tableau.viewport().width())
+        for index in range(6):
+            self.assertGreater(entete.sectionSize(index), avant[index])
+
 
 class TestSongsPage(PageCase):
 
@@ -2099,6 +2244,40 @@ class TestGeneratorPage(PageCase):
         self.assertEqual(page._role.count(), len(genres.ROLES))
         self.assertEqual(len(page._macros), 6)
 
+    def test_a_980_px_aucun_pad_de_retouche_n_est_rogne(self):
+        """Vu en PNG à 980 × 640 : le « + » du dernier pad « Retoucher »
+        coupé par le bord de la colonne — cinq paires de pads y demandent
+        432 px, la grille ne passait à trois colonnes que sous 330."""
+        from PyQt6.QtWidgets import QScrollArea
+
+        page = self._page()
+        self.assertEqual(len(page._nudge_buttons), 10)
+        zone = page._nudge_buttons[0].parentWidget()
+        while zone is not None and not isinstance(zone, QScrollArea):
+            zone = zone.parentWidget()
+        self.assertIsNotNone(zone)
+        vue = zone.viewport()
+        grille = page._nudge_colonnes
+        # Le seuil se mesure sur ce que cinq colonnes demandent : au moins
+        # cinq paires de pads de 36 px et leurs écarts.
+        seuil = grille.threshold()
+        self.assertGreaterEqual(seuil, 5 * (2 * 36 + 4) + 4 * 6)
+        vues = set()
+        for largeur in (916, 1000, 1100, 1250, 1400, 1700, 2100, 2600):
+            page.resize(largeur, 600)
+            _APP.processEvents()
+            colonnes = grille.colonnes()
+            vues.add(colonnes)
+            self.assertEqual(colonnes, 5 if vue.width() >= seuil else 3,
+                             (largeur, vue.width(), seuil))
+            for bouton in page._nudge_buttons:
+                droite = bouton.mapTo(vue, QPoint(0, 0)).x() \
+                    + bouton.width()
+                self.assertLessEqual(droite, vue.width(),
+                                     (largeur, bouton.accessibleName()))
+        # Les deux dispositions ont été vues : serrée, puis au large.
+        self.assertEqual(vues, {3, 5})
+
     def test_variations(self):
         page = self._page()
         page._seed.setValue(7)
@@ -2184,6 +2363,106 @@ class TestHealthPage(PageCase):
         self.assertEqual(page._missing.rowCount(), 1)
         self.assertEqual(page._missing.item(0, 0).text(),
                          "SAMPLES/ANCIEN/k.wav")
+
+    def test_a_980_px_une_anomalie_longue_passe_a_la_ligne(self):
+        """Vu en PNG à 980 × 640 : « Fréquences d'échantillonnage
+        inhabituelles (89) » dépassait de la liste, qui défilait de côté
+        pour seize pixels."""
+        from PyQt6.QtWidgets import QListWidgetItem
+
+        page = self._page()
+        page.resize(916, 554)
+        liste = page._issues
+        liste.clear()
+        courte = QListWidgetItem("Dossiers vides  (3)")
+        longue = QListWidgetItem(
+            "Fréquences d'échantillonnage inhabituelles  (89)")
+        longue.setCheckState(Qt.CheckState.Unchecked)
+        liste.addItem(courte)
+        liste.addItem(longue)
+        _APP.processEvents()
+        self.assertEqual(liste.horizontalScrollBar().maximum(), 0)
+        cadre = liste.visualItemRect(longue)
+        self.assertLessEqual(cadre.right(), liste.viewport().width())
+        # Elle tient en plusieurs lignes : plus haute que la courte.
+        self.assertGreater(cadre.height(),
+                           liste.visualItemRect(courte).height() + 8)
+        # Au large, elle revient sur une ligne. (Les polices de la
+        # plateforme d'essai sont larges : 624 px pour cette phrase.)
+        page.resize(2600, 800)
+        _APP.processEvents()
+        self.assertGreater(
+            liste.viewport().width(),
+            liste.fontMetrics().horizontalAdvance(longue.text()) + 60)
+        self.assertLessEqual(liste.visualItemRect(longue).height(),
+                             liste.visualItemRect(courte).height() + 8)
+
+    def test_une_anomalie_qui_tient_tout_juste_ne_deborde_pas(self):
+        """Vu en PNG aux vraies polices, l'essai précédent étant vert : Qt
+        replie sur la largeur de la vue, puis la feuille de style ajoute le
+        rembourrage et la marge de l'élément (22 px). Une phrase qui tenait
+        à moins de 22 px près n'était donc pas repliée, et dépassait de
+        seize pixels. Toutes les largeurs autour de ce point sont essayées :
+        l'essai ne dépend pas de la police."""
+        from PyQt6.QtWidgets import QListWidgetItem
+
+        page = self._page()
+        page.resize(2600, 800)
+        liste = page._issues
+        liste.clear()
+        phrase = "Fréquences d'échantillonnage inhabituelles  (89)"
+        # Des mots courts : le moindre pixel de largeur change le repli.
+        hachee = "ab cd ef gh ij kl mn op qr st uv wx yz ab cd ef gh  (12)"
+        items = []
+        for texte, cochable in ((phrase, True), (phrase, False),
+                                (hachee, True), (hachee, False),
+                                ("Dossiers vides  (3)", False)):
+            item = QListWidgetItem(texte)
+            if cochable:
+                item.setCheckState(Qt.CheckState.Unchecked)
+            liste.addItem(item)
+            items.append(item)
+        mesure = liste.fontMetrics()
+        justes = [mesure.horizontalAdvance(texte)
+                  for texte in (phrase, hachee)]
+        debords, chevauchements = [], []
+        for largeur in range(min(justes) - 80, max(justes) + 120, 2):
+            liste.setFixedWidth(largeur)
+            _APP.processEvents()
+            cadres = [liste.visualItemRect(item) for item in items]
+            for cadre in cadres:
+                trop = cadre.right() + 1 - liste.viewport().width()
+                if trop > 0:
+                    debords.append((largeur, trop))
+            # Qt range les éléments à une largeur et les dessine à une
+            # autre (celle du contenu) : repliés deux fois de la même
+            # façon, ils ne se recouvrent pas.
+            for dessus, dessous in zip(cadres, cadres[1:]):
+                recouvre = dessus.bottom() + 1 - dessous.top()
+                if recouvre > 0:
+                    chevauchements.append((largeur, recouvre))
+        self.assertEqual(debords, [])
+        self.assertEqual(chevauchements, [])
+        self.assertEqual(liste.horizontalScrollBar().maximum(), 0)
+
+    def test_le_repli_supporte_une_option_sans_vue(self):
+        """Une exception dans une méthode que Qt appelle fait tomber
+        l'application entière : le délégué répond même à une option qui ne
+        nomme pas sa vue."""
+        from PyQt6.QtCore import QRect
+        from PyQt6.QtWidgets import QListWidget, QStyleOptionViewItem
+
+        from delugeapp.ui.widgets.common import LignesRepliees
+
+        liste = QListWidget()
+        liste.addItem("Dossiers vides  (3)")
+        option = QStyleOptionViewItem()
+        option.features = QStyleOptionViewItem.ViewItemFeature.WrapText
+        option.rect = QRect(0, 0, 300, 40)
+        taille = LignesRepliees(liste).sizeHint(option,
+                                                liste.model().index(0, 0))
+        self.assertGreater(taille.width(), 0)
+        self.assertLessEqual(taille.width(), 300)
 
     def test_le_plan_est_montre_avant_application(self):
         """Rien ne bouge avant que l'utilisateur ait vu le plan (SPEC §0.2)."""
@@ -2295,7 +2574,7 @@ def _pump(ms: int) -> None:
 
 
 class TestMainWindowAssemblage(MainWindowCase):
-    """L'ossature : en-tête, barre latérale, pages, menus, raccourcis."""
+    """L'ossature : barre du haut, colonne, pages, menus, raccourcis."""
 
     def test_titre_et_structure(self):
         from PyQt6.QtWidgets import QMenu
@@ -2306,10 +2585,10 @@ class TestMainWindowAssemblage(MainWindowCase):
         self.assertIn(__version__, win.windowTitle())
         self.assertIn("Noctiluca", win.windowTitle())
         self.assertEqual(len(win._classes), 12)
-        self.assertEqual(len(win._buttons), 12)
+        self.assertEqual(len(win._space_pads), 5)
         # Qt ajoute un menu interne sans titre (le débordement) : on ne
         # garde que les menus nommés.
-        titres = [m.title() for m in win.menuBar().findChildren(QMenu)
+        titres = [m.title() for m in win.main_menu().findChildren(QMenu)
                   if m.title()]
         self.assertEqual(titres,
                          ["&Fichier", "&Édition", "&Outils", "&Langue",
@@ -2331,63 +2610,40 @@ class TestMainWindowAssemblage(MainWindowCase):
         win.go_to("PageQuiNExistePas")      # ne doit pas lever
         self.assertIs(win._stack.currentWidget(), before)
 
-    def test_le_bouton_de_la_page_courante_est_coche(self):
+    def test_le_pad_de_l_espace_courant_est_coche(self):
         win = self.window()
         win.go_to("Toolbox")
         _APP.processEvents()
-        coches = [k for k, b in win._buttons.items() if b.isChecked()]
-        self.assertEqual(coches, ["Toolbox"])
+        coches = [k for k, p in win._space_pads.items() if p.isChecked()]
+        self.assertEqual(coches, ["accueil"])
 
     def test_raccourcis_de_navigation(self):
-        """``Ctrl+1`` à ``Ctrl+9``, ``Ctrl+0`` pour la santé, plus ``Espace``
-        pour l'écoute ; les Réglages gardent ``Ctrl+,``. Le hub MIDI, venu
-        après, a sa lettre — ``Ctrl+M`` — et ne décale personne."""
+        """``Ctrl+1`` à ``Ctrl+5`` pour les espaces, ``Alt+1`` à ``Alt+4``
+        pour les onglets de l'espace affiché, ``Espace`` pour l'écoute ; le
+        hub MIDI garde sa lettre, ``Ctrl+M``. Où ils mènent :
+        ``TestLesCinqEspaces``."""
         win = self.window()
         sequences = {a.shortcut().toString() for a in win.actions()}
-        for index in range(10):
+        for index in range(1, 6):
             self.assertIn(f"Ctrl+{index}", sequences)
+        for index in range(1, 5):
+            self.assertIn(f"Alt+{index}", sequences)
         self.assertIn("Space", sequences)
-        # L'ordre du travail : l'accueil, l'atelier, puis la bibliothèque,
-        # le DAW et le hub ; la santé de la carte garde le zéro.
-        for touche, page in (("Ctrl+1", "Dashboard"), ("Ctrl+2", "Atelier"),
-                             ("Ctrl+7", "Kits"), ("Ctrl+9", "Daw"),
-                             ("Ctrl+M", "Hub"),
-                             ("Ctrl+0", "Health"), ("Ctrl+,", "Settings")):
-            # Ctrl+, vit dans le menu Édition, pas parmi les actions de la
-            # fenêtre.
-            from PyQt6.QtGui import QAction
-
-            action = next(a for a in win.actions() + win.findChildren(QAction)
-                          if a.shortcut().toString() == touche)
-            action.trigger()
-            _APP.processEvents()
-            self.assertEqual(win._current_key(), page, touche)
+        self.assertIn("Ctrl+M", sequences)
 
     def test_raccourcis_des_menus(self):
         from PyQt6.QtWidgets import QMenu
 
         win = self.window()
         sequences = set()
-        for menu in win.menuBar().findChildren(QMenu):
+        for menu in win.main_menu().findChildren(QMenu):
             for action in menu.actions():
                 text = action.shortcut().toString()
                 if text:
                     sequences.add(text)
         for wanted in ("Ctrl+O", "Ctrl+R", "Ctrl+Q", "Ctrl+F", "Ctrl+G",
-                       "Ctrl+B", "F1"):
+                       "F1"):
             self.assertIn(wanted, sequences, f"{wanted} manquant")
-
-    def test_barre_laterale_se_replie(self):
-        win = self.window()
-        large = win._rail.width()
-        self.assertEqual(large, self.mw.RAIL_WIDE)
-        win.toggle_rail()
-        _APP.processEvents()
-        self.assertEqual(win._rail.width(), self.mw.RAIL_NARROW)
-        self.assertEqual(len(win._buttons), 12, "les boutons restent")
-        win.toggle_rail()
-        _APP.processEvents()
-        self.assertEqual(win._rail.width(), self.mw.RAIL_WIDE)
 
     def test_les_dialogues_d_aide_ne_plantent_pas(self):
         win = self.window()
@@ -2404,6 +2660,480 @@ class TestMainWindowAssemblage(MainWindowCase):
         win._safely(boom)       # ne doit pas lever
         self.assertIn("Action impossible",
                       win.statusBar().currentMessage())
+
+
+class TestLesEspaces(unittest.TestCase):
+    """Les cinq espaces et leurs pages (``ui/spaces.py``), sans fenêtre."""
+
+    def test_chaque_page_a_un_espace_et_un_seul(self):
+        from delugeapp.ui import spaces
+        from delugeapp.ui.mainwindow import _page_classes, _short_name
+
+        cles = [_short_name(c) for c in _page_classes()]
+        rangees = [page for espace in spaces.SPACES for page in espace.pages]
+        self.assertEqual(sorted(rangees), sorted(cles))
+        self.assertEqual(len(set(rangees)), 12)
+        self.assertEqual(list(spaces.PAGES), rangees,
+                         "PAGES suit l'ordre des espaces")
+        # La fenêtre crée ses pages dans ce même ordre.
+        self.assertEqual(cles, rangees)
+
+    def test_les_cinq_espaces_dans_l_ordre(self):
+        from delugeapp.ui import spaces
+
+        self.assertEqual([e.key for e in spaces.SPACES],
+                         ["accueil", "studio", "sons", "deluge", "reglages"])
+        self.assertEqual([e.title for e in spaces.SPACES],
+                         ["Accueil", "Atelier", "Sons", "Deluge", "Réglages"])
+        self.assertEqual(spaces.space("sons").pages,
+                         ("Synths", "Kits", "Samples", "Generator"))
+        self.assertEqual(spaces.space("deluge").pages,
+                         ("Songs", "Health", "Hub", "Daw"))
+        self.assertEqual(spaces.space("accueil").pages,
+                         ("Dashboard", "Toolbox"))
+        self.assertIsNone(spaces.space("nulle"))
+        self.assertEqual([spaces.mark(e.key) for e in spaces.SPACES],
+                         ["1", "2", "3", "4", "5"])
+        self.assertEqual(spaces.mark("nulle"), "")
+
+    def test_titre_et_icone_sont_ceux_de_la_page(self):
+        from delugeapp.ui import spaces
+        from delugeapp.ui.mainwindow import _page_classes, _short_name
+
+        for classe in _page_classes():
+            fiche = spaces.PAGES[_short_name(classe)]
+            self.assertEqual(fiche.title, classe.TITLE, classe.__name__)
+            self.assertEqual(fiche.icon, classe.ICON, classe.__name__)
+            self.assertTrue(fiche.hint, classe.__name__)
+
+    def test_les_onglets_d_une_page(self):
+        from delugeapp.ui import spaces
+
+        self.assertEqual(spaces.siblings("Kits"),
+                         ("Synths", "Kits", "Samples", "Generator"))
+        self.assertEqual(spaces.siblings("Atelier"), ("Atelier",))
+        self.assertEqual(spaces.siblings("Nulle"), ())
+        self.assertEqual(spaces.space_of("Hub").key, "deluge")
+        self.assertIsNone(spaces.space_of("Nulle"))
+
+    def test_la_memoire_ne_garde_que_le_connu(self):
+        from delugeapp.ui import spaces
+
+        self.assertEqual(
+            spaces.remembered("sons=Kits;deluge=Nulle;x=y;accueil=Kits"),
+            {"sons": "Kits"})
+        self.assertEqual(spaces.remembered(""), {})
+        self.assertEqual(spaces.remembered(None), {})
+        pages = {"deluge": "Health", "sons": "Generator", "x": "y",
+                 "accueil": "Kits"}
+        texte = spaces.remember(pages)
+        self.assertEqual(texte, "sons=Generator;deluge=Health")
+        self.assertEqual(spaces.remembered(texte),
+                         {"sons": "Generator", "deluge": "Health"})
+
+
+class TestLesCinqEspaces(MainWindowCase):
+    """La fenêtre va d'un espace à l'autre, et chacun se souvient de sa
+    page."""
+
+    def _action(self, win, touche):
+        from PyQt6.QtGui import QAction
+
+        return next((a for a in win.actions() + win.findChildren(QAction)
+                     if a.shortcut().toString() == touche), None)
+
+    def test_ouvrir_un_espace_montre_sa_premiere_page(self):
+        win = self.window()
+        for espace, page in (("sons", "Synths"), ("deluge", "Songs"),
+                             ("studio", "Atelier"), ("reglages", "Settings"),
+                             ("accueil", "Dashboard")):
+            win.open_space(espace)
+            _APP.processEvents()
+            self.assertEqual(win._current_key(), page, espace)
+            self.assertEqual(win.current_space(), espace)
+
+    def test_un_espace_se_souvient_de_sa_page(self):
+        win = self.window()
+        win.go_to("Kits")
+        win.open_space("accueil")
+        _APP.processEvents()
+        self.assertEqual(win._current_key(), "Dashboard")
+        win.open_space("sons")
+        _APP.processEvents()
+        self.assertEqual(win._current_key(), "Kits")
+
+    def test_un_espace_inconnu_est_ignore(self):
+        win = self.window()
+        avant = win._current_key()
+        win.open_space("nulle")           # ne doit pas lever
+        self.assertEqual(win._current_key(), avant)
+
+    def test_ctrl_1_a_5_menent_aux_espaces(self):
+        win = self.window()
+        for touche, page in (("Ctrl+3", "Synths"), ("Ctrl+4", "Songs"),
+                             ("Ctrl+2", "Atelier"), ("Ctrl+5", "Settings"),
+                             ("Ctrl+1", "Dashboard"), ("Ctrl+,", "Settings")):
+            action = self._action(win, touche)
+            self.assertIsNotNone(action, touche)
+            action.trigger()
+            _APP.processEvents()
+            self.assertEqual(win._current_key(), page, touche)
+        # Les raccourcis d'une page par chiffre ont disparu.
+        for touche in ("Ctrl+6", "Ctrl+7", "Ctrl+8", "Ctrl+9", "Ctrl+0"):
+            self.assertIsNone(self._action(win, touche), touche)
+
+    def test_alt_1_a_4_menent_aux_onglets(self):
+        win = self.window()
+        win.open_space("sons")
+        self._action(win, "Alt+3").trigger()
+        _APP.processEvents()
+        self.assertEqual(win._current_key(), "Samples")
+        self._action(win, "Alt+4").trigger()
+        _APP.processEvents()
+        self.assertEqual(win._current_key(), "Generator")
+        # Un espace d'une seule page n'a pas de deuxième onglet — et le
+        # demander n'est pas une erreur.
+        win.open_space("studio")
+        with self.assertNoLogs("delugeapp.ui.mainwindow", level="ERROR"):
+            self._action(win, "Alt+2").trigger()
+            _APP.processEvents()
+        self.assertEqual(win._current_key(), "Atelier")
+        self._action(win, "Alt+1").trigger()
+        _APP.processEvents()
+        self.assertEqual(win._current_key(), "Atelier")
+
+    def test_ctrl_g_et_ctrl_m_tiennent(self):
+        win = self.window()
+        self._action(win, "Ctrl+G").trigger()
+        _APP.processEvents()
+        self.assertEqual(win._current_key(), "Generator")
+        self.assertEqual(win.current_space(), "sons")
+        self._action(win, "Ctrl+M").trigger()
+        _APP.processEvents()
+        self.assertEqual(win._current_key(), "Hub")
+        self.assertEqual(win.current_space(), "deluge")
+
+    def test_la_figure_des_espaces_ecrit_les_raccourcis_de_la_fenetre(self):
+        """Ctrl+G, Ctrl+M, Ctrl+, : ce que la figure du manuel écrit sous
+        une page y mène vraiment — et Ctrl+1 à Ctrl+5 ouvrent les espaces
+        dans l'ordre où elle les dessine."""
+        from delugeapp.ui import manuel_dessins as dessins
+        from delugeapp.ui import spaces
+
+        win = self.window()
+        self.assertEqual(set(dessins.RACCOURCIS_PAGES),
+                         {"Generator", "Hub", "Settings"})
+        for page, touche in dessins.RACCOURCIS_PAGES.items():
+            with self.subTest(page=page):
+                win.go_to("Dashboard")
+                self._action(win, touche).trigger()
+                _APP.processEvents()
+                self.assertEqual(win._current_key(), page)
+        for rang, espace in enumerate(spaces.SPACES, start=1):
+            with self.subTest(espace=espace.key):
+                self._action(win, "Ctrl+%d" % rang).trigger()
+                _APP.processEvents()
+                self.assertEqual(win.current_space(), espace.key)
+
+    def test_la_memoire_des_espaces_se_retient(self):
+        win = self.window()
+        win.go_to("Kits")
+        win.go_to("Health")
+        win.go_to("Dashboard")
+        win._save_state()
+        self.assertEqual(self._store.value("window/spaces"),
+                         "accueil=Dashboard;sons=Kits;deluge=Health")
+
+        second = self.window()
+        self.assertEqual(second._current_key(), "Dashboard")
+        second.open_space("sons")
+        _APP.processEvents()
+        self.assertEqual(second._current_key(), "Kits")
+        second.open_space("deluge")
+        _APP.processEvents()
+        self.assertEqual(second._current_key(), "Health")
+
+    def test_un_etat_d_avant_s_ouvre_sans_surprise(self):
+        """L'état de fenêtre rangé par la version d'avant : la colonne
+        repliée, le générateur, et rien sur les espaces."""
+        self._store.setValue("window/rail", "narrow")
+        self._store.setValue("window/page", "Generator")
+        self._store.sync()
+        win = self.window()
+        self.assertEqual(win._current_key(), "Generator")
+        self.assertEqual(win.current_space(), "sons")
+        # « Sons » rouvre donc le générateur, pas les presets.
+        win.open_space("accueil")
+        win.open_space("sons")
+        _APP.processEvents()
+        self.assertEqual(win._current_key(), "Generator")
+
+    def test_une_memoire_abimee_ne_bloque_pas(self):
+        self._store.setValue("window/spaces", "sons=Nulle;;=;deluge")
+        self._store.sync()
+        win = self.window()               # ne doit pas lever
+        win.open_space("sons")
+        _APP.processEvents()
+        self.assertEqual(win._current_key(), "Synths")
+
+    def test_les_raccourcis_dits_sont_ceux_qui_existent(self):
+        """La fenêtre des raccourcis ne cite plus ceux qui ont disparu."""
+        from unittest import mock
+
+        from PyQt6.QtWidgets import QMessageBox
+
+        win = self.window()
+        with mock.patch.object(QMessageBox, "information") as dit:
+            win._show_shortcuts()
+        texte = dit.call_args[0][2]
+        self.assertIn("Ctrl+1 … Ctrl+5", texte)
+        self.assertIn("Alt+1 … Alt+4", texte)
+        self.assertNotIn("Ctrl+0", texte)
+
+    def _raccourcis_dits(self, win) -> tuple[set, str]:
+        """Les touches que cite Aide ▸ Raccourcis clavier, écrites comme Qt
+        les nomme, et le texte de la fenêtre."""
+        from unittest import mock
+
+        from PyQt6.QtWidgets import QMessageBox
+
+        with mock.patch.object(QMessageBox, "information") as dit:
+            win._show_shortcuts()
+        texte = dit.call_args[0][2]
+        dits = set()
+        for cellule in re.findall(r"<b>([^<]+)</b>", texte):
+            suite = re.fullmatch(r"(\w+\+)(\d) … \1(\d)", cellule)
+            if suite:
+                dits.update("%s%d" % (suite.group(1), rang) for rang in range(
+                    int(suite.group(2)), int(suite.group(3)) + 1))
+                continue
+            for touche in cellule.split(", "):
+                dits.add(touche.replace("Maj", "Shift")
+                         .replace("Espace", "Space"))
+        return dits, texte
+
+    def test_la_fenetre_des_raccourcis_les_dit_tous(self):
+        """Aide ▸ Raccourcis clavier rappelle la liste du manuel : chaque
+        raccourci de la fenêtre y est — F10, arrivé avec le pad « ≡ », et
+        Ctrl+Maj+I manquaient."""
+        win = self.window()
+        dits, _texte = self._raccourcis_dits(win)
+        fenetre = {a.shortcut().toString() for a in win.actions()
+                   if not a.shortcut().isEmpty()}
+        self.assertIn("F10", fenetre)
+        self.assertIn("Ctrl+Shift+I", fenetre)
+        self.assertEqual(fenetre - dits, set())
+        # Et rien qui n'existe pas : hors Ctrl+Z et Ctrl+Y, ceux de l'atelier.
+        self.assertEqual(dits - fenetre, {"Ctrl+Z", "Ctrl+Y"})
+
+    def test_ctrl_f_n_est_plus_une_recherche_globale(self):
+        """La recherche « partout » a quitté la barre du haut : Ctrl+F vise
+        le champ de la page affichée, et la fenêtre des raccourcis le dit
+        — elle annonçait encore une « recherche globale »."""
+        win = self.window()
+        _dits, texte = self._raccourcis_dits(win)
+        self.assertNotIn("Recherche globale", texte)
+        self.assertIn("Le champ de recherche de la page affichée", texte)
+
+
+class TestLaColonne(MainWindowCase):
+    """La colonne : l'emblème, puis cinq pads — un par espace."""
+
+    def _pads(self, win):
+        return list(win._space_pads.values())
+
+    def _haut(self, win, widget):
+        return widget.mapTo(win._rail, QPoint(0, 0)).y()
+
+    def test_cinq_pads_dans_l_ordre(self):
+        win = self.window()
+        self.assertEqual(list(win._space_pads),
+                         ["accueil", "studio", "sons", "deluge", "reglages"])
+        self.assertEqual([p.text() for p in self._pads(win)],
+                         ["Accueil", "Atelier", "Sons", "Deluge", "Réglages"])
+        hauts = [self._haut(win, p) for p in self._pads(win)]
+        self.assertEqual(hauts, sorted(hauts))
+        # Les réglages sont en bas, à l'écart des quatre autres.
+        dernier = win._space_pads["reglages"]
+        self.assertGreater(hauts[4] - hauts[3], 2 * dernier.height())
+        self.assertLessEqual(hauts[4] + dernier.height(), win._rail.height())
+        self.assertGreaterEqual(hauts[4] + dernier.height(),
+                                win._rail.height() - 12)
+
+    def test_la_colonne_fait_64_px_sur_toute_la_hauteur(self):
+        win = self.window()
+        self.assertEqual(self.mw.RAIL_WIDTH, 64)
+        self.assertEqual(win._rail.width(), 64)
+        coin = win._rail.mapTo(win, QPoint(0, 0))
+        self.assertEqual((coin.x(), coin.y()), (0, 0))
+        # La barre du haut et la page sont à sa droite.
+        barre = win._header.mapTo(win, QPoint(0, 0))
+        self.assertEqual((barre.x(), barre.y()), (64, 0))
+        self.assertEqual(win._stack.mapTo(win, QPoint(0, 0)).x(), 64)
+        self.assertGreater(win._rail.height(),
+                           win._stack.height() + win._header.height() - 1)
+
+    def test_cliquer_un_pad_ouvre_son_espace_et_l_allume(self):
+        win = self.window()
+        pad = win._space_pads["sons"]
+        _clic_gauche(pad)
+        _pump(320)
+        self.assertEqual(win._current_key(), "Synths")
+        self.assertEqual([c for c, p in win._space_pads.items()
+                          if p.isChecked()], ["sons"])
+        self.assertAlmostEqual(pad.light(), 1.0, places=2)
+        self.assertAlmostEqual(win._space_pads["accueil"].light(), 0.0,
+                               places=2)
+        self.assertEqual(win._accent_strip.color(),
+                         theme.page_color("Synths"))
+
+    def test_un_espace_qui_ne_s_ouvre_pas_ne_s_allume_pas(self):
+        """Un clic demande, la fenêtre allume : si la page de l'espace ne
+        peut pas être créée, le pad cliqué reste éteint et celui de la page
+        qu'on regarde toujours reste allumé."""
+        from unittest import mock
+
+        win = self.window()
+        self.assertEqual(win.current_space(), "accueil")
+        with mock.patch.object(win, "_create_page", return_value=None):
+            _clic_gauche(win._space_pads["sons"])
+        self.assertEqual(win._current_key(), "Dashboard")
+        self.assertEqual([c for c, p in win._space_pads.items()
+                          if p.isChecked()], ["accueil"])
+        # Et recliquer le pad allumé ne l'éteint pas.
+        _clic_gauche(win._space_pads["accueil"])
+        self.assertEqual([c for c, p in win._space_pads.items()
+                          if p.isChecked()], ["accueil"])
+
+    def test_le_pad_prend_la_couleur_de_la_page_montree(self):
+        from delugeapp.ui.widgets.chrome import SpacePad
+
+        win = self.window()
+        pad = win._space_pads["sons"]
+        win.go_to("Kits")
+        _APP.processEvents()
+        self.assertTrue(pad.isChecked())
+        self.assertEqual(pad.color(), theme.page_color("Kits"))
+        win.go_to("Generator")
+        _pump(320)
+        self.assertEqual(pad.color(), theme.page_color("Generator"))
+        # Allumé, le pad est plein, à cette couleur ; éteint, il n'a pas de
+        # fond.
+        image = pad.grab().toImage()
+        x, y = SpacePad.LARGEUR // 2 + 15, 8
+        vu = image.pixelColor(x, y)
+        self.assertTrue(_de_la_teinte(vu, theme.PAD_MAGENTA), vu.name())
+        eteint = win._space_pads["deluge"].grab().toImage().pixelColor(x, y)
+        self.assertFalse(_de_la_teinte(eteint, theme.PAD_MAGENTA, 60),
+                         eteint.name())
+
+    def test_un_pad_garde_sa_taille_sous_la_feuille_de_style(self):
+        from delugeapp.ui.widgets.chrome import SpacePad
+
+        win = self.window()
+        for cle, pad in win._space_pads.items():
+            self.assertEqual((pad.width(), pad.height()),
+                             (SpacePad.LARGEUR, SpacePad.HAUTEUR), cle)
+        self.assertEqual((SpacePad.LARGEUR, SpacePad.HAUTEUR, SpacePad.PAD),
+                         (64, 60, 42))
+
+    def test_a_640_px_de_haut_tout_tient(self):
+        win = self.window()
+        win.resize(980, 640)
+        for _ in range(6):
+            _APP.processEvents()
+        pads = self._pads(win)
+        hauts = [self._haut(win, p) for p in pads]
+        for dessus, dessous, pad in zip(hauts, hauts[1:], pads):
+            self.assertGreaterEqual(dessous - dessus, pad.height())
+        self.assertLessEqual(hauts[-1] + pads[-1].height(),
+                             win._rail.height())
+        # L'emblème est au-dessus du premier pad, sans le toucher.
+        embleme = win._emblem
+        self.assertLessEqual(self._haut(win, embleme) + embleme.height(),
+                             hauts[0])
+        self.assertGreaterEqual(self._haut(win, embleme), 0)
+
+    def test_chaque_pad_s_explique(self):
+        from delugeapp.ui import spaces
+
+        win = self.window()
+        for rang, espace in enumerate(spaces.SPACES, 1):
+            pad = win._space_pads[espace.key]
+            aide = pad.toolTip()
+            self.assertIn(pad.text(), aide)
+            self.assertIn(espace.hint, aide)
+            self.assertIn("(Ctrl+%d)" % rang, aide)
+            self.assertEqual(pad.accessibleName(), pad.text())
+
+    def test_plus_de_repli(self):
+        """La colonne a toujours la largeur de ses pads : un état rangé par
+        la version d'avant (« repliée ») n'y change rien, et ``Ctrl+B`` a
+        disparu."""
+        from PyQt6.QtGui import QAction
+
+        self._store.setValue("window/rail", "narrow")
+        self._store.sync()
+        win = self.window()
+        self.assertEqual(win._rail.width(), 64)
+        for pad in self._pads(win):
+            self.assertTrue(pad.isVisible())
+        raccourcis = {a.shortcut().toString()
+                      for a in win.actions() + win.findChildren(QAction)}
+        self.assertNotIn("Ctrl+B", raccourcis)
+        self.assertFalse(hasattr(win, "toggle_rail"))
+
+    def test_l_embleme_scintille_quand_un_son_joue(self):
+        win = self.window()
+        embleme = win._emblem
+        self.assertFalse(embleme.is_running())
+        lecteur = _FauxLecteur()
+        win.ctx.player = lecteur
+        lecteur.is_playing = True
+        win._tick()
+        self.assertTrue(embleme.is_animated())
+        self.assertTrue(embleme.is_running())
+        embleme._tick()
+        self.assertGreater(max(max(r) for r in embleme._niveaux), 0.5)
+        # Le son s'arrête : plus rien ne s'allume, ce qui l'était s'éteint,
+        # puis l'emblème ne bouge plus.
+        lecteur.is_playing = False
+        win._tick()
+        self.assertFalse(embleme.is_animated())
+        for _ in range(40):
+            embleme._tick()
+        self.assertFalse(embleme.is_running())
+        self.assertEqual(max(max(r) for r in embleme._niveaux), 0.0)
+
+    def test_l_embleme_est_centre_dans_la_colonne(self):
+        """Sans médaillon, le disque de l'emblème est au milieu de son
+        widget — il était calé en haut à gauche, pour laisser la place du
+        médaillon : vu en PNG, de travers dans la colonne."""
+        win = self.window()
+        embleme = win._emblem
+        image = embleme.grab().toImage()
+        anneau = [(x, y) for x in range(image.width())
+                  for y in range(image.height())
+                  if _de_la_teinte(image.pixelColor(x, y), theme.GOLD, 28)]
+        self.assertGreater(len(anneau), 40)
+        gauche = min(x for x, _y in anneau)
+        droite = max(x for x, _y in anneau)
+        haut = min(y for _x, y in anneau)
+        bas = max(y for _x, y in anneau)
+        self.assertLessEqual(abs(gauche - (image.width() - 1 - droite)), 2)
+        self.assertLessEqual(abs(haut - (image.height() - 1 - bas)), 2)
+        # Et l'emblème est au milieu de la colonne, sans en dépasser.
+        x = embleme.mapTo(win._rail, QPoint(0, 0)).x()
+        self.assertLessEqual(abs(x + embleme.width() / 2.0 - 32.0), 1.0)
+        self.assertLessEqual(embleme.width(), win._rail.width())
+
+    def test_l_icone_du_deluge_se_dessine(self):
+        image = icons.icon("deluge", theme.PAD_WHITE, 32).pixmap(
+            32, 32).toImage()
+        encres = sum(1 for x in range(32) for y in range(32)
+                     if image.pixelColor(x, y).alpha() > 128)
+        self.assertGreater(encres, 60)
+        self.assertIn("deluge", icons.ICON_NAMES)
 
 
 class TestMainWindowCarte(MainWindowCase):
@@ -2566,34 +3296,8 @@ class TestMainWindowCarte(MainWindowCase):
 
 
 class TestMainWindowActions(MainWindowCase):
-    """Recherche globale, écoute, rafraîchissement, signaux des pages."""
-
-    def test_recherche_globale_renvoie_vers_les_echantillons(self):
-        win = self.window()
-        win._global_search("k.wav")
-        _APP.processEvents()
-        self.assertEqual(type(win._stack.currentWidget()).__name__,
-                         "SamplesPage")
-        self.assertEqual(win._pages["Samples"]._search.text(), "k.wav")
-
-    def test_recherche_vide_ne_navigue_pas(self):
-        win = self.window()
-        win.go_to("Toolbox")
-        win._global_search("")
-        self.assertEqual(type(win._stack.currentWidget()).__name__,
-                         "ToolboxPage")
-
-    def test_focus_sur_la_recherche(self):
-        """Le champ devient celui de la fenêtre qui recevra le clavier.
-
-        ``hasFocus()`` exigeait en plus que la fenêtre soit active — ce que
-        l'application ne décide pas quand d'autres fenêtres vivent encore :
-        le test échouait de loin en loin dans la suite complète.
-        """
-        win = self.window()
-        win._focus_search()
-        _APP.processEvents()
-        self.assertIs(win.focusWidget(), win._search)
+    """Écoute, rafraîchissement, signaux des pages (la recherche et le
+    lecteur de la barre du haut : ``TestLaBarreDuHaut``)."""
 
     def test_ecoute_sans_lecteur_audio(self):
         """Sans sortie audio, ``Espace`` ne doit rien casser."""
@@ -3101,19 +3805,18 @@ class TestSignalerEtNouvelleVersion(MainWindowCase):
 
 
 class TestMainWindowPersistance(MainWindowCase):
-    """Géométrie, page courante et barre latérale d'une session à l'autre."""
+    """Géométrie et page courante d'une session à l'autre (la mémoire des
+    espaces : ``TestLesCinqEspaces``)."""
 
-    def test_page_et_barre_laterale_restaurees(self):
+    def test_la_page_est_restauree(self):
         win = self.window()
         win.go_to("Toolbox")
-        win.toggle_rail()
         _APP.processEvents()
         win._save_state()
 
         second = self.window()
         self.assertEqual(type(second._stack.currentWidget()).__name__,
                          "ToolboxPage")
-        self.assertEqual(second._rail.width(), self.mw.RAIL_NARROW)
 
     def test_page_enregistree_inconnue_retombe_sur_le_tableau_de_bord(self):
         self._store.setValue("window/page", "PageDisparue")
@@ -5707,13 +6410,10 @@ class TestChaqueCommandeSExplique(MainWindowCase):
         vues: dict[str, set] = {}
         for cle, page in self._toutes_les_pages():
             trouvees = set()
-            from PyQt6.QtWidgets import (QAbstractButton, QComboBox,
-                                         QDoubleSpinBox, QLineEdit, QSlider,
-                                         QSpinBox)
-            for classe in (QAbstractButton, QComboBox, QSlider, QSpinBox,
-                           QDoubleSpinBox, QLineEdit):
-                for widget in page.findChildren(classe):
-                    trouvees.update(aide._cles_du_widget(page, widget))
+            # Les commandes de la page, celles de son lecteur comprises :
+            # logé dans la barre du haut, il n'est plus parmi ses enfants.
+            for widget in aide.commandes(page):
+                trouvees.update(aide._cles_du_widget(page, widget))
             vues[cle] = trouvees
 
         fantomes = []
@@ -5791,7 +6491,7 @@ class TestMenusEtRaccourcis(MainWindowCase):
 
         win = self.window()
         essayees = 0
-        for menu in win.menuBar().findChildren(QMenu):
+        for menu in win.main_menu().findChildren(QMenu):
             for action in menu.actions():
                 libelle = action.text()
                 if action.isSeparator() or not action.isEnabled():
@@ -5816,10 +6516,14 @@ class TestMenusEtRaccourcis(MainWindowCase):
         from delugeapp.ui import tasks
 
         win = self.window()
+        self.addCleanup(win.main_menu().hide)
         essayes = 0
         for action in win.actions():
             raccourci = action.shortcut().toString()
-            if not raccourci:
+            # Ctrl+Q fermerait la fenêtre : les raccourcis des menus sont
+            # aussi ceux de la fenêtre, depuis que le menu ne se montre
+            # qu'ouvert.
+            if not raccourci or raccourci == "Ctrl+Q":
                 continue
             with self.subTest(raccourci=raccourci):
                 with self.assertNoLogs("delugeapp.ui.mainwindow",
@@ -5828,7 +6532,8 @@ class TestMenusEtRaccourcis(MainWindowCase):
                     _APP.processEvents()
             essayes += 1
         tasks.stop_all(3000)
-        # Ctrl+1..9 pour les pages, plus Espace pour l'écoute.
+        # Ctrl+1..5 pour les espaces, Alt+1..4 pour leurs onglets, Ctrl+M,
+        # plus Espace pour l'écoute.
         self.assertGreaterEqual(essayes, 10,
                                 "trop peu de raccourcis : %d" % essayes)
 
@@ -6614,7 +7319,7 @@ class TestLaFacadePages(PageCase):
         self.assertEqual(presets._filter.accent(), presets.color)
         self.assertEqual(presets._spectrum.accent(), presets.color)
 
-    def test_l_en_tete_est_une_ouverture_de_partie(self):
+    def test_l_en_tete_porte_la_couleur_et_le_titre_de_la_page(self):
         from delugeapp.ui.pages.base import PageHero
         from delugeapp.ui.pages.kits import KitsPage
 
@@ -6623,7 +7328,7 @@ class TestLaFacadePages(PageCase):
         self.assertEqual(len(entetes), 1)
         entete = entetes[0]
         self.assertEqual(entete.color(), page.color)
-        self.assertEqual(entete.heading.text(), "Kits")
+        self.assertEqual(entete.title(), "Kits")
         entete.repaint()
 
     def test_la_barre_d_actions_se_replie_des_le_premier_affichage(self):
@@ -6673,28 +7378,1416 @@ class TestLaFacadePages(PageCase):
         self.assertTrue(page._card_detail.wordWrap())
 
 
+class TestLesOngletsDeLEspace(MainWindowCase):
+    """L'en-tête d'une page : les onglets de son espace — celui de la page
+    affichée est allumé, c'est son titre —, la phrase qui dit à quoi elle
+    sert, puis ses actions."""
+
+    def _entete(self, page):
+        from delugeapp.ui.pages.base import PageHero
+
+        entetes = page.findChildren(PageHero)
+        self.assertEqual(len(entetes), 1)
+        return entetes[0]
+
+    def _kits(self):
+        from delugeapp.ui.pages.kits import KitsPage
+
+        page = self.open(KitsPage)
+        return page, self._entete(page)
+
+    def test_une_page_montre_les_onglets_de_son_espace(self):
+        _page, entete = self._kits()
+        self.assertEqual(list(entete.tabs),
+                         ["Synths", "Kits", "Samples", "Generator"])
+        self.assertEqual([o.text() for o in entete.tabs.values()],
+                         ["Presets", "Kits", "Échantillons", "Générateur"])
+        self.assertEqual([c for c, o in entete.tabs.items() if o.isChecked()],
+                         ["Kits"])
+        self.assertEqual(entete.title(), "Kits")
+        for cle, onglet in entete.tabs.items():
+            self.assertTrue(onglet.isVisible(), cle)
+            self.assertEqual(onglet.key(), cle)
+        # De gauche à droite, dans l'ordre de l'espace.
+        abscisses = [o.mapTo(entete, QPoint(0, 0)).x()
+                     for o in entete.tabs.values()]
+        self.assertEqual(abscisses, sorted(abscisses))
+
+    def test_un_onglet_a_la_couleur_de_sa_page(self):
+        _page, entete = self._kits()
+        for cle, onglet in entete.tabs.items():
+            self.assertEqual(onglet.color(), theme.page_color(cle), cle)
+        self.assertEqual(entete.color(), theme.page_color("Kits"))
+        # Celui de la page affichée est un pad allumé ; les autres restent
+        # sombres, leur couleur en veilleuse.
+        allume = entete.tabs["Kits"]
+        image = allume.grab().toImage()
+        vu = image.pixelColor(image.width() - 8, image.height() - 8)
+        self.assertTrue(_de_la_teinte(vu, theme.PAD_GREEN), vu.name())
+        eteint = entete.tabs["Synths"]
+        image = eteint.grab().toImage()
+        vu = image.pixelColor(image.width() - 8, image.height() - 8)
+        self.assertFalse(_de_la_teinte(vu, theme.PAD_PURPLE), vu.name())
+
+    def test_cliquer_un_onglet_demande_la_page(self):
+        page, entete = self._kits()
+        demandes = []
+        page.navigateRequested.connect(demandes.append)
+        _clic_gauche(entete.tabs["Samples"])
+        self.assertEqual(demandes, ["Samples"])
+        # Le clic ne coche rien : c'est la page affichée qui est allumée, et
+        # c'est la fenêtre qui en change.
+        self.assertTrue(entete.tabs["Kits"].isChecked())
+        self.assertFalse(entete.tabs["Samples"].isChecked())
+
+    def test_une_page_seule_montre_son_titre(self):
+        from delugeapp.ui.pages.settings import SettingsPage
+
+        entete = self._entete(self.open(SettingsPage))
+        self.assertEqual(list(entete.tabs), ["Settings"])
+        onglet = entete.tabs["Settings"]
+        self.assertTrue(onglet.isChecked())
+        self.assertEqual(onglet.text(), "Réglages")
+        self.assertNotIn("Alt+", onglet.toolTip())
+
+    def test_un_en_tete_sans_page_montre_son_titre(self):
+        """Un en-tête bâti hors d'une page — une clé inconnue — n'a que son
+        propre pad."""
+        from delugeapp.ui.pages.base import page_header
+
+        hote, _actions = page_header("Essai", "sous-titre", theme.PAD_CYAN,
+                                     "samples")
+        self.shown(hote, 600, 60)
+        self.assertEqual([o.text() for o in hote.tabs.values()], ["Essai"])
+        self.assertEqual(hote.title(), "Essai")
+        self.assertEqual(hote.hint.text(), "sous-titre")
+
+    def test_dans_la_fenetre_un_onglet_mene_a_sa_page(self):
+        win = self.window()
+        win.go_to("Kits")
+        _APP.processEvents()
+        entete = self._entete(win._pages["Kits"])
+        _clic_gauche(entete.tabs["Generator"])
+        self.assertEqual(win._current_key(), "Generator")
+        self.assertEqual(win.current_space(), "sons")
+        # La page d'arrivée allume son propre onglet.
+        arrivee = self._entete(win._pages["Generator"])
+        self.assertEqual([c for c, o in arrivee.tabs.items()
+                          if o.isChecked()], ["Generator"])
+
+    def test_l_en_tete_fait_50_px(self):
+        from delugeapp.ui.pages.base import PageHero
+        from delugeapp.ui.widgets.chrome import TabPad
+
+        _page, entete = self._kits()
+        self.assertEqual(PageHero.HAUTEUR, 50)
+        self.assertEqual(entete.height(), 50)
+        # Sous la feuille de style, un onglet garde sa hauteur.
+        for onglet in entete.tabs.values():
+            self.assertEqual(onglet.height(), TabPad.HAUTEUR)
+        self.assertEqual(TabPad.HAUTEUR, 34)
+        # Une action plus haute que les autres ne pousse pas l'en-tête.
+        from PyQt6.QtWidgets import QPushButton
+
+        from delugeapp.ui.pages.base import page_header
+
+        hote, actions = page_header("Essai", "", theme.PAD_CYAN, "samples")
+        haut = QPushButton("Haut")
+        haut.setMinimumHeight(64)
+        actions.addWidget(haut)
+        self.shown(hote, 600, 90)
+        self.assertEqual(hote.height(), 50)
+
+    def test_chaque_onglet_s_explique(self):
+        from delugeapp.ui import spaces
+
+        _page, entete = self._kits()
+        for rang, (cle, onglet) in enumerate(entete.tabs.items(), 1):
+            aide = onglet.toolTip()
+            self.assertIn(onglet.text(), aide, cle)
+            self.assertIn(spaces.PAGES[cle].hint, aide, cle)
+            self.assertIn("(Alt+%d)" % rang, aide, cle)
+            self.assertEqual(onglet.accessibleName(), onglet.text())
+
+    def test_la_phrase_dit_a_quoi_sert_la_page(self):
+        _page, entete = self._kits()
+        self.assertEqual(entete.hint.text(),
+                         "Rangées, échantillons et rangées cassées")
+
+    def test_quand_la_place_manque_la_phrase_cede_d_abord(self):
+        """La phrase, puis les libellés des actions — le principal en
+        dernier —, puis les noms des onglets qu'on ne regarde pas."""
+        from delugeapp.ui.pages.base import _ActionsCompactes
+
+        choisir = _ActionsCompactes.choisir
+        gauches, actions = [400, 300, 200], [500, 300, 200]
+        self.assertEqual(choisir(1000, gauches, actions), (0, 0))
+        self.assertEqual(choisir(900, gauches, actions), (0, 0))
+        self.assertEqual(choisir(850, gauches, actions), (1, 0))
+        self.assertEqual(choisir(700, gauches, actions), (1, 1))
+        self.assertEqual(choisir(520, gauches, actions), (1, 2))
+        self.assertEqual(choisir(450, gauches, actions), (2, 2))
+        self.assertEqual(choisir(100, gauches, actions), (2, 2))
+
+    def test_un_onglet_serre_se_reduit_a_son_icone_sauf_l_affiche(self):
+        """L'en-tête seul, sans son ajusteur : dans une page, celui-ci
+        reprend la main à chaque changement de largeur — et la plateforme
+        des essais, sans police, lui fait toujours choisir le plus serré."""
+        from delugeapp.ui.pages.base import PageHero
+
+        entete = self.shown(PageHero("Kits", "Rangées et échantillons",
+                                     theme.PAD_GREEN, "kit", "Kits"),
+                            900, 50)
+        larges = {c: o.sizeHint().width() for c, o in entete.tabs.items()}
+        self.assertEqual(entete.density(), 0)
+        self.assertFalse(entete.hint.isHidden())
+        entete.set_density(2)
+        for cle, onglet in entete.tabs.items():
+            if cle == "Kits":
+                self.assertFalse(onglet.is_compact())
+                self.assertEqual(onglet.sizeHint().width(), larges[cle])
+            else:
+                self.assertTrue(onglet.is_compact(), cle)
+                self.assertLess(onglet.sizeHint().width(), larges[cle], cle)
+        self.assertTrue(entete.hint.isHidden())
+        entete.set_density(1)
+        self.assertTrue(entete.hint.isHidden())
+        self.assertFalse(entete.tabs["Synths"].is_compact())
+        entete.set_density(0)
+        self.assertFalse(entete.hint.isHidden())
+
+    def test_a_980_px_onglets_et_actions_tiennent(self):
+        """La page la plus chargée — les échantillons, en mode avancé —
+        dans la plus petite fenêtre : rien ne sort de l'en-tête, les
+        onglets ne passent pas sous les actions, et aucun n'est écrasé (une
+        rangée trop pleine, Qt la tasse sans rien faire déborder : chaque
+        onglet doit donc garder la largeur qu'il demande)."""
+        from PyQt6.QtWidgets import QPushButton
+
+        self.ctx.settings.interface_level = "avance"
+        win = self.window()
+        win.resize(980, 640)
+        win.go_to("Samples")
+        for _ in range(6):
+            _APP.processEvents()
+        entete = self._entete(win._pages["Samples"])
+        droite_des_onglets = 0
+        for cle, onglet in entete.tabs.items():
+            x = onglet.mapTo(entete, QPoint(0, 0)).x()
+            self.assertGreaterEqual(x, 0, cle)
+            self.assertGreaterEqual(onglet.width(),
+                                    onglet.sizeHint().width(), cle)
+            droite_des_onglets = max(droite_des_onglets, x + onglet.width())
+        boutons = [b for b in entete.findChildren(QPushButton)
+                   if not b.isHidden()]
+        self.assertGreaterEqual(len(boutons), 8)
+        for bouton in boutons:
+            x = bouton.mapTo(entete, QPoint(0, 0)).x()
+            self.assertGreaterEqual(x, droite_des_onglets,
+                                    _libelle(bouton))
+            self.assertLessEqual(x + bouton.width(), entete.width(),
+                                 _libelle(bouton))
+            self.assertGreaterEqual(bouton.width(), 30, _libelle(bouton))
+
+    def test_une_page_qui_ne_se_construit_pas_laisse_les_autres(self):
+        """Une page cassée n'a pas d'onglets : l'espace, redemandé, revient
+        à sa première page, et les autres s'atteignent de là."""
+        from unittest import mock
+
+        from delugeapp.ui.pages.kits import KitsPage
+
+        win = self.window()
+        with mock.patch.object(KitsPage, "build",
+                               side_effect=RuntimeError("volontaire")):
+            with self.assertLogs("delugeapp.ui.pages.base", level="ERROR"):
+                win.go_to("Kits")
+                _APP.processEvents()
+        self.assertEqual(win._current_key(), "Kits")
+        win.open_space("sons")
+        _APP.processEvents()
+        self.assertEqual(win._current_key(), "Synths")
+        entete = self._entete(win._pages["Synths"])
+        _clic_gauche(entete.tabs["Samples"])
+        self.assertEqual(win._current_key(), "Samples")
+
+    def test_redemander_l_espace_affiche_revient_a_sa_premiere_page(self):
+        win = self.window()
+        win.go_to("Generator")
+        win.open_space("sons")
+        _APP.processEvents()
+        self.assertEqual(win._current_key(), "Synths")
+        # D'ailleurs, l'espace rouvre la page qu'on y a laissée.
+        win.go_to("Generator")
+        win.open_space("accueil")
+        win.open_space("sons")
+        _APP.processEvents()
+        self.assertEqual(win._current_key(), "Generator")
+
+
+class TestLaBarreDuHaut(MainWindowCase):
+    """La barre du haut : le nom, le lecteur de la page et l'écran, puis la
+    pastille du Deluge, l'aide et le menu. Les menus sont derrière un pad,
+    la bascule du niveau dans la barre d'état, et il n'y a plus de recherche
+    « partout »."""
+
+    def _pieces(self, win):
+        """Les pièces visibles de la barre, de gauche à droite."""
+        pieces = [w for w in win._header.findChildren(
+            QWidget, options=Qt.FindChildOption.FindDirectChildrenOnly)
+            if not w.isHidden()]
+        return sorted(pieces, key=lambda w: w.x())
+
+    def test_la_barre_fait_58_px_a_droite_de_la_colonne(self):
+        win = self.window()
+        self.assertEqual(self.mw.TOPBAR_HEIGHT, 58)
+        self.assertEqual(win._header.height(), 58)
+        self.assertEqual(win._header.mapTo(win, QPoint(0, 0)).x(), 64)
+        self.assertEqual(win._header.width(), win.width() - 64)
+
+    def test_aucune_barre_de_menus(self):
+        from PyQt6.QtWidgets import QMenuBar
+
+        win = self.window()
+        self.assertEqual(win.findChildren(QMenuBar), [])
+
+    def test_le_pad_menu_ouvre_les_cinq_menus(self):
+        win = self.window()
+        menu = win.main_menu()
+        self.addCleanup(menu.hide)
+        self.assertEqual([a.text() for a in menu.actions() if a.menu()],
+                         ["&Fichier", "&Édition", "&Outils", "&Langue",
+                          "&Aide"])
+        self.assertFalse(menu.isVisible())
+        _clic_gauche(win._menu_button)
+        self.assertTrue(menu.isVisible())
+        self.assertIn("F10", win._menu_button.toolTip())
+        self.assertTrue(win._menu_button.accessibleName())
+
+    def test_le_menu_s_ouvre_sous_son_pad(self):
+        """Calé sur le bord droit du pad : le pad est au bout de la barre,
+        un menu ouvert vers la droite sortirait de la fenêtre. (Le système
+        ramène de lui-même dans l'écran un menu qui en sortirait : c'est le
+        point demandé qu'on regarde, pas celui où il finit.)"""
+        from unittest import mock
+
+        win = self.window()
+        menu, pad = win.main_menu(), win._menu_button
+        with mock.patch.object(menu, "popup") as ouvre:
+            _clic_gauche(pad)
+        self.assertEqual(ouvre.call_count, 1)
+        coin = ouvre.call_args[0][0]
+        droite = pad.mapToGlobal(QPoint(pad.width(), 0)).x()
+        self.assertEqual(coin.x() + menu.sizeHint().width(), droite)
+        self.assertGreater(coin.y(),
+                           pad.mapToGlobal(QPoint(0, pad.height() - 1)).y())
+
+    def test_f10_ouvre_le_menu(self):
+        win = self.window()
+        menu = win.main_menu()
+        self.addCleanup(menu.hide)
+        action = next(a for a in win.actions()
+                      if a.shortcut().toString() == "F10")
+        action.trigger()
+        _APP.processEvents()
+        self.assertTrue(menu.isVisible())
+
+    def test_les_raccourcis_des_menus_sont_ceux_de_la_fenetre(self):
+        """Un menu qu'on ne voit pas ne garde ses raccourcis que si ses
+        actions sont aussi celles de la fenêtre — mesuré sur une vraie
+        fenêtre : une barre de menus cachée perdait les siens."""
+        win = self.window()
+        fenetre = {a.shortcut().toString() for a in win.actions()}
+        for touche in ("Ctrl+O", "Ctrl+R", "Ctrl+I", "Ctrl+Shift+I",
+                       "Ctrl+Q", "Ctrl+F", "Ctrl+,", "Ctrl+N", "Ctrl+G",
+                       "Ctrl+D", "Ctrl+Shift+D", "Ctrl+E", "F1"):
+            self.assertIn(touche, fenetre)
+
+    def test_le_pad_aide_ouvre_le_manuel_a_la_page(self):
+        win = self.window()
+        win.go_to("Kits")
+        _APP.processEvents()
+        _clic_gauche(win._help_button)
+        fenetre = win._manual_window
+        self.assertIsNotNone(fenetre, "le manuel ne s'est pas ouvert")
+        self._widgets.append(fenetre)
+        _pump(150)
+        self.assertTrue(fenetre.isVisible())
+        chapitre = fenetre.manuel.chapitre_de(fenetre.page.ancre_visible())
+        self.assertEqual(chapitre.ident, "kits")
+        self.assertIn("F1", win._help_button.toolTip())
+        self.assertTrue(win._help_button.accessibleName())
+
+    def test_ecouter_fait_ce_que_fait_espace(self):
+        """La touche d'écoute de la barre joue ce que montre la page."""
+        win = self.window()
+        lecteur = _FauxLecteur()
+        lecteur.fichiers = []
+        lecteur.play_file = lambda chemin, loop=False: (
+            lecteur.fichiers.append(Path(chemin).name),
+            setattr(lecteur, "is_playing", True))
+        win.ctx.player = lecteur
+        win.go_to("Samples")
+        _APP.processEvents()
+        page = win._pages["Samples"]
+        page._table.selectRow(0)
+        _APP.processEvents()
+        self.assertTrue(win._play_button.isEnabled())
+        _clic_gauche(win._play_button)
+        self.assertEqual(len(lecteur.fichiers), 1)
+        self.assertTrue(lecteur.fichiers[0].endswith(".wav"))
+
+    def test_espace_ecoute_aussi_les_kits_et_le_generateur(self):
+        """Sur ces deux pages, ``_play`` attend un son : appelée la
+        première, elle levait, et [Espace] n'y faisait rien."""
+        from unittest import mock
+
+        win = self.window()
+        win.ctx.player = _FauxLecteur()
+        for cle, methode in (("Kits", "_listen_row"),
+                             ("Generator", "_listen"),
+                             ("Synths", "_listen"), ("Songs", "_listen"),
+                             ("Samples", "_play")):
+            with self.subTest(page=cle):
+                win.go_to(cle)
+                _APP.processEvents()
+                page = win._pages[cle]
+                with mock.patch.object(page, methode) as ecoute:
+                    with self.assertNoLogs("delugeapp.ui.mainwindow",
+                                           level="ERROR"):
+                        win.toggle_play()
+                    self.assertEqual(ecoute.call_count, 1)
+                    self.assertEqual(ecoute.call_args, mock.call())
+
+    def test_arreter_arrete(self):
+        win = self.window()
+        lecteur = _FauxLecteur()
+        lecteur.is_playing = True
+        win.ctx.player = lecteur
+        self.assertTrue(win._stop_button.isEnabled())
+        self.assertTrue(win._stop_button.toolTip())
+        _clic_gauche(win._stop_button)
+        self.assertEqual(lecteur.arrets, 1)
+        self.assertFalse(lecteur.is_playing)
+
+    def test_ecouter_est_eteint_ou_rien_ne_s_ecoute(self):
+        win = self.window()
+        win.ctx.player = _FauxLecteur()
+        win.go_to("Settings")
+        _APP.processEvents()
+        self.assertFalse(win._play_button.isEnabled())
+        self.assertIn("Rien à écouter", win._play_button.toolTip())
+        win.go_to("Kits")
+        _APP.processEvents()
+        self.assertTrue(win._play_button.isEnabled())
+        self.assertIn("Espace", win._play_button.toolTip())
+
+    def test_sans_lecteur_rien_ne_leve(self):
+        win = self.window()
+        self.assertIsNone(self.ctx.player)
+        win.go_to("Kits")
+        _APP.processEvents()
+        dits = []
+        win.statusBar().messageChanged.connect(dits.append)
+        with self.assertNoLogs("delugeapp.ui.mainwindow", level="ERROR"):
+            _clic_gauche(win._play_button)
+            _clic_gauche(win._stop_button)
+            win.toggle_play()
+            win._tick()
+        # Rien ne jouait, rien n'a pu être arrêté : la barre ne le prétend
+        # pas.
+        self.assertNotIn("Lecture arrêtée.", dits)
+
+    def test_une_methode_qui_attend_un_son_n_est_pas_une_ecoute(self):
+        """Une page dont la seule ``_play`` attend un son — comme celles
+        des kits et du générateur — n'a rien à faire entendre d'elle-même :
+        la touche reste éteinte, et [Espace] ne l'appelle pas."""
+        win = self.window()
+        win.ctx.player = _FauxLecteur()
+        win.go_to("Settings")
+        _APP.processEvents()
+        appels = []
+        win._pages["Settings"]._play = lambda audio: appels.append(audio)
+        win._refresh_transport()
+        self.assertFalse(win._play_button.isEnabled())
+        with self.assertNoLogs("delugeapp.ui.mainwindow", level="ERROR"):
+            win.toggle_play()
+        self.assertEqual(appels, [])
+
+    def test_l_ecran_est_celui_du_lecteur(self):
+        """L'écran de la carte est dans le lecteur commun, à droite de ses
+        touches."""
+        win = self.window()
+        ecran, lecture = win._card_button, win._play_button
+        self.assertTrue(ecran.isVisible())
+        x_ecran = ecran.mapTo(win._header, QPoint(0, 0)).x()
+        x_arret = win._stop_button.mapTo(win._header, QPoint(0, 0)).x()
+        x_lecture = lecture.mapTo(win._header, QPoint(0, 0)).x()
+        self.assertLess(x_lecture, x_arret)
+        self.assertLess(x_arret, x_ecran)
+
+    def test_plus_de_recherche_en_haut(self):
+        from PyQt6.QtWidgets import QLineEdit
+
+        win = self.window()
+        self.assertEqual(win._header.findChildren(QLineEdit), [])
+        self.assertFalse(hasattr(win, "_global_search"))
+
+    def test_ctrl_f_vise_le_champ_de_la_page(self):
+        win = self.window()
+        win.go_to("Kits")
+        _APP.processEvents()
+        win._focus_search()
+        _APP.processEvents()
+        self.assertIs(win.focusWidget(), win._pages["Kits"]._search)
+
+    def test_ctrl_f_sans_champ_mene_aux_sons(self):
+        """Sur une page qui n'a rien à chercher, Ctrl+F mène à « Sons » —
+        à la dernière liste qu'on y a regardée, les presets à défaut."""
+        win = self.window()
+        win.go_to("Settings")
+        _APP.processEvents()
+        win._focus_search()
+        _APP.processEvents()
+        self.assertEqual(win._current_key(), "Synths")
+        self.assertIs(win.focusWidget(), win._pages["Synths"]._search)
+        # Le générateur n'a pas de champ : on revient à la liste d'avant.
+        win.go_to("Samples")
+        win.go_to("Generator")
+        win._focus_search()
+        _APP.processEvents()
+        self.assertEqual(win._current_key(), "Samples")
+        self.assertIs(win.focusWidget(), win._pages["Samples"]._search)
+
+    def test_la_bascule_du_niveau_vit_dans_la_barre_d_etat(self):
+        win = self.window()
+        bascule = win._level_switch
+        self.assertTrue(bascule.isVisible())
+        parent = bascule.parentWidget()
+        while parent is not None and parent is not win.statusBar():
+            parent = parent.parentWidget()
+        self.assertIs(parent, win.statusBar())
+        # Sous la feuille de style, elle garde la hauteur de la barre.
+        self.assertEqual(bascule.height(), 22)
+        self.assertLessEqual(win.statusBar().height(), 30)
+        self.assertFalse(bascule.isChecked())
+        _clic_gauche(bascule, QPoint(bascule.width() - 8, 11))
+        self.assertEqual(self.ctx.settings.interface_level, "avance")
+        self.assertTrue(bascule.isChecked())
+        self.assertTrue(bascule.toolTip())
+
+    def test_a_980_px_rien_ne_sort_de_la_barre(self):
+        from delugeapp import i18n
+
+        for langue in ("fr", "en"):
+            with self.subTest(langue=langue):
+                i18n.set_language(langue)
+                self.addCleanup(i18n.set_language, "fr")
+                win = self.window()
+                win.resize(980, 640)
+                for _ in range(6):
+                    _APP.processEvents()
+                pieces = self._pieces(win)
+                self.assertGreaterEqual(len(pieces), 4)
+                bord = 0
+                for piece in pieces:
+                    nom = type(piece).__name__
+                    self.assertGreaterEqual(piece.x(), bord, nom)
+                    self.assertGreaterEqual(
+                        piece.width(), piece.minimumSizeHint().width(), nom)
+                    bord = piece.x() + piece.width()
+                self.assertLessEqual(bord, win._header.width())
+                # Le menu, l'aide et le lecteur sont toujours là.
+                for piece in (win._menu_button, win._help_button,
+                              win._play_button, win._card_button):
+                    self.assertTrue(piece.isVisible())
+                self.assertGreaterEqual(win._card_button.width(), 170)
+
+    def test_les_paliers_reviennent(self):
+        """Serrée, la barre cède le nom ; au large, tout revient et l'écran
+        retrouve sa pleine largeur."""
+        win = self.window()
+        win._fit_header(200)
+        self.assertEqual(win.header_tier(), 4)
+        self.assertTrue(win._wordmark.isHidden())
+        self.assertEqual(win._card_button.sizeHint().width(), 170)
+        win._fit_header(4000)
+        self.assertEqual(win.header_tier(), 0)
+        self.assertFalse(win._wordmark.isHidden())
+        self.assertEqual(win._card_button.sizeHint().width(), 300)
+
+    def test_ce_que_la_barre_demande_est_ce_qu_il_lui_faut(self):
+        """À chaque palier, ce que la barre dit demander — l'écran au plus
+        étroit — est la largeur en deçà de laquelle ses pièces se
+        tasseraient : ni un écart oublié, ni un lecteur compté pour rien."""
+        win = self.window()
+        for palier in range(self.mw.HEADER_TIERS):
+            win._set_tier(palier)
+            win.current_deck().set_screen_width(0)
+            _APP.processEvents()
+            self.assertEqual(win._header_demand(),
+                             win._header_row.minimumSize().width(), palier)
+
+    def test_une_piece_compte_pour_ce_que_la_barre_lui_garde(self):
+        """Une pièce de taille fixe qui annonce une autre largeur — une
+        pièce tracée à la main l'a fait, 94 px d'écart — compte pour ce que
+        la disposition lui garde, pas pour ce qu'elle annonce. (La pastille
+        d'aujourd'hui annonce juste : sans cette pièce-ci, la règle ne
+        s'éprouvait plus.)"""
+        from PyQt6.QtCore import QSize
+        from PyQt6.QtWidgets import QWidget
+
+        class Menteuse(QWidget):
+            def sizeHint(self):               # noqa: N802 - API Qt
+                return QSize(240, 20)
+
+        win = self.window()
+        rangee = win._header_row
+        piece = Menteuse(win._header)
+        piece.setFixedWidth(40)
+        rangee.insertWidget(1, piece)
+        for palier in range(self.mw.HEADER_TIERS):
+            win._set_tier(palier)
+            win.current_deck().set_screen_width(0)
+            _APP.processEvents()
+            # Cachée, puis montrée, au même palier : elle ajoute ses 40 px
+            # et un écart — pas les 240 qu'elle annonce.
+            piece.hide()
+            sans = win._header_demand()
+            piece.show()
+            rangee.invalidate()
+            self.assertEqual(win._header_demand() - sans,
+                             40 + rangee.spacing(), palier)
+            self.assertEqual(win._header_demand(),
+                             rangee.minimumSize().width(), palier)
+
+    def test_l_ecran_prend_la_place_qui_reste(self):
+        """Entre ses 170 et ses 300 px, l'écran prend ce que la barre ne
+        donne à personne d'autre."""
+        win = self.window()
+        win._fit_header(200)
+        besoin = win._header_demand()
+        win._fit_header(64 + besoin + 40)
+        self.assertEqual(win._card_button.sizeHint().width(), 210)
+
+
+class TestLEchelleDeSortie(WidgetCase):
+    """``OutputMeter`` seul : deux rangées de dix-sept voyants, de −48 dB à
+    la pleine échelle par pas de 3 dB — verts, ambre à partir de −12 dB —,
+    et le dernier, rouge, quand le son sature."""
+
+    def _echelle(self):
+        from delugeapp.ui.widgets.chrome import OutputMeter
+
+        return self.shown(OutputMeter())
+
+    def _couleur(self, echelle, rangee, index) -> str:
+        image = echelle.grab().toImage()
+        centre = echelle.voyant_rect(rangee, index).center()
+        ratio = image.devicePixelRatio()
+        return image.pixelColor(int(centre.x() * ratio),
+                                int(centre.y() * ratio)).name().upper()
+
+    def test_les_voyants_suivent_l_echelle(self):
+        for crete, attendus in ((0.0, 0), (0.003, 0), (0.004, 1),
+                                (0.1, 10), (0.25, 12), (0.2512, 13),
+                                (0.5, 14), (0.7, 15), (0.708, 16),
+                                (1.0, 16), (1.0005, 16), (1.2, 17),
+                                (float("nan"), 0), (float("inf"), 0),
+                                (-0.5, 0)):
+            with self.subTest(crete=crete):
+                echelle = self._echelle()
+                echelle.set_levels(crete, 0.0)
+                self.assertEqual((echelle.lit(0), echelle.lit(1)),
+                                 (attendus, 0))
+
+    def test_au_repos_tout_est_eteint(self):
+        echelle = self._echelle()
+        self.assertEqual(echelle.levels(), (0.0, 0.0))
+        self.assertEqual(echelle.FLOOR_DB, -48.0)
+        for rangee in (0, 1):
+            for index in (0, 11, 12, 16):
+                couleur = self._couleur(echelle, rangee, index)
+                self.assertNotIn(couleur, (theme.PAD_GREEN, theme.PAD_AMBER,
+                                           theme.PAD_RED))
+
+    def test_vert_ambre_puis_rouge(self):
+        echelle = self._echelle()
+        echelle.set_levels(1.0, 1.2)
+        self.assertEqual((echelle.lit(0), echelle.lit(1)), (16, 17))
+        for rangee in (0, 1):
+            for index, couleur in ((0, theme.PAD_GREEN),
+                                   (11, theme.PAD_GREEN),
+                                   (12, theme.PAD_AMBER),
+                                   (15, theme.PAD_AMBER)):
+                self.assertEqual(self._couleur(echelle, rangee, index),
+                                 couleur, (rangee, index))
+
+    def test_le_rouge_au_dela_de_la_pleine_echelle(self):
+        """À la pleine échelle tout juste, le dernier voyant reste éteint :
+        il dit que le son sature, pas qu'il est fort."""
+        echelle = self._echelle()
+        echelle.set_levels(1.0, 1.2)
+        self.assertEqual(self._couleur(echelle, 1, 16), theme.PAD_RED)
+        self.assertNotEqual(self._couleur(echelle, 0, 16), theme.PAD_RED)
+
+    def test_les_barres_retombent_doucement(self):
+        echelle = self._echelle()
+        echelle.set_levels(1.0, 0.5)
+        echelle.set_levels(0.0, 0.0)
+        pas = 10.0 ** (-1.2 / 20.0)         # 1,2 dB de moins par relevé
+        gauche, droite = echelle.levels()
+        self.assertAlmostEqual(gauche, pas, places=6)
+        self.assertAlmostEqual(droite, 0.5 * pas, places=6)
+        # Une crête plus haute s'affiche aussitôt ; une plus basse attend.
+        echelle.set_levels(0.9, 0.1)
+        self.assertEqual(echelle.levels()[0], 0.9)
+        self.assertAlmostEqual(echelle.levels()[1], 0.5 * pas * pas,
+                               places=6)
+        # Sans son, tout revient à zéro : 48 dB en quarante relevés.
+        for _ in range(45):
+            echelle.set_levels(0.0, 0.0)
+        self.assertEqual(echelle.levels(), (0.0, 0.0))
+        self.assertEqual((echelle.lit(0), echelle.lit(1)), (0, 0))
+
+    def test_il_ne_se_redessine_que_si_un_voyant_change(self):
+        """Vingt relevés par seconde : tant qu'aucun voyant ne change —
+        et d'abord quand rien ne joue —, rien ne se retrace."""
+        from PyQt6.QtCore import QObject
+
+        class Guetteur(QObject):
+            traces = 0
+
+            def eventFilter(self, objet, evenement):  # noqa: N802 - API Qt
+                if evenement.type() == QEvent.Type.Paint:
+                    self.traces += 1
+                return False
+
+        echelle = self._echelle()
+        echelle.set_levels(0.5, 0.5)
+        _APP.processEvents()
+        guetteur = Guetteur()
+        echelle.installEventFilter(guetteur)
+        self.addCleanup(echelle.removeEventFilter, guetteur)
+        echelle.set_levels(0.5, 0.5)        # les mêmes voyants
+        echelle.set_levels(0.45, 0.47)      # un peu moins : les mêmes encore
+        self.assertEqual((echelle.lit(0), echelle.lit(1)), (14, 14))
+        _APP.processEvents()
+        self.assertEqual(guetteur.traces, 0)
+        echelle.set_levels(1.0, 0.5)
+        _APP.processEvents()
+        self.assertEqual(guetteur.traces, 1)
+
+    def test_la_valeur_s_ecrit_a_cote_du_nom(self):
+        echelle = self._echelle()
+        self.assertEqual(echelle.label(), "Niveau")
+        self.assertEqual(echelle.reading(), "")
+        vide = echelle.grab().toImage()
+        echelle.set_reading("-16,8 LUFS")
+        self.assertEqual(echelle.reading(), "-16,8 LUFS")
+        self.assertNotEqual(echelle.grab().toImage(), vide)
+        # Elle a sa place : le niveau ne s'élargit pas quand elle arrive…
+        self.assertEqual(echelle.grab().toImage().width(), vide.width())
+        echelle.set_reading("")
+        self.assertEqual(echelle.grab().toImage(), vide)
+        # … et la plus longue ne touche pas le nom : ce qu'elle trace
+        # commence après lui.
+        fond = vide.pixelColor(vide.width() - 1, vide.height() - 1)
+        bas = int(echelle.voyant_rect(1, 0).bottom()) + 2
+
+        def colonnes(image, autre=None):
+            """Les colonnes où, sous les voyants, quelque chose est tracé —
+            ou diffère de ``autre``."""
+            return [x for x in range(image.width())
+                    if any(image.pixelColor(x, y)
+                           != (autre.pixelColor(x, y) if autre else fond)
+                           for y in range(bas, image.height()))]
+
+        nom = colonnes(vide)
+        self.assertTrue(nom, "le nom n'est pas tracé")
+        echelle.set_reading("-88,8 LUFS")
+        valeur = colonnes(echelle.grab().toImage(), vide)
+        self.assertTrue(valeur, "la valeur n'est pas tracée")
+        self.assertGreater(min(valeur), max(nom) + 3)
+        self.assertLess(max(valeur), vide.width())
+
+    def test_serre_il_ne_garde_que_ses_voyants(self):
+        echelle = self._echelle()
+        large = echelle.width()
+        self.assertEqual(echelle.sizeHint().width(), large)
+        self.assertEqual(echelle.minimumSizeHint().width(), large)
+        self.assertEqual(echelle.height(), 40)
+        echelle.set_reading("-16,8 LUFS")
+        avec = echelle.grab().toImage()
+        echelle.set_compact(True)
+        self.assertTrue(echelle.is_compact())
+        self.assertLessEqual(echelle.width(), 52)
+        self.assertEqual(echelle.sizeHint().width(), echelle.width())
+        # Ni nom ni valeur : sous les voyants, plus rien n'est tracé.
+        image = echelle.grab().toImage()
+        fond = image.pixelColor(0, 0)
+        bas = int(echelle.voyant_rect(1, 0).bottom()) + 2
+        for x in range(image.width()):
+            for y in range(bas, image.height()):
+                self.assertEqual(image.pixelColor(x, y), fond)
+        # Les dix-sept voyants tiennent dans sa largeur.
+        self.assertLessEqual(echelle.voyant_rect(0, 16).right(),
+                             echelle.width())
+        echelle.set_compact(False)
+        self.assertEqual(echelle.width(), large)
+        self.assertEqual(echelle.grab().toImage(), avec)
+        self.assertLessEqual(echelle.voyant_rect(0, 16).right(), large)
+
+
+class TestLeNiveauDeSortie(MainWindowCase):
+    """Le niveau de sortie, dans la barre du haut : il suit ce que le
+    lecteur a sorti, quelle que soit la page ; la valeur en LUFS ne s'écrit
+    que dans l'atelier, tant que son moteur joue."""
+
+    def _lecteur(self, win, gauche=0.0, droite=0.0):
+        lecteur = _FauxLecteur()
+        lecteur.niveaux = (gauche, droite)
+        lecteur.output_levels = lambda: lecteur.niveaux
+        win.ctx.player = lecteur
+        return lecteur
+
+    def test_il_est_entre_le_lecteur_et_la_pastille(self):
+        win = self.window()
+        niveau = win._meter
+        self.assertTrue(niveau.isVisible())
+        self.assertIs(niveau.parentWidget(), win._header)
+        self.assertGreater(niveau.x(), win._deck.x() + win._deck.width())
+        self.assertLessEqual(niveau.x() + niveau.width(),
+                             win._deluge_chip.x())
+        self.assertTrue(niveau.toolTip())
+
+    def test_les_barres_suivent_le_lecteur(self):
+        win = self.window()
+        lecteur = self._lecteur(win, 0.5, 0.1)
+        win._follow_output()
+        self.assertEqual(win._meter.levels(), (0.5, 0.1))
+        # 0,5 : −6 dB, quatorze voyants ; 0,1 : −20 dB, dix.
+        self.assertEqual((win._meter.lit(0), win._meter.lit(1)), (14, 10))
+        # Le son coupé, elles retombent d'elles-mêmes.
+        lecteur.niveaux = (0.0, 0.0)
+        win._follow_output()
+        gauche, droite = win._meter.levels()
+        self.assertLess(gauche, 0.5)
+        self.assertGreater(gauche, 0.4)
+        self.assertLess(droite, 0.1)
+
+    def test_la_minuterie_suit_seule(self):
+        """Vingt relevés par seconde, sans que personne le demande."""
+        win = self.window()
+        self.assertEqual(win._meter_timer.interval(), 50)
+        self.assertTrue(win._meter_timer.isActive())
+        self._lecteur(win, 0.5, 0.1)
+        self.assertEqual(win._meter.levels(), (0.0, 0.0))
+        _pump(200)
+        self.assertEqual(win._meter.levels(), (0.5, 0.1))
+
+    def test_il_suit_sur_toutes_les_pages(self):
+        win = self.window()
+        self._lecteur(win, 0.5, 0.5)
+        for cle in ("Kits", "Atelier", "Settings"):
+            with self.subTest(page=cle):
+                win.go_to(cle)
+                _APP.processEvents()
+                win._meter.set_levels(0.0, 0.0)
+                self.assertTrue(win._meter.isVisible())
+                win._follow_output()
+                self.assertGreaterEqual(win._meter.levels()[0], 0.5)
+
+    def test_la_valeur_ne_s_affiche_que_dans_l_atelier(self):
+        win = self.window()
+        self._lecteur(win, 0.5, 0.5)
+        win.go_to("Atelier")
+        _APP.processEvents()
+        page = win._pages["Atelier"]
+        self._rendre_les_pistes(page)
+        # Rien ne joue dans l'atelier : aucune valeur inventée.
+        win._follow_output()
+        self.assertEqual(win._meter.reading(), "")
+        page.output_reading = lambda: "-16,8 LUFS"
+        win._follow_output()
+        self.assertEqual(win._meter.reading(), "-16,8 LUFS")
+        # Une autre page n'a pas de valeur à dire — même si l'atelier joue
+        # encore derrière.
+        win.go_to("Kits")
+        _APP.processEvents()
+        win._follow_output()
+        self.assertEqual(win._meter.reading(), "")
+        self.assertEqual(win._pages["Kits"].output_reading(), "")
+
+    def test_sans_lecteur_rien_ne_leve(self):
+        win = self.window()
+        self.assertIsNone(self.ctx.player)
+        with self.assertNoLogs("delugeapp.ui.mainwindow", level="DEBUG"):
+            win._follow_output()
+        self.assertEqual(win._meter.levels(), (0.0, 0.0))
+        # Un lecteur d'avant, qui ne sait pas dire ses niveaux : pareil.
+        win.ctx.player = _FauxLecteur()
+        with self.assertNoLogs("delugeapp.ui.mainwindow", level="DEBUG"):
+            win._follow_output()
+        self.assertEqual(win._meter.levels(), (0.0, 0.0))
+
+    def test_un_lecteur_en_panne_ne_casse_rien(self):
+        win = self.window()
+        lecteur = self._lecteur(win, 0.5, 0.5)
+        win._follow_output()
+
+        def panne():
+            raise RuntimeError("sortie perdue")
+
+        lecteur.output_levels = panne
+        win._follow_output()                # ne lève pas
+        self.assertLess(win._meter.levels()[0], 0.5)    # et retombe
+
+    def test_serree_la_barre_ne_garde_que_les_voyants(self):
+        """Le texte du niveau cède après le nom, avant le mot de la
+        pastille ; au large, il revient."""
+        win = self.window()
+        self.assertEqual(self.mw.HEADER_TIERS, 5)
+
+        def pastille() -> int:
+            """La place que la barre garde à la pastille du Deluge."""
+            rangee = win._header_row
+            return rangee.itemAt(rangee.indexOf(
+                win._deluge_chip)).minimumSize().width()
+
+        win._set_tier(2)
+        self.assertTrue(win._wordmark.isHidden())
+        self.assertFalse(win._meter.is_compact())
+        avec_son_mot = pastille()
+        win._set_tier(3)
+        self.assertTrue(win._meter.is_compact())
+        self.assertEqual(pastille(), avec_son_mot)
+        win._set_tier(4)
+        self.assertTrue(win._meter.is_compact())
+        self.assertLess(pastille(), avec_son_mot)
+        win._fit_header(4000)
+        self.assertEqual(win.header_tier(), 0)
+        self.assertFalse(win._meter.is_compact())
+
+    def test_a_la_fermeture_la_minuterie_s_arrete(self):
+        win = self.window()
+        self.assertTrue(win._meter_timer.isActive())
+        win.close()
+        _APP.processEvents()
+        self.assertFalse(win._meter_timer.isActive())
+
+
+class TestLaPastilleDuDeluge(WidgetCase):
+    """``DelugePill`` seule : un point et un mot, ce qui attend la carte, et
+    ce qu'elle cède quand la place manque."""
+
+    def _pastille(self):
+        from delugeapp.ui.widgets.chrome import DelugePill
+
+        return self.shown(DelugePill())
+
+    def _point(self, pastille):
+        image = pastille.grab().toImage()
+        centre = pastille.point_rect().center()
+        ratio = image.devicePixelRatio()
+        return image.pixelColor(int(centre.x() * ratio),
+                                int(centre.y() * ratio))
+
+    def test_elle_fait_30_px_de_haut(self):
+        pastille = self._pastille()
+        self.assertEqual(pastille.height(), 30)
+        self.assertEqual(pastille.sizeHint().height(), 30)
+        self.assertEqual(pastille.sizeHint().width(), pastille.width())
+        self.assertEqual(pastille.minimumSizeHint(), pastille.sizeHint())
+
+    def test_au_repos_un_point_terne_et_son_nom(self):
+        pastille = self._pastille()
+        self.assertEqual(pastille.label(), "Deluge")
+        self.assertEqual(pastille.detail(), "")
+        self.assertEqual(pastille.state(), (theme.GREY, False))
+        self.assertEqual(pastille.compact(), 0)
+
+    def test_allumee_son_point_prend_la_couleur(self):
+        pastille = self._pastille()
+        pastille.set_state(theme.PAD_GREEN, True)
+        self.assertEqual(pastille.state(), (theme.PAD_GREEN, True))
+        allume = self._point(pastille)
+        self.assertTrue(_de_la_teinte(allume, theme.PAD_GREEN, 12),
+                        allume.name())
+        # Éteinte, la même couleur est ternie : on ne la croit pas branchée.
+        pastille.set_state(theme.PAD_GREEN, False)
+        eteint = self._point(pastille)
+        self.assertFalse(_de_la_teinte(eteint, theme.PAD_GREEN, 12),
+                         eteint.name())
+        self.assertLess(eteint.green(), allume.green())
+
+    def test_le_mot_et_ce_qui_attend_lui_donnent_sa_largeur(self):
+        pastille = self._pastille()
+        nue = pastille.width()
+        pastille.set_label("Deluge connecté")
+        self.assertEqual(pastille.label(), "Deluge connecté")
+        branchee = pastille.width()
+        self.assertGreater(branchee, nue)
+        pastille.set_detail("3 à envoyer")
+        self.assertEqual(pastille.detail(), "3 à envoyer")
+        self.assertGreater(pastille.width(), branchee + 20)
+        self.assertEqual(pastille.sizeHint().width(), pastille.width())
+        pastille.set_detail("")
+        self.assertEqual(pastille.width(), branchee)
+
+    def test_ce_qui_attend_s_ecrit_apres_le_mot(self):
+        """Ce qu'elle trace de plus, avec ce qui attend, commence après le
+        mot : rien ne se recouvre."""
+        pastille = self._pastille()
+        pastille.set_label("Deluge connecté")
+        sans = pastille.grab().toImage()
+        pastille.set_detail("3 à envoyer")
+        avec = pastille.grab().toImage()
+        self.assertGreater(avec.width(), sans.width())
+        # À gauche du bout de l'ancienne pastille — moins son arrondi —,
+        # rien n'a changé.
+        for x in range(sans.width() - 16):
+            for y in range(sans.height()):
+                self.assertEqual(avec.pixelColor(x, y), sans.pixelColor(x, y),
+                                 (x, y))
+        # Et au-delà, quelque chose est écrit, en ambre.
+        ambres = [
+            (x, y) for x in range(sans.width() - 4, avec.width() - 8)
+            for y in range(avec.height())
+            if _de_la_teinte(avec.pixelColor(x, y), theme.PAD_AMBER, 60)]
+        self.assertTrue(ambres, "ce qui attend n'est pas tracé")
+
+    def test_serree_elle_garde_son_point(self):
+        pastille = self._pastille()
+        pastille.set_state(theme.PAD_GREEN, True)
+        pastille.set_label("Deluge connecté")
+        pastille.set_detail("3 à envoyer")
+        tout = pastille.width()
+        # D'abord ce qui attend…
+        pastille.set_compact(1)
+        self.assertEqual(pastille.compact(), 1)
+        mot = pastille.width()
+        self.assertLess(mot, tout)
+        self.assertEqual(pastille.detail(), "3 à envoyer")
+        temoin = self._pastille()
+        temoin.set_state(theme.PAD_GREEN, True)
+        temoin.set_label("Deluge connecté")
+        self.assertEqual(pastille.grab().toImage(), temoin.grab().toImage())
+        # … puis le mot : il reste un rond, et son point au milieu.
+        pastille.set_compact(2)
+        self.assertEqual((pastille.width(), pastille.height()), (30, 30))
+        self.assertEqual(pastille.sizeHint().width(), 30)
+        self.assertAlmostEqual(pastille.point_rect().center().x(), 15.0)
+        point = self._point(pastille)
+        self.assertTrue(_de_la_teinte(point, theme.PAD_GREEN, 12),
+                        point.name())
+        # Rien de son mot n'y dépasse : la même image que sans mot.
+        muette = self._pastille()
+        muette.set_state(theme.PAD_GREEN, True)
+        muette.set_label("")
+        muette.set_compact(2)
+        self.assertEqual(pastille.grab().toImage(), muette.grab().toImage())
+        # Au large, tout revient.
+        pastille.set_compact(0)
+        self.assertEqual(pastille.width(), tout)
+        # Hors de ses trois crans, elle prend le plus proche.
+        pastille.set_compact(7)
+        self.assertEqual(pastille.compact(), 2)
+        pastille.set_compact(-3)
+        self.assertEqual(pastille.compact(), 0)
+
+    def test_elle_se_clique_et_s_actionne_au_clavier(self):
+        pastille = self._pastille()
+        clics = []
+        pastille.clicked.connect(lambda: clics.append(1))
+        _clic_gauche(pastille)
+        self.assertEqual(len(clics), 1)
+        from PyQt6.QtTest import QTest
+
+        pastille.setFocus()
+        QTest.keyClick(pastille, Qt.Key.Key_Space)
+        self.assertEqual(len(clics), 2)
+        self.assertEqual(pastille.cursor().shape(),
+                         Qt.CursorShape.PointingHandCursor)
+
+
+class TestLaPastilleDansLaFenetre(MainWindowCase):
+    """La pastille du Deluge dans la barre du haut : ce qu'elle dit de la
+    machine et de ce qui attend la carte. (Ses trois états, face au Deluge
+    simulé, sont dans ``TestDelugeEnDirect``.)"""
+
+    def setUp(self):
+        super().setUp()
+        from unittest import mock
+
+        from delugeapp.core import midiport
+
+        remplacement = mock.patch.object(midiport, "available", lambda: True)
+        remplacement.start()
+        self.addCleanup(remplacement.stop)
+
+    def test_c_est_la_pastille_de_la_barre(self):
+        from delugeapp.ui.widgets import chrome
+
+        win = self.window()
+        pastille = win._deluge_chip
+        self.assertIsInstance(pastille, chrome.DelugePill)
+        self.assertFalse(hasattr(chrome, "LedButton"))
+        self.assertTrue(pastille.isVisible())
+        # Sous la feuille de style de l'application, elle garde sa hauteur.
+        self.assertEqual(pastille.height(), 30)
+        self.assertTrue(pastille.toolTip())
+        self.assertTrue(pastille.accessibleName())
+        # Entre le niveau de sortie et l'aide.
+        self.assertGreaterEqual(pastille.x(),
+                                win._meter.x() + win._meter.width())
+        self.assertLessEqual(pastille.x() + pastille.width(),
+                             win._help_button.x())
+
+    def test_sans_machine_elle_est_grise_et_s_appelle_deluge(self):
+        win = self.window()
+        win._refresh_deluge_chip()
+        pastille = win._deluge_chip
+        self.assertEqual(pastille.label(), "Deluge")
+        self.assertEqual(pastille.state(), (theme.GREY, False))
+        self.assertEqual(pastille.detail(), "")
+        self.assertIn("absent", pastille.toolTip())
+        self.assertEqual(pastille.accessibleName(), "Deluge")
+
+    def test_elle_dit_ce_qui_attend_la_carte(self):
+        from unittest import mock
+
+        win = self.window()
+        travail, pastille = win.card_work, win._deluge_chip
+        with mock.patch.object(travail, "working_on_copy",
+                               return_value=True):
+            travail.pending = [("SONGS/A.XML", 10), ("SONGS/B.XML", 10),
+                               ("KITS/C.XML", 10)]
+            travail.stateChanged.emit()
+            self.assertEqual(pastille.detail(), "3 à envoyer")
+            # Pendant l'échange, c'est lui qu'elle dit.
+            travail._busy = True
+            travail.stateChanged.emit()
+            self.assertEqual(pastille.detail(), "synchronisation…")
+            travail._busy = False
+            travail.pending = []
+            travail.stateChanged.emit()
+            self.assertEqual(pastille.detail(), "")
+            # Des fichiers qui attendent ailleurs que sur la copie de
+            # travail ne partiront pas : elle ne les annonce pas.
+            travail.pending = [("SONGS/A.XML", 10)]
+        travail.stateChanged.emit()
+        self.assertEqual(pastille.detail(), "")
+
+    def test_ce_qui_attend_ne_pousse_rien_hors_de_la_barre(self):
+        """Ce qui attend arrive, la pastille s'élargit : la barre recalcule
+        son palier, et rien ne se tasse."""
+        from unittest import mock
+
+        win = self.window()
+        win.resize(980, 640)
+        _APP.processEvents()
+        travail = win.card_work
+        with mock.patch.object(travail, "working_on_copy",
+                               return_value=True):
+            travail.pending = [("SONGS/A.XML", 10)] * 128
+            travail.stateChanged.emit()
+            _APP.processEvents()
+            self.assertEqual(win._deluge_chip.detail(), "128 à envoyer")
+            rangee = win._header_row
+            self.assertLessEqual(rangee.minimumSize().width(),
+                                 win._header.width())
+            for index in range(rangee.count()):
+                piece = rangee.itemAt(index).widget()
+                if piece is not None and not piece.isHidden():
+                    self.assertGreaterEqual(
+                        piece.width(), piece.minimumSizeHint().width(),
+                        type(piece).__name__)
+
+    def test_serree_la_barre_lui_reprend_ce_qui_attend_puis_son_mot(self):
+        win = self.window()
+        pastille = win._deluge_chip
+        for palier, cran in ((0, 0), (1, 0), (2, 0), (3, 1), (4, 2)):
+            win._set_tier(palier)
+            self.assertEqual(pastille.compact(), cran, palier)
+        win._fit_header(4000)
+        self.assertEqual(pastille.compact(), 0)
+
+
+class TestLeLecteurMonte(MainWindowCase):
+    """Le lecteur du studio — la barre du morceau — monte dans la barre du
+    haut tant que l'atelier est affiché ; les autres pages y voient le
+    lecteur commun. Construite seule, l'atelier garde sa barre."""
+
+    def _atelier(self, win, compose=False):
+        win.go_to("Atelier")
+        _APP.processEvents()
+        page = win._pages["Atelier"]
+        self._rendre_les_pistes(page)
+        if compose:
+            page._genre_buttons["techno"].click()
+            page._compose_button.click()
+            _APP.processEvents()
+        return page
+
+    def test_seule_la_page_garde_sa_barre(self):
+        from delugeapp.ui.pages.atelier import AtelierPage
+
+        page = self.open(AtelierPage)
+        barre = page._song_bar
+        self.assertFalse(barre.is_docked())
+        self.assertTrue(barre.isVisible())
+        self.assertTrue(page.isAncestorOf(barre))
+        self.assertLess(barre.mapTo(page, QPoint(0, 0)).y(),
+                        page._ribbon.mapTo(page, QPoint(0, 0)).y())
+        self.assertIs(page.top_deck(), barre)
+        # Ses touches, encore parmi les enfants de la page, ne sont comptées
+        # qu'une fois parmi ses commandes.
+        from delugeapp.ui import aide
+
+        commandes = aide.commandes(page)
+        self.assertTrue(any(c is page._undo_button for c in commandes))
+        self.assertEqual(len(commandes), len({id(c) for c in commandes}))
+
+    def test_une_page_ordinaire_n_a_pas_de_lecteur_a_elle(self):
+        from delugeapp.ui.pages.kits import KitsPage
+
+        self.assertIsNone(self.open(KitsPage).top_deck())
+
+    def test_dans_la_fenetre_la_barre_est_en_haut(self):
+        win = self.window()
+        page = self._atelier(win)
+        barre = page._song_bar
+        self.assertTrue(barre.is_docked())
+        self.assertIs(barre.parentWidget(), win._header)
+        self.assertFalse(page.isAncestorOf(barre))
+        self.assertTrue(barre.isVisible())
+        self.assertTrue(win._deck.isHidden())
+        self.assertIs(win.current_deck(), barre)
+        # La page commence par son ruban : elle a gagné la rangée.
+        self.assertLess(page._ribbon.mapTo(page, QPoint(0, 0)).y(), 30)
+        # Et la barre est à la place du lecteur commun — après le nom, avant
+        # le niveau de sortie —, pas au bout.
+        win.resize(1700, 800)
+        _APP.processEvents()
+        self.assertFalse(win._wordmark.isHidden())
+        self.assertGreater(barre.x(), win._wordmark.x())
+        self.assertLessEqual(barre.x() + barre.width(), win._meter.x())
+
+    def test_ses_touches_sont_les_memes(self):
+        win = self.window()
+        page = self._atelier(win)
+        self.assertIs(page._undo_button, page._song_bar.undo_button)
+        self.assertTrue(win._header.isAncestorOf(page._undo_button))
+        self.assertTrue(win._header.isAncestorOf(page._listen_song_button))
+        avant = page._loop_on
+        _clic_gauche(page._loop_song_button)
+        self.assertNotEqual(page._loop_on, avant)
+
+    def test_les_commandes_du_lecteur_restent_celles_de_la_page(self):
+        """Logée dans la barre du haut, la barre du morceau n'est plus
+        parmi les enfants de la page : ses touches restent des commandes de
+        l'atelier, expliquées comme les autres."""
+        from delugeapp.ui import aide
+
+        win = self.window()
+        page = self._atelier(win, compose=True)
+        barre = page._song_bar
+        self.assertFalse(page.isAncestorOf(barre))
+        commandes = aide.commandes(page)
+        for touche in (page._listen_song_button, page._stop_button,
+                       page._loop_song_button, page._undo_button,
+                       page._redo_button, barre.menu_button):
+            self.assertTrue(any(c is touche for c in commandes))
+            self.assertTrue(touche.toolTip())
+        self.assertEqual(aide.manquantes(page, "Atelier"), [])
+        # Une commande n'est comptée qu'une fois.
+        self.assertEqual(len(commandes), len({id(c) for c in commandes}))
+
+    def test_une_autre_page_montre_le_lecteur_commun(self):
+        win = self.window()
+        page = self._atelier(win, compose=True)
+        barre = page._song_bar
+        dit = barre.summary()
+        self.assertNotEqual(dit[1], "")
+        win.go_to("Kits")
+        _APP.processEvents()
+        self.assertIs(win.current_deck(), win._deck)
+        self.assertTrue(barre.isHidden())
+        self.assertTrue(win._deck.isVisible())
+        self.assertTrue(win._card_button.isVisible())
+        win.go_to("Atelier")
+        _APP.processEvents()
+        self.assertIs(win.current_deck(), barre)
+        self.assertTrue(barre.isVisible())
+        self.assertTrue(win._deck.isHidden())
+        self.assertEqual(barre.summary(), dit)
+
+    def test_les_messages_passent_sur_l_ecran_affiche(self):
+        win = self.window()
+        page = self._atelier(win)
+        win.statusBar().showMessage("Gardé.", 3000)
+        self.assertEqual(page._song_bar.display.message(), "Gardé.")
+        # L'écran de la carte, caché, garde ce qu'il disait au démarrage.
+        self.assertNotEqual(win._card_button.message(), "Gardé.")
+        win.statusBar().clearMessage()
+        self.assertEqual(page._song_bar.display.message(), "")
+        win.go_to("Kits")
+        _APP.processEvents()
+        win.statusBar().showMessage("Index à jour.", 3000)
+        self.assertEqual(win._card_button.message(), "Index à jour.")
+        self.assertEqual(page._song_bar.display.message(), "")
+
+    def test_la_position_suit_l_ecoute(self):
+        win = self.window()
+        lecteur = _FauxLecteur()
+        win.ctx.player = lecteur
+        page = self._atelier(win, compose=True)
+        position = page._song_bar.readouts["position"]
+        self.assertEqual(position.value(), "")
+        # Une section qui tourne à 120 BPM, une seconde et demie après son
+        # début : douze doubles croches — mesure 1, temps 4, la première.
+        lecteur.is_playing = True
+        lecteur.lu = 1.5
+        page._heard = ("section", 0, 64)
+        page._heard_bpm, page._heard_loop = 120.0, True
+        page._heard_start = 0.0
+        page._follow_playback()
+        self.assertEqual(position.value(), "1 . 4 . 1")
+        # Au tour suivant de la boucle, la position repart de la mesure 1.
+        lecteur.lu = 8.0 + 2.25
+        page._follow_playback()
+        self.assertEqual(position.value(), "2 . 1 . 3")
+        # L'écoute finie, l'afficheur revient à son tiret.
+        lecteur.is_playing = False
+        page._follow_playback()
+        self.assertEqual(position.value(), "")
+
+    def test_le_guide_dit_le_ton_entendu(self):
+        win = self.window()
+        page = self._atelier(win, compose=True)
+        page._guide_now()
+        ton = page._song_bar.readouts["key"]
+        self.assertEqual(ton.label(), "Entendu")
+        self.assertNotEqual(ton.value(), "")
+        self.assertEqual(page._song_bar.readouts["tempo"].value(),
+                         "%g" % page._project.style.tempo())
+
+    def test_quitter_l_atelier_qui_joue_laisse_arreter(self):
+        """D'une autre page, la touche d'arrêt du lecteur commun arrête
+        aussi ce que l'atelier faisait entendre."""
+        win = self.window()
+        lecteur = _FauxLecteur()
+        win.ctx.player = lecteur
+        page = self._atelier(win, compose=True)
+        lecteur.is_playing = True
+        page._heard = ("section", 0, 64)
+        win.go_to("Kits")
+        _APP.processEvents()
+        self.assertTrue(win._stop_button.isVisible())
+        _clic_gauche(win._stop_button)
+        self.assertFalse(lecteur.is_playing)
+        self.assertIsNone(page._heard)
+
+    def test_un_lecteur_qui_leve_laisse_le_commun(self):
+        from unittest import mock
+
+        from delugeapp.ui.pages.atelier import AtelierPage
+
+        win = self.window()
+        with mock.patch.object(AtelierPage, "top_deck",
+                               side_effect=RuntimeError("volontaire")):
+            with self.assertLogs("delugeapp.ui.mainwindow", level="ERROR"):
+                win.go_to("Atelier")
+                _APP.processEvents()
+        self._rendre_les_pistes(win._pages["Atelier"])
+        self.assertEqual(win._current_key(), "Atelier")
+        self.assertIs(win.current_deck(), win._deck)
+        self.assertTrue(win._deck.isVisible())
+        # La page a gardé sa barre : rien n'est perdu.
+        page = win._pages["Atelier"]
+        self.assertTrue(page.isAncestorOf(page._song_bar))
+
+    def test_un_lecteur_qui_ne_se_loge_pas_reste_dans_sa_page(self):
+        """Le lecteur se donne, mais ne sait pas se loger : il n'est pas
+        déplacé, et la barre du haut garde le commun."""
+        from unittest import mock
+
+        from delugeapp.ui.widgets.studio import SongBar
+
+        win = self.window()
+        with mock.patch.object(SongBar, "set_docked",
+                               side_effect=RuntimeError("volontaire")):
+            with self.assertLogs("delugeapp.ui.mainwindow", level="ERROR"):
+                win.go_to("Atelier")
+                _APP.processEvents()
+        page = win._pages["Atelier"]
+        self._rendre_les_pistes(page)
+        self.assertIs(win.current_deck(), win._deck)
+        self.assertTrue(win._deck.isVisible())
+        self.assertTrue(page.isAncestorOf(page._song_bar))
+        self.assertTrue(page._song_bar.isVisible())
+
+    def test_fermer_la_fenetre_lecteur_loge(self):
+        win = self.window()
+        self._atelier(win, compose=True)
+        with self.assertNoLogs("delugeapp", level="ERROR"):
+            win.close()
+            _APP.processEvents()
+        self.assertFalse(win.isVisible())
+
+    def test_au_large_les_afficheurs_paraissent(self):
+        win = self.window()
+        page = self._atelier(win, compose=True)
+        barre = page._song_bar
+        win._fit_header(4000)
+        self.assertEqual(barre.tier(), 0)
+        for afficheur in barre.readouts.values():
+            self.assertFalse(afficheur.isHidden())
+        self.assertEqual(barre.display.sizeHint().width(), 380)
+        win._fit_header(200)
+        self.assertEqual(barre.tier(), 4)
+        for afficheur in barre.readouts.values():
+            self.assertTrue(afficheur.isHidden())
+        self.assertEqual(barre.display.sizeHint().width(), 170)
+
+    def test_a_980_px_le_lecteur_du_studio_tient(self):
+        from delugeapp import i18n
+
+        for langue in ("fr", "en"):
+            with self.subTest(langue=langue):
+                i18n.set_language(langue)
+                self.addCleanup(i18n.set_language, "fr")
+                win = self.window()
+                win.resize(980, 640)
+                page = self._atelier(win, compose=True)
+                for _ in range(6):
+                    _APP.processEvents()
+                barre = page._song_bar
+                for hote in (win._header, barre):
+                    pieces = sorted(
+                        (w for w in hote.findChildren(
+                            QWidget,
+                            options=Qt.FindChildOption.FindDirectChildrenOnly)
+                         if not w.isHidden()), key=lambda w: w.x())
+                    bord = 0
+                    for piece in pieces:
+                        nom = type(piece).__name__
+                        self.assertGreaterEqual(piece.x(), bord, nom)
+                        self.assertGreaterEqual(
+                            piece.width(), piece.minimumSizeHint().width(),
+                            nom)
+                        bord = piece.x() + piece.width()
+                    self.assertLessEqual(bord, hote.width())
+                self.assertGreaterEqual(barre.display.width(), 170)
+                for touche in (page._listen_song_button, page._stop_button,
+                               page._loop_song_button, page._undo_button,
+                               page._redo_button, barre.menu_button):
+                    self.assertTrue(touche.isVisible())
+
+
 class TestLaFacadeFenetre(MainWindowCase):
-    """La barre du haut, la colonne de pads et l'écran."""
-
-    def test_les_menus_vivent_dans_la_barre_du_haut(self):
-        win = self.window()
-        barre = win.menuBar()
-        self.assertIs(barre, win._menubar)
-        parent = barre.parentWidget()
-        self.assertEqual(parent.objectName(), "Header",
-                         "la barre de menus n'est pas dans la façade")
-
-    def test_cliquer_un_pad_mene_a_sa_page_et_l_allume(self):
-        win = self.window()
-        pad = win._buttons["Kits"]
-        pad.click()
-        _pump(320)
-        self.assertIs(win._stack.currentWidget(), win._pages["Kits"])
-        self.assertTrue(pad.isChecked())
-        self.assertAlmostEqual(pad.light(), 1.0, places=2)
-        self.assertAlmostEqual(win._buttons["Dashboard"].light(), 0.0,
-                               places=2)
-        self.assertEqual(win._accent_strip.color(), theme.page_color("Kits"))
+    """L'écran de la barre du haut et la pastille du Deluge (la colonne :
+    ``TestLaColonne`` ; le reste de la barre : ``TestLaBarreDuHaut``)."""
 
     def test_l_ecran_montre_la_carte(self):
         win = self.window()
@@ -6702,6 +8795,42 @@ class TestLaFacadeFenetre(MainWindowCase):
         self.assertEqual(ligne, self.root.name.upper())
         self.assertTrue(etiquette.startswith("CARTE"))
         self.assertEqual(ton, "hi")
+
+    def test_l_ecran_accorde_le_contenu_de_la_carte(self):
+        """« 1 morceau », pas « 1 morceaux » : en tête de l'écran, le
+        contenu de la carte s'accorde avec chacun de ses comptes, dans les
+        deux langues — les deux mots étaient assemblés hors de toute phrase,
+        l'essai des messages comptés ne les voyait pas. Un compte nul ne se
+        dit pas."""
+        from unittest import mock
+
+        from delugeapp import i18n
+
+        win = self.window()
+        un = {"samples": 1, "synths": 1, "kits": 1, "songs": 1}
+        with mock.patch.object(self.ctx.lib, "stats", return_value=un):
+            self.assertEqual(win._card_counts(),
+                             "1 son · 1 preset · 1 kit · 1 morceau")
+            i18n.set_language("en")
+            try:
+                self.assertEqual(win._card_counts(),
+                                 "1 sample · 1 preset · 1 kit · 1 song")
+            finally:
+                i18n.set_language("fr")
+        plusieurs = {"samples": 1747, "synths": 2, "kits": 0, "songs": 56}
+        with mock.patch.object(self.ctx.lib, "stats",
+                               return_value=plusieurs):
+            self.assertEqual(win._card_counts(),
+                             "1 747 sons · 2 presets · 56 morceaux")
+            win._refresh_header()
+            self.assertEqual(win._card_button.display()[0],
+                             "CARTE · 1 747 sons · 2 presets · 56 morceaux")
+            i18n.set_language("en")
+            try:
+                self.assertEqual(win._card_counts(),
+                                 "1,747 samples · 2 presets · 56 songs")
+            finally:
+                i18n.set_language("fr")
 
     def test_l_ecran_reprend_les_messages(self):
         """Comme la machine : un message passe sur l'écran, puis s'efface."""
@@ -6734,42 +8863,6 @@ class TestLaFacadeFenetre(MainWindowCase):
         self.assertEqual((etiquette, ton), ("AUCUNE CARTE", "warn"))
         self.assertIn("Aucune carte", win._card_button.text())
 
-    def test_la_barre_du_haut_se_resserre(self):
-        """À 980 px, la barre complète demandait 1 100 px.
-
-        Les menus passent avant l'écran et la recherche : avec le menu
-        Langue, « Aide » sortait de la barre en français, à 980 px comme à
-        1 360 px, sans que rien ne le montre.
-
-        La plateforme des tests n'a aucune police : ses menus mesurent le
-        double de la réalité. Le test vérifie donc la règle — les menus
-        tiennent, ou l'écran et la recherche ont cédé tout ce qu'ils
-        pouvaient. La mesure avec de vraies polices (304 px de menus en
-        français, 280 en anglais) a été faite sur la vraie plateforme.
-        """
-        win = self.window()
-        for largeur in (980, 1180, 1360):
-            win.resize(largeur, 800)
-            _APP.processEvents()
-            barre = win.menuBar()
-            if barre.width() < barre.sizeHint().width():
-                self.assertEqual(
-                    (win._card_button.sizeHint().width(),
-                     win._search.width()),
-                    (self.mw.HEADER_SCREEN_MIN, self.mw.HEADER_SEARCH_MIN),
-                    "menus coupés à %d px sans que l'écran et la recherche "
-                    "aient tout cédé" % largeur)
-        win._fit_header(980)
-        self.assertTrue(win._wordmark.is_compact())
-        self.assertLessEqual(win._card_button.sizeHint().width(), 196)
-        self.assertGreaterEqual(win._card_button.sizeHint().width(),
-                                self.mw.HEADER_SCREEN_MIN)
-        # Assez large pour tout, même avec les menus démesurés de la
-        # plateforme des tests : l'écran retrouve sa pleine largeur.
-        win._fit_header(2400)
-        self.assertFalse(win._wordmark.is_compact())
-        self.assertEqual(win._card_button.sizeHint().width(), 330)
-
     def test_la_pastille_du_deluge_reste_eteinte_sans_machine(self):
         win = self.window()
         win._refresh_deluge_chip()
@@ -6786,24 +8879,6 @@ class TestLaFacadeFenetre(MainWindowCase):
         win._deluge_chip.click()
         _APP.processEvents()
         self.assertIs(win._stack.currentWidget(), win._pages["Settings"])
-
-    def test_replier_la_colonne_garde_les_pads(self):
-        win = self.window()
-        win._fold_button.click()
-        _APP.processEvents()
-        self.assertEqual(win._rail.width(), self.mw.RAIL_NARROW)
-        for bouton in win._buttons.values():
-            self.assertEqual(bouton.text(), "")
-            bouton.repaint()
-        win._fold_button.click()
-        _APP.processEvents()
-        self.assertEqual(win._rail.width(), self.mw.RAIL_WIDE)
-
-    def test_la_touche_lecture_s_eteint_sans_lecteur(self):
-        win = self.window()
-        win._tick()
-        couleur, allumee = win._play_button.state()
-        self.assertFalse(allumee)
 
 
 if __name__ == "__main__":
@@ -7057,13 +9132,257 @@ class TestMorceauxDepuisLesOutils(MainWindowCase):
         self.assertEqual(atelier.current_step(), 2)
 
 
+class TestLAccueilMontreLeParcours(PageCase):
+    """En tête de l'accueil, « Votre morceau » : son résumé, et le ruban des
+    six étapes de l'atelier avec ce que chacune dit d'elle — tels que
+    l'atelier (ou la fiche du brouillon) les a laissés. Sans morceau, les
+    deux départs."""
+
+    NOMS = ["Idée", "Développer", "Structurer", "Mixer", "Masteriser",
+            "Sortir"]
+    ETAT = {"summary": "Downtempo · Do majeur · 72 mesures, 2 min 53 s",
+            "step": "Structurer", "origin": "Downtempo", "stage": 2,
+            "lang": "fr",
+            "stages": [("Downtempo · 100 BPM · Do majeur", True),
+                       ("rien n'accroche", True),
+                       ("6 sections · 2 min 53", True),
+                       ("à mesurer", False), ("à mesurer", False),
+                       ("écrit sur la carte", True)]}
+
+    def _page(self, etat=None):
+        from delugeapp.ui.pages.dashboard import DashboardPage
+
+        self.ctx.atelier_state = etat
+        return self.open(DashboardPage)
+
+    def test_la_carte_dit_le_morceau_et_ses_etapes(self):
+        page = self._page(dict(self.ETAT))
+        carte, ruban = page._song_card, page._song_ribbon
+        self.assertTrue(carte.isVisibleTo(page))
+        self.assertTrue(ruban.isVisibleTo(page))
+        self.assertEqual(page._song_summary.text(), self.ETAT["summary"])
+        self.assertEqual([b.text() for b in ruban.buttons], self.NOMS)
+        self.assertEqual(ruban.current(), 2)
+        self.assertEqual([(b.status(), b.is_done()) for b in ruban.buttons],
+                         self.ETAT["stages"])
+        # Chaque étape dit, à l'infobulle, ce qu'on y fait — comme dans
+        # l'atelier — et où elle en est.
+        from delugeapp.ui.pages.atelier import STAGES
+
+        for (aide, _vues), (ligne, _fait), bouton in zip(
+                STAGES, self.ETAT["stages"], ruban.buttons):
+            self.assertEqual(bouton.hint(), aide)
+            for morceau in (bouton.text(), aide, ligne):
+                self.assertIn(morceau, bouton.toolTip())
+        # Elle est en tête : avant les portes.
+        self.assertLess(carte.mapTo(page, QPoint(0, 0)).y(),
+                        page._sound_pad.mapTo(page, QPoint(0, 0)).y())
+        self.assertTrue(page._resume_button.isVisibleTo(page))
+        self.assertFalse(page._from_loop_button.isVisibleTo(page))
+        self.assertFalse(page._from_genre_button.isVisibleTo(page))
+
+    def test_cliquer_une_etape_ouvre_l_atelier_dessus(self):
+        page = self._page(dict(self.ETAT))
+        demandes = []
+        page.navigateRequested.connect(demandes.append)
+        _clic_gauche(page._song_ribbon.buttons[3])
+        self.assertEqual(demandes, ["Atelier#Mixer"])
+        # Le clic demande ; le ruban garde l'étape où l'on en est.
+        self.assertEqual(page._song_ribbon.current(), 2)
+        _clic_gauche(page._song_ribbon.buttons[0])
+        self.assertEqual(demandes[-1], "Atelier#Idée")
+
+    def test_reprendre_ouvre_l_atelier_ou_on_l_a_laisse(self):
+        page = self._page(dict(self.ETAT))
+        demandes = []
+        page.navigateRequested.connect(demandes.append)
+        self.assertEqual(_libelle(page._resume_button), "Reprendre")
+        self.assertTrue(page._resume_button.toolTip())
+        _clic_gauche(page._resume_button)
+        self.assertEqual(demandes, ["Atelier"])
+
+    def test_sans_morceau_la_carte_propose_les_deux_departs(self):
+        page = self._page(None)
+        self.assertTrue(page._song_card.isVisibleTo(page))
+        self.assertFalse(page._song_ribbon.isVisibleTo(page))
+        self.assertFalse(page._resume_button.isVisibleTo(page))
+        self.assertNotEqual(page._song_summary.text(), "")
+        demandes, morceaux = [], []
+        page.navigateRequested.connect(demandes.append)
+        page.songRequested.connect(lambda: morceaux.append(1))
+        for bouton in (page._from_loop_button, page._from_genre_button):
+            self.assertTrue(bouton.isVisibleTo(page))
+            self.assertTrue(bouton.toolTip())
+        _clic_gauche(page._from_loop_button)
+        self.assertEqual(morceaux, [1])
+        _clic_gauche(page._from_genre_button)
+        self.assertEqual(demandes, ["Atelier#Style"])
+
+    def test_un_etat_sans_etapes_donne_un_ruban_aux_seuls_noms(self):
+        page = self._page(dict(self.ETAT, stages=[]))
+        ruban = page._song_ribbon
+        self.assertTrue(ruban.isVisibleTo(page))
+        self.assertEqual([b.text() for b in ruban.buttons], self.NOMS)
+        self.assertEqual([(b.status(), b.is_done()) for b in ruban.buttons],
+                         [("", False)] * 6)
+        self.assertEqual(ruban.current(), 2)
+
+    def test_un_etat_d_avant_dit_au_moins_l_etape(self):
+        """L'état d'avant le chantier 3 n'avait que le résumé et le nom de
+        l'étape : le ruban la retrouve à son nom."""
+        page = self._page({"summary": "Techno · La mineur · 120 BPM",
+                           "step": "Mixer"})
+        self.assertEqual(page._song_ribbon.current(), 3)
+        self.assertEqual(page._song_summary.text(),
+                         "Techno · La mineur · 120 BPM")
+        # Un nom qu'on ne connaît pas, des étapes mal formées : rien ne
+        # lève, et le ruban reste lisible.
+        with self.assertNoLogs("delugeapp", level="ERROR"):
+            page = self._page({"summary": "x", "step": "???",
+                               "stage": "trois",
+                               "stages": [("une seule", True)]})
+        self.assertEqual(page._song_ribbon.current(), 0)
+        self.assertEqual([b.status() for b in page._song_ribbon.buttons],
+                         [""] * 6)
+        # Un rang hors du ruban : c'est le nom de l'étape qui tranche.
+        with self.assertNoLogs("delugeapp", level="ERROR"):
+            page = self._page({"summary": "x", "step": "Mixer", "stage": 9})
+        self.assertEqual(page._song_ribbon.current(), 3)
+
+    def test_reprendre_n_est_dit_qu_une_fois(self):
+        from PyQt6.QtWidgets import QAbstractButton
+
+        page = self._page(dict(self.ETAT))
+        portes = (page._new_song_pad, page._continue_pad, page._sound_pad,
+                  page._explore_pad)
+        self.assertEqual([_libelle(porte) for porte in portes],
+                         ["Un nouveau morceau",
+                          "Continuer un morceau du Deluge", "Créer un son",
+                          "Explorer mes sons"])
+        dits = [bouton for bouton in page.findChildren(QAbstractButton)
+                if "Reprendre" in _libelle(bouton)
+                and bouton.isVisibleTo(page)]
+        self.assertEqual(dits, [page._resume_button])
+        # Avec un morceau en cours, la première porte en commence un autre.
+        demandes = []
+        page.navigateRequested.connect(demandes.append)
+        _clic_gauche(page._new_song_pad)
+        self.assertEqual(demandes, ["Atelier#Style"])
+
+    def test_la_carte_suit_le_morceau(self):
+        """On revient de l'atelier : la carte se redit au rafraîchissement."""
+        page = self._page(None)
+        self.assertFalse(page._song_ribbon.isVisibleTo(page))
+        self.ctx.atelier_state = dict(self.ETAT)
+        page.refresh()
+        _APP.processEvents()
+        self.assertTrue(page._song_ribbon.isVisibleTo(page))
+        self.assertTrue(page._resume_button.isVisibleTo(page))
+        self.assertFalse(page._from_loop_button.isVisibleTo(page))
+        self.assertEqual(page._song_ribbon.current(), 2)
+        self.ctx.atelier_state = dict(self.ETAT, stage=4, stages=[
+            ("Downtempo", True), ("rien n'accroche", True),
+            ("6 sections", True), ("5 points sur 5", True),
+            ("-14,2 LUFS · prêt", True), ("à écrire", False)])
+        page.refresh()
+        self.assertEqual(page._song_ribbon.current(), 4)
+        self.assertEqual(page._song_ribbon.buttons[4].status(),
+                         "-14,2 LUFS · prêt")
+        # Un état qui n'a plus ses étapes efface celles d'avant : le ruban
+        # ne garde pas les phrases d'un autre moment.
+        self.ctx.atelier_state = dict(self.ETAT, stage=1, stages=[])
+        page.refresh()
+        self.assertEqual(
+            [(b.status(), b.is_done()) for b in page._song_ribbon.buttons],
+            [("", False)] * 6)
+        self.assertEqual(page._song_ribbon.current(), 1)
+        self.ctx.atelier_state = None
+        page.refresh()
+        _APP.processEvents()
+        self.assertFalse(page._song_ribbon.isVisibleTo(page))
+        self.assertTrue(page._from_loop_button.isVisibleTo(page))
+
+    def test_la_carte_porte_le_treillis_a_la_couleur_de_l_etape(self):
+        page = self._page(dict(self.ETAT))
+        carte = page._song_card
+        self.assertEqual(carte.color(), theme.STAGE_COLORS[2])
+        image = carte.grab().toImage()
+        ratio = image.devicePixelRatio()
+        zone = carte.treillis_rect()
+        self.assertGreater(zone.width(), 100)
+
+        def pieces():
+            """Les rectangles des pièces visibles de la carte, chez elle."""
+            from PyQt6.QtCore import QRect
+
+            return [QRect(w.mapTo(carte, QPoint(0, 0)), w.size())
+                    for w in carte.findChildren(QWidget)
+                    if w.isVisibleTo(carte)]
+
+        dessous = pieces()
+
+        def traces(vue):
+            """Les pixels du treillis : dans sa zone, hors des pièces de la
+            carte, ce qui n'a pas le ton de la surface — le filet du haut
+            de la carte et son coin arrondi mis à part."""
+            compte = 0
+            for x in range(int(zone.left()), int(zone.right()) - 16, 2):
+                for y in range(int(zone.top()) + 4, int(zone.bottom()), 2):
+                    if any(g.contains(x, y) for g in dessous):
+                        continue
+                    pixel = vue.pixelColor(int(x * ratio), int(y * ratio))
+                    if not _de_la_teinte(pixel, theme.SURFACE, 10):
+                        compte += 1
+            return compte
+
+        # Le halo du bouton principal déborde aussi dans cette zone (534
+        # points comptés sans treillis, 653 avec) : c'est l'écart qui dit
+        # le treillis.
+        avec = traces(image)
+        carte.set_treillis(False)
+        sans = traces(carte.grab().toImage())
+        carte.set_treillis(True)
+        self.assertGreater(avec, sans + 60)
+        self.assertEqual(carte.grab().toImage(), image)
+        # À une autre étape, une autre couleur : l'image change.
+        self.ctx.atelier_state = dict(self.ETAT, stage=4)
+        page.refresh()
+        self.assertEqual(carte.color(), theme.STAGE_COLORS[4])
+        self.assertNotEqual(carte.grab().toImage(), image)
+        # Sans morceau, pas de treillis : le cacher ne change plus rien, le
+        # montrer changerait l'image.
+        self.ctx.atelier_state = None
+        page.refresh()
+        _APP.processEvents()
+        nue = carte.grab().toImage()
+        carte.set_treillis(False)
+        self.assertEqual(carte.grab().toImage(), nue)
+        carte.set_treillis(True)
+        self.assertNotEqual(carte.grab().toImage(), nue)
+
+    def test_a_980_px_le_ruban_tient_dans_la_carte(self):
+        page = self._page(dict(self.ETAT))
+        page.resize(916, 554)
+        _APP.processEvents()
+        carte, ruban = page._song_card, page._song_ribbon
+        gauche = ruban.mapTo(carte, QPoint(0, 0)).x()
+        self.assertGreaterEqual(gauche, 0)
+        self.assertLessEqual(gauche + ruban.width(), carte.width())
+        dernier = ruban.buttons[-1]
+        self.assertLessEqual(dernier.x() + dernier.width(), ruban.width())
+        # Chaque étape garde au moins son pad et son nom.
+        for bouton in ruban.buttons:
+            self.assertGreaterEqual(bouton.width(), 78, bouton.text())
+
+
 class TestLAccueilMeneAuTravail(MainWindowCase):
-    """Les quatre portes de l'accueil, et l'état sans carte."""
+    """La carte du morceau, les quatre portes de l'accueil, et l'état sans
+    carte."""
 
     def test_les_portes_menent_chacune_a_sa_page(self):
         win = self.window()
         accueil = win._pages["Dashboard"]
-        for porte, cle in ((accueil._song_pad, "Atelier"),
+        for porte, cle in ((accueil._new_song_pad, "Atelier"),
                            (accueil._sound_pad, "Generator"),
                            (accueil._explore_pad, "Samples")):
             with self.subTest(page=cle):
@@ -7096,7 +9415,8 @@ class TestLAccueilMeneAuTravail(MainWindowCase):
     def test_reprendre_le_morceau_en_cours(self):
         win = self.window()
         accueil = win._pages["Dashboard"]
-        self.assertEqual(_libelle(accueil._song_pad), "Créer un morceau")
+        self.assertFalse(accueil._resume_button.isVisibleTo(accueil))
+        self.assertTrue(accueil._from_genre_button.isVisibleTo(accueil))
         win.go_to("Atelier")
         atelier = win._pages["Atelier"]
         atelier._genre_buttons["house"].click()
@@ -7104,12 +9424,59 @@ class TestLAccueilMeneAuTravail(MainWindowCase):
         _APP.processEvents()
         win.go_to("Dashboard")
         _APP.processEvents()
-        self.assertEqual(_libelle(accueil._song_pad), "Reprendre le morceau")
-        accueil._song_pad.click()
-        _APP.processEvents()
+        self.assertTrue(accueil._resume_button.isVisibleTo(accueil))
+        self.assertIn("House", accueil._song_summary.text())
+        _clic_gauche(accueil._resume_button)
         self.assertEqual(win._current_key(), "Atelier")
         self.assertEqual((atelier.current_stage(), atelier.current_step()),
                          (1, 2), "l'étape est oubliée")
+
+    def test_une_etape_du_ruban_ouvre_l_atelier_dessus(self):
+        """Le ruban de l'accueil est celui de l'atelier : ses six lignes,
+        l'étape où l'on en est — et un clic y mène."""
+        win = self.window()
+        accueil = win._pages["Dashboard"]
+        win.go_to("Atelier")
+        atelier = win._pages["Atelier"]
+        atelier._genre_buttons["house"].click()
+        atelier._compose_button.click()
+        _APP.processEvents()
+        win.go_to("Dashboard")
+        _APP.processEvents()
+        ruban = accueil._song_ribbon
+        self.assertTrue(ruban.isVisibleTo(accueil))
+        self.assertEqual(ruban.current(), 1)
+        self.assertEqual(
+            [(b.status(), b.is_done()) for b in ruban.buttons],
+            [(b.status(), b.is_done()) for b in atelier._ribbon.buttons])
+        self.assertTrue(all(b.status() for b in ruban.buttons))
+        _clic_gauche(ruban.buttons[2])
+        self.assertEqual(win._current_key(), "Atelier")
+        self.assertEqual(atelier.current_stage(), 2)
+        # De retour, l'accueil dit la nouvelle étape.
+        win.go_to("Dashboard")
+        _APP.processEvents()
+        self.assertEqual(ruban.current(), 2)
+
+    def test_les_deux_departs_de_la_carte(self):
+        from unittest import mock
+
+        from PyQt6.QtWidgets import QInputDialog
+
+        win = self.window()
+        accueil = win._pages["Dashboard"]
+        _clic_gauche(accueil._from_genre_button)
+        self.assertEqual(win._current_key(), "Atelier")
+        atelier = win._pages["Atelier"]
+        self.assertEqual(atelier.current_stage(), 0)
+        win.go_to("Dashboard")
+        _APP.processEvents()
+        with mock.patch.object(QInputDialog, "getItem",
+                               return_value=("M", True)) as choix:
+            _clic_gauche(accueil._from_loop_button)
+        self.assertTrue(choix.called)
+        self.assertEqual(win._current_key(), "Atelier")
+        self.assertEqual(atelier._project.song_rel, "SONGS/M.XML")
 
     def test_sans_carte_l_accueil_dit_ou_la_trouver(self):
         from delugeapp.config import AppContext, Settings
@@ -7120,7 +9487,8 @@ class TestLAccueilMeneAuTravail(MainWindowCase):
         accueil = win._pages["Dashboard"]
         win.go_to("Dashboard")
         _APP.processEvents()
-        self.assertTrue(accueil._song_pad.isVisibleTo(accueil))
+        self.assertTrue(accueil._new_song_pad.isVisibleTo(accueil))
+        self.assertTrue(accueil._song_card.isVisibleTo(accueil))
         self.assertTrue(accueil._card_folder_button.isVisibleTo(accueil))
         self.assertFalse(accueil._tiles_card.isVisibleTo(accueil))
         accueil._card_folder_button.click()
@@ -7129,7 +9497,7 @@ class TestLAccueilMeneAuTravail(MainWindowCase):
 
 
 class TestLeNiveauDeLInterface(MainWindowCase):
-    """Simple ou Avancé : l'interrupteur de la barre du haut, le menu et
+    """Simple ou Avancé : l'interrupteur de la barre d'état, le menu et
     les réglages disent le même état, et chaque page s'y plie."""
 
     def test_l_interrupteur_bascule_tout_et_se_retient(self):
@@ -7159,6 +9527,26 @@ class TestLeNiveauDeLInterface(MainWindowCase):
         self.assertFalse(win._level_switch.isChecked())
         self.assertTrue(reglages._level_simple.isChecked())
         self.assertTrue(atelier._chord_color.isHidden())
+
+    def test_les_reglages_disent_ou_est_l_interrupteur(self):
+        """L'interrupteur Simple | Avancé a quitté la barre du haut pour la
+        barre d'état : la phrase des réglages qui y renvoie le dit — elle
+        l'annonçait encore en haut, où un débutant le cherchait en vain."""
+        from PyQt6.QtWidgets import QLabel
+
+        win = self.window()
+        win.go_to("Settings")
+        _APP.processEvents()
+        reglages = win._pages["Settings"]
+        phrases = [etiquette.text()
+                   for etiquette in reglages.findChildren(QLabel)
+                   if "Simple | Avancé" in etiquette.text()]
+        self.assertEqual(len(phrases), 1)
+        self.assertIn("de la barre d'état", phrases[0])
+        self.assertNotIn("barre du haut", phrases[0])
+        # Et c'est bien là qu'il est.
+        self.assertTrue(win.statusBar().isAncestorOf(win._level_switch))
+        self.assertFalse(win._header.isAncestorOf(win._level_switch))
 
     def test_les_reglages_changent_le_niveau(self):
         win = self.window()
@@ -7486,6 +9874,47 @@ class TestDelugeEnDirect(MainWindowCase):
             self.assertTrue(self.lien.connect())
         win._service_link()
         return win
+
+    def test_la_pastille_dit_ses_trois_etats(self):
+        """Or « Deluge détecté », verte « Deluge connecté », grise
+        « Deluge » — et son clic fait, à chaque état, le geste évident :
+        connecter, ouvrir « Deluge en direct », mener aux réglages."""
+        from unittest import mock
+
+        from delugeapp.core import midiport
+
+        self.ctx.settings.midi_autoconnect = False
+        win = self.window()
+        pastille = win._deluge_chip
+        win._refresh_deluge_chip()
+        # Au bout du câble, pas encore connecté.
+        self.assertFalse(self.lien.is_connected)
+        self.assertEqual(pastille.label(), "Deluge détecté")
+        self.assertEqual(pastille.state(), (theme.GOLD, True))
+        self.assertIn("cliquez pour connecter", pastille.toolTip())
+        # Un clic le connecte.
+        _clic_gauche(pastille)
+        self.assertTrue(self.lien.is_connected)
+        self.assertEqual(pastille.label(), "Deluge connecté")
+        self.assertEqual(pastille.state(), (theme.PAD_GREEN, True))
+        self.assertEqual(pastille.accessibleName(), "Deluge connecté")
+        # Un second ouvre « Deluge en direct ».
+        self.assertIsNone(win._live_window)
+        _clic_gauche(pastille)
+        self.assertIsNotNone(win._live_window)
+        self.assertTrue(win._live_window.isVisible())
+        win._live_window.close()
+        _APP.processEvents()
+        # Le câble retiré : grise, et son clic mène aux réglages.
+        self.lien.disconnect()
+        with mock.patch.object(midiport, "outputs", lambda: []), \
+                mock.patch.object(midiport, "inputs", lambda: []):
+            win._refresh_deluge_chip()
+            self.assertEqual(pastille.label(), "Deluge")
+            self.assertEqual(pastille.state(), (theme.GREY, False))
+            self.assertEqual(pastille.accessibleName(), "Deluge")
+            _clic_gauche(pastille)
+            self.assertEqual(win._current_key(), "Settings")
 
     def test_la_pastille_et_le_menu_ouvrent_la_fenetre(self):
         from PyQt6.QtGui import QAction
@@ -7989,7 +10418,7 @@ class TestEnvoyerAuDelugeFenetre(MainWindowCase):
 
         self._dialogue(True)
         win = self.window()
-        action = next(a for entree in win.menuBar().actions()
+        action = next(a for entree in win.main_menu().actions()
                       if entree.menu() is not None
                       for a in entree.menu().actions()
                       if a.text() == "Envoyer un dossier au Deluge…")
@@ -8139,10 +10568,11 @@ class TestLeDelugeEtLePC(CarteUsbCase):
         self.assertTrue(self._attendre(
             lambda: travail.pending == [("SONGS/ATTENTE.XML", 15)]))
         self.assertIn("1 À ENVOYER", win._card_button._haut)
+        self.assertEqual(win._deluge_chip.detail(), "1 à envoyer")
         win.go_to("Dashboard")
         tableau = win._pages["Dashboard"]
         self.assertEqual(tableau._link_state.text(), "Deluge débranché.")
-        self.assertIn("1 fichier(s) attendent le Deluge",
+        self.assertIn("1 fichier attend le Deluge",
                       tableau._link_detail.text())
         self.assertFalse(tableau._sync_button.isEnabled())
         # Rebranché : il part à la connexion.
@@ -8155,6 +10585,34 @@ class TestLeDelugeEtLePC(CarteUsbCase):
             and not travail.busy))
         self.assertEqual(travail.pending, [])
         self.assertNotIn("À ENVOYER", win._card_button._haut)
+        self.assertEqual(win._deluge_chip.detail(), "")
+
+    def test_contexte_ferme_plus_rien_ne_part(self):
+        """Vu échouer une fois sur huit à la fermeture de l'essai précédent
+        — et possible à celle de l'application : une synchronisation remise
+        à plus tard partait d'un minuteur **après** l'arrêt des tâches, et
+        son fil lisait encore le registre de la copie quand tout se
+        fermait. Contexte fermé, plus rien ne part."""
+        from delugeapp.ui import tasks
+
+        win, travail, _page = self._avec_copie()
+        self.assertTrue(self._attendre(
+            lambda: not travail.busy and not tasks.active_count()))
+        self.ctx.closed = True
+        self.assertFalse(travail.sync("retour"))
+        travail.refresh_pending()
+        travail.check_backup()
+        # Ce qui attendait l'arrêt de la machine ne part pas non plus, ni
+        # ce qu'un minuteur avait remis à plus tard.
+        travail._pending = "reprise"
+        travail.on_transport()
+        nouveau = Path(self.ctx.settings.work_dir) / "SONGS" / "TARD.XML"
+        nouveau.write_bytes(b"<song tard/>")
+        travail.on_card_written()
+        self.assertFalse(travail._timer.isActive())
+        self.assertEqual(tasks.active_count(), 0)
+        self.assertFalse(travail.busy)
+        self.assertFalse((self.carte / "SONGS/TARD.XML").exists())
 
     def test_quand_le_deluge_joue_l_envoi_s_arrete_puis_reprend(self):
         win, travail, _page = self._avec_copie()
@@ -8265,12 +10723,12 @@ class TestLeDelugeEtLePC(CarteUsbCase):
 
     def test_un_travail_discret_n_efface_pas_le_message(self):
         win, travail, _page = self._avec_copie()
-        win.statusBar().showMessage("12 fichier(s) posé(s) sur la carte.")
+        win.statusBar().showMessage("12 fichiers posés sur la carte.")
         travail.refresh_pending()
         travail.check_backup()
         self.assertTrue(self._attendre(lambda: True))
         self.assertEqual(win.statusBar().currentMessage(),
-                         "12 fichier(s) posé(s) sur la carte.")
+                         "12 fichiers posés sur la carte.")
 
     def test_une_mise_a_jour_demandee_pendant_la_comparaison_attend(self):
         win, travail, _page = self._avec_copie()
@@ -8494,7 +10952,7 @@ class TestInterfaceEnAnglais(MainWindowCase):
             win = self.window()
             avant = set(QApplication.topLevelWidgets())
             essayees = 0
-            for menu in win.menuBar().findChildren(QMenu):
+            for menu in win.main_menu().findChildren(QMenu):
                 for action in menu.actions():
                     if (action.isSeparator() or not action.isEnabled()
                             or action.text() == "Quit"
@@ -8521,7 +10979,8 @@ class TestInterfaceEnAnglais(MainWindowCase):
 
     def test_les_menus_parlent_anglais(self):
         win = self.window()
-        titres = [a.text().replace("&", "") for a in win.menuBar().actions()]
+        titres = [a.text().replace("&", "")
+                  for a in win.main_menu().actions()]
         self.assertEqual(titres, ["File", "Edit", "Tools", "Language", "Help"])
 
 
@@ -8539,7 +10998,7 @@ class TestMenuLangue(MainWindowCase):
         from PyQt6.QtWidgets import QMenu
 
         menus = {m.title().replace("&", ""): m
-                 for m in win.menuBar().findChildren(QMenu)}
+                 for m in win.main_menu().findChildren(QMenu)}
         self.assertIn("Langue", menus)
         libelle = dict(self.i18n.LANGUAGES)[code]
         actions = [a for a in menus["Langue"].actions()
@@ -8959,6 +11418,251 @@ class TestLeManuelSeLit(WidgetCase):
             self.assertEqual(manuel.ancre_de(brut[debut:fin]), "echantillon")
 
 
+class TestLeManuelSuitLeParcours(WidgetCase):
+    """Le manuel se range comme l'application : prendre en main, une partie
+    par espace, la référence — et ses premiers pas suivent le parcours, de
+    la boucle au fichier fini (chantier 3)."""
+
+    #: Les 178 ancres du manuel au 27 novembre 2026 (commit 01d158d),
+    #: avant qu'il ne soit rangé par espaces : l'aide, l'application et les
+    #: deux manuels y renvoient, et la fenêtre du manuel retient la dernière.
+    ANCRES_D_AVANT = (
+        "bienvenue", "ce-que-fait", "ce-quelle-ne-fait-pas",
+        "regle-dor", "lire-ce-manuel", "installation", "prerequis",
+        "installer", "sources", "options", "premier-demarrage",
+        "se-reperer", "couleurs", "colonne", "barre-du-haut",
+        "en-tete", "niveau", "infobulles", "barre-etat",
+        "travaux-longs", "langue", "carte-et-index", "trois-facons",
+        "designer", "analyse", "quand-analyser", "premiers-pas",
+        "tableau-de-bord", "portes", "accueil-sans-carte", "a-faire",
+        "deluge-et-pc", "contenu", "carte", "etat-sante",
+        "repartition", "atelier", "atelier-etapes", "atelier-morceau",
+        "atelier-guide", "atelier-style", "atelier-clips",
+        "atelier-conditions", "atelier-automation", "atelier-sons",
+        "atelier-modifier-son", "atelier-direct", "atelier-structure",
+        "atelier-mixer", "atelier-points-mixage",
+        "atelier-masteriser", "atelier-points-mastering",
+        "atelier-ecrire", "atelier-fichier-fini",
+        "atelier-morceau-deluge", "atelier-completer",
+        "atelier-brouillons", "atelier-venus", "atelier-simultane",
+        "generateur", "genre-role", "generer", "retoucher",
+        "variations", "enregistrer-preset", "construire-kit", "memo",
+        "theorie", "calculatrice", "mixage-harmonique",
+        "aide-memoire", "echantillons", "liste-echantillons",
+        "filtres", "arbre", "apercu", "ecouter-echantillon",
+        "traiter", "decouper", "instrument", "table-onde",
+        "sons-proches", "envoyer-depuis-echantillons", "presets",
+        "liste-presets", "vue-ensemble", "parametres",
+        "ecouter-preset", "dupliquer", "kits", "liste-kits",
+        "ecouter-kit", "motif-essai", "morceaux", "liste-morceaux",
+        "onglets-morceaux", "ecouter-morceau", "morceau-atelier",
+        "exporter-morceau", "daw", "daw-vers", "daw-depuis",
+        "daw-ensemble", "hub", "hub-grille", "hub-deluge",
+        "hub-reglages", "hub-moniteur", "hub-daw", "sante",
+        "diagnostiquer", "controles", "corriger", "doublons",
+        "manquants", "inutilises", "sauvegardes", "reglages",
+        "reglages-carte-deluge", "reglages-autre", "reglages-deluge",
+        "reglages-ecoute", "reglages-analyse", "reglages-surete",
+        "reglages-niveau", "reglages-apparence", "mise-a-jour",
+        "brancher", "brancher-prerequis", "se-connecter",
+        "reglages-machine", "verifier", "ecouter-sur-la-machine",
+        "tempo", "midi-follow", "carte-dans-le-deluge",
+        "pourquoi-copie", "creer-copie", "quand-synchroniser",
+        "regles-echanges", "sauvegarde-carte", "ancien-firmware",
+        "firmware", "echanges", "envoyer", "plan-envoi", "vers-le-pc",
+        "en-direct", "panneaux-direct", "boutons-direct",
+        "morceaux-pour-le-deluge", "boutons-morceau",
+        "parcours-morceau", "jouer-esquisse", "non-destruction",
+        "garde-fous", "ce-qui-ecrit", "raccourcis", "depannage",
+        "pages-vides", "pas-une-carte", "pas-de-son", "bouton-gris",
+        "bouton-absent", "pastille-grise", "deluge-ignore",
+        "clavier-muet", "ecoute-sans-effet", "economiseur",
+        "pas-de-sysex", "sons-proches-refuse", "sync-attend",
+        "index-ancien", "journal", "signaler", "fermeture",
+        "glossaire", "fichiers",
+    )
+
+    @classmethod
+    def setUpClass(cls):
+        cls.manuels = _manuels()
+
+    @staticmethod
+    def _chapitre(langue: str, ancre: str) -> str:
+        """Le texte source du chapitre d'ancre ``ancre``, de son titre au
+        chapitre suivant."""
+        from delugeapp.ui import manuel
+
+        lignes = manuel.chemin_source(langue).read_text(
+            encoding="utf-8").splitlines()
+        debut = next(i for i, ligne in enumerate(lignes)
+                     if ligne.startswith("# ") and "{#%s" % ancre in ligne)
+        fin = next((i for i in range(debut + 1, len(lignes))
+                    if lignes[i].startswith(("# ", "@partie"))), len(lignes))
+        return "\n".join(lignes[debut:fin])
+
+    def test_les_parties_suivent_les_espaces(self):
+        from delugeapp.ui import spaces
+
+        attendues = (["prise-en-main"]
+                     + ["espace-" + espace.key for espace in spaces.SPACES]
+                     + ["reference"])
+        for langue, m in self.manuels.items():
+            with self.subTest(langue=langue):
+                self.assertEqual([p.ident for p in m.parties], attendues)
+
+    def test_chaque_page_est_dans_la_partie_de_son_espace(self):
+        """Et dans l'ordre de ses onglets : « Les sons » va des presets au
+        générateur, comme la rangée d'onglets de l'espace."""
+        from delugeapp.ui import spaces
+
+        for langue, m in self.manuels.items():
+            for espace in spaces.SPACES:
+                with self.subTest(langue=langue, espace=espace.key):
+                    pages = [c.page for c in m.chapitres
+                             if c.page and c.partie is not None
+                             and c.partie.ident == "espace-" + espace.key]
+                    self.assertEqual(pages, list(espace.pages))
+
+    def test_les_ancres_d_avant_existent_toujours(self):
+        self.assertEqual(len(self.ANCRES_D_AVANT), 178)
+        for langue, m in self.manuels.items():
+            with self.subTest(langue=langue):
+                self.assertEqual([a for a in self.ANCRES_D_AVANT
+                                  if a not in m.ancres], [])
+
+    def test_le_parcours_va_de_la_boucle_au_fichier(self):
+        """Les premiers pas (leur ancre n'a pas changé) citent, dans l'ordre,
+        les six étapes de l'atelier par le libellé de leur bouton — et
+        partent d'une boucle du Deluge pour finir sur un fichier."""
+        from delugeapp import i18n
+        from delugeapp.core.guide import advice
+
+        for langue in ("fr", "en"):
+            texte = self._chapitre(langue, "premiers-pas")
+            etapes = [nom if langue == "fr" else i18n.catalogue()[nom]
+                      for nom in advice.STAGES]
+            with self.subTest(langue=langue):
+                places = [texte.find("[%s]" % nom) for nom in etapes]
+                self.assertNotIn(-1, places, etapes)
+                self.assertEqual(places, sorted(places))
+                premier = ("[Partir d'une boucle du Deluge]" if langue == "fr"
+                           else "[%s]" % i18n.catalogue()[
+                               "Partir d'une boucle du Deluge"])
+                dernier = ("[Exporter le morceau fini…]" if langue == "fr"
+                           else "[%s]" % i18n.catalogue()[
+                               "Exporter le morceau fini…"])
+                self.assertIn(premier, texte)
+                self.assertLess(texte.find(premier), places[0])
+                self.assertGreater(texte.find(dernier), places[-1])
+
+    def test_la_figure_des_espaces_suit_le_code(self):
+        """La figure des cinq espaces nomme chaque espace et chaque page,
+        dans l'ordre de ``spaces.SPACES`` — en français comme en anglais."""
+        from delugeapp import i18n
+        from delugeapp.ui import manuel_dessins as dessins
+        from delugeapp.ui import spaces
+
+        attendus = []
+        for espace in spaces.SPACES:
+            attendus.append(espace.title)
+            attendus += [spaces.PAGES[cle].title for cle in espace.pages]
+        self.assertEqual(dessins.FIGURES["espaces"][1], len(attendus))
+        self.assertNotIn("pages", dessins.FIGURES)
+        for langue, m in self.manuels.items():
+            libelles = {nom: lib for nom, _legende, lib in m.figures}
+            with self.subTest(langue=langue):
+                self.assertNotIn("pages", libelles)
+                self.assertEqual(
+                    libelles["espaces"],
+                    attendus if langue == "fr"
+                    else [i18n.catalogue()[texte] for texte in attendus])
+
+    def test_la_figure_de_la_fenetre_montre_la_facade_d_aujourd_hui(self):
+        """Onze repères d'or — le tableau du manuel en a autant de lignes,
+        dans l'ordre —, la colonne et l'onglet à la couleur de la page
+        affichée, et le nom de l'application en tête de la barre."""
+        from delugeapp.ui import manuel_dessins as dessins
+        from delugeapp.ui.theme import GOLD, PAD_MAGENTA
+
+        self.assertEqual(len(dessins.REPERES_FENETRE), 11)
+        self.assertEqual(len(set(dessins.REPERES_FENETRE)), 11)
+        image = dessins.figure("fenetre", [])
+        vues = {image.pixelColor(x, y).name().upper()
+                for y in range(0, image.height(), 2)
+                for x in range(0, image.width(), 2)}
+        for couleur in (GOLD, dessins.TEINTE_FENETRE):
+            self.assertIn(couleur.upper(), vues)
+        # Le nom de l'application, en magenta, en tête de la barre du haut :
+        # à droite de l'emblème, au-dessus des onglets (dont un est magenta).
+        nom = sum(1 for y in range(100, 150) for x in range(280, 520)
+                  if _de_la_teinte(image.pixelColor(x, y), PAD_MAGENTA, 30))
+        self.assertGreater(nom, 60)
+        for langue in ("fr", "en"):
+            texte = self._chapitre(langue, "se-reperer")
+            with self.subTest(langue=langue):
+                lignes = [ligne for ligne in texte.splitlines()
+                          if ligne.startswith("| ")
+                          and ligne.split("|")[1].strip().isdigit()]
+                self.assertEqual(
+                    [int(ligne.split("|")[1]) for ligne in lignes],
+                    list(range(1, len(dessins.REPERES_FENETRE) + 1)))
+
+    def test_les_figures_de_la_barre_du_haut_disent_ce_qu_elle_montre(self):
+        """La pastille écrit, après son troisième mot, ce qui attend la
+        carte — en ambre, comme à l'écran ; le lecteur de l'atelier a sa
+        touche de boucle, ambre elle aussi, que celui d'une page n'a pas."""
+        from delugeapp.ui import manuel_dessins as dessins
+        from delugeapp.ui.theme import PAD_AMBER
+
+        def ambre(image, haut, bas) -> int:
+            return sum(1 for y in range(int(haut), int(bas), 2)
+                       for x in range(0, image.width(), 2)
+                       if _de_la_teinte(image.pixelColor(x, y), PAD_AMBER,
+                                        40))
+
+        for langue, m in self.manuels.items():
+            figures = {nom: lib for nom, _legende, lib in m.figures}
+            with self.subTest(langue=langue):
+                libelles = list(figures["pastille"])
+                pastille = dessins.figure("pastille", libelles)
+                muette = dessins.figure("pastille", libelles[:9] + [""])
+                self.assertGreater(ambre(pastille, 0, pastille.height()), 20)
+                self.assertEqual(ambre(muette, 0, muette.height()), 0)
+                lecteur = dessins.figure("lecteur", list(figures["lecteur"]))
+                moitie = lecteur.height() / 2
+                self.assertEqual(ambre(lecteur, 0, moitie), 0)
+                self.assertGreater(ambre(lecteur, moitie, lecteur.height()),
+                                   50)
+
+    def test_le_manuel_ne_cite_plus_la_facade_d_avant(self):
+        interdits = {
+            "fr": ("[Replier]", "Rechercher partout", "douze pads",
+                   "douze pages", "barre latérale", "Ctrl+B]]",
+                   "Ctrl+0]]", "Ctrl+9]]", "bandeau à treillis"),
+            "en": ("[Collapse]", "Search everywhere", "twelve pads",
+                   "twelve pages", "sidebar", "Ctrl+B]]", "Ctrl+0]]",
+                   "Ctrl+9]]"),
+        }
+        from delugeapp.ui import manuel
+
+        for langue, mots in interdits.items():
+            source = manuel.chemin_source(langue).read_text(encoding="utf-8")
+            for mot in mots:
+                with self.subTest(langue=langue, mot=mot):
+                    self.assertNotIn(mot, source)
+
+    def test_les_raccourcis_du_manuel_sont_ceux_de_la_fenetre(self):
+        """Le chapitre des raccourcis cite les cinq espaces et les onglets,
+        et chaque partie de l'application dit le sien dans son chapitre."""
+        for langue in ("fr", "en"):
+            texte = self._chapitre(langue, "raccourcis")
+            with self.subTest(langue=langue):
+                for touche in ("[[Ctrl+1]]", "[[Ctrl+5]]", "[[Alt+1]]",
+                               "[[Alt+4]]", "[[F10]]", "[[Ctrl+M]]",
+                               "[[Ctrl+G]]", "[[Ctrl+,]]", "[[F1]]"):
+                    self.assertIn(touche, texte)
+
+
 class TestLeManuelDansLAide(MainWindowCase):
     """Aide ▸ Manuel : chaque geste est fait comme l'utilisateur le fait —
     menu, touche, clic dans le sommaire, clic sur un bouton."""
@@ -8966,7 +11670,7 @@ class TestLeManuelDansLAide(MainWindowCase):
     def _action(self, win, libelle: str):
         from PyQt6.QtWidgets import QMenu
 
-        for menu in win.menuBar().findChildren(QMenu):
+        for menu in win.main_menu().findChildren(QMenu):
             for action in menu.actions():
                 if action.text().replace("&", "") == libelle:
                     return action
@@ -9162,6 +11866,7 @@ class TestLeManuelDecritChaqueCommande(MainWindowCase):
         from PyQt6.QtWidgets import QAbstractButton, QTabWidget
 
         from delugeapp.core import genres
+        from delugeapp.ui import aide
 
         # Les genres du générateur sont des noms propres, cités en liste.
         exclus = {genres.genre(c).label for c in genres.genre_keys()}
@@ -9181,8 +11886,10 @@ class TestLeManuelDecritChaqueCommande(MainWindowCase):
                     if groupe is not None:
                         groupe.setCurrentIndex(index)
                         _APP.processEvents()
-                    for bouton in page.findChildren(QAbstractButton):
-                        if bouton.property("libelleLibre"):
+                    # Les boutons de la page, ceux de son lecteur compris.
+                    for bouton in aide.commandes(page):
+                        if not isinstance(bouton, QAbstractButton) \
+                                or bouton.property("libelleLibre"):
                             continue
                         libelle = _libelle(bouton).replace("&", "").strip()
                         if (libelle and libelle not in exclus
@@ -9398,6 +12105,271 @@ class TestLaZoneDuStudio(WidgetCase):
             image.pixelColor(int(pad.x()), int(pad.y())).name())
 
 
+class TestLesSurfacesPartout(WidgetCase):
+    """Des surfaces, pas des cadres : le panneau de toutes les pages se
+    peint comme une zone du studio ; les onglets d'une page, les boîtes à
+    titre et les vues posées dessus suivent, et le fond de la fenêtre porte
+    une lueur à la couleur de la page."""
+
+    @staticmethod
+    def _image(widget):
+        image = widget.grab().toImage()
+        ratio = image.devicePixelRatio()
+        return lambda x, y: image.pixelColor(int(x * ratio), int(y * ratio))
+
+    def _est(self, pixel, teinte, marge=4):
+        self.assertTrue(_de_la_teinte(pixel, teinte, marge),
+                        "%s au lieu de %s" % (pixel.name(), teinte))
+
+    def test_un_panneau_est_une_surface(self):
+        from PyQt6.QtGui import QColor
+
+        from delugeapp.ui.widgets.common import Card
+
+        panneau = self.shown(Card("Carte"), 400, 160)
+        pixel = self._image(panneau)
+        self._est(pixel(200, 120), theme.SURFACE)
+        # Le même ton de haut en bas : plus de dégradé.
+        self._est(pixel(200, 30), theme.SURFACE)
+        # Plus de bordure : au bord, rien n'est plus clair que la surface.
+        ton = QColor(theme.SURFACE).lightness()
+        for x, y in ((0, 80), (1, 80), (399, 80), (398, 80), (200, 159),
+                     (200, 158)):
+            self.assertLessEqual(pixel(x, y).lightness(), ton + 3, (x, y))
+        self._est(pixel(1, 80), theme.SURFACE)
+        self._est(pixel(200, 158), theme.SURFACE)
+        # Un filet clair en souligne le haut (à cheval sur ses deux premières
+        # rangées de pixels)…
+        self.assertGreater(self._filet(pixel, 200, 0), ton + 8)
+        # … et ses coins sont arrondis, au rayon des zones du studio.
+        self.assertFalse(_de_la_teinte(pixel(1, 1), theme.SURFACE, 4))
+        self.assertFalse(_de_la_teinte(pixel(398, 158), theme.SURFACE, 4))
+        self.assertEqual(theme.SURFACE_RADIUS, 14)
+        self._est(pixel(5, 5), theme.SURFACE)
+
+    @staticmethod
+    def _filet(pixel, x, y) -> int:
+        """La clarté du filet d'une surface dont le haut est à ``y``."""
+        return max(pixel(x, y).lightness(), pixel(x, y + 1).lightness())
+
+    def test_un_panneau_dans_une_zone_ne_se_peint_pas(self):
+        """La règle du chantier 1 tient : une zone est déjà une surface, un
+        panneau posé dessus n'en dessine pas une seconde — ni fond, ni
+        filet."""
+        from PyQt6.QtGui import QColor
+
+        from delugeapp.ui.widgets.common import Card
+        from delugeapp.ui.widgets.studio import Zone
+
+        zone = Zone("Plan de travail", theme.PAD_BLUE)
+        panneau = Card("Clips de la piste")
+        zone.body().addWidget(panneau)
+        self.shown(zone, 500, 260)
+        pixel = self._image(zone)
+        coin = panneau.mapTo(zone, QPoint(0, 0))
+        self.assertGreater(coin.y(), 20)
+        ton = QColor(theme.SURFACE).lightness()
+        # Là où serait son filet, le ton de la zone.
+        for x in (coin.x() + 60, coin.x() + panneau.width() // 2):
+            self._est(pixel(x, coin.y()), theme.SURFACE)
+            self.assertLessEqual(self._filet(pixel, x, coin.y()), ton + 3)
+        # Et un panneau dans un panneau de même.
+        dehors = Card("Dehors")
+        dedans = Card("Dedans")
+        dehors.body().addWidget(dedans)
+        self.shown(dehors, 500, 260)
+        pixel = self._image(dehors)
+        coin = dedans.mapTo(dehors, QPoint(0, 0))
+        self.assertGreater(coin.y(), 20)
+        self.assertLessEqual(
+            self._filet(pixel, coin.x() + dedans.width() // 2, coin.y()),
+            ton + 3)
+
+    def test_un_panneau_sorti_de_sa_zone_se_peint_de_nouveau(self):
+        """Ce qu'il est se lit où il est : le même panneau, posé hors d'une
+        zone, redevient une surface."""
+        from PyQt6.QtGui import QColor
+        from PyQt6.QtWidgets import QVBoxLayout, QWidget
+
+        from delugeapp.ui.widgets.common import Card
+        from delugeapp.ui.widgets.studio import Zone
+
+        zone = Zone("Plan de travail", theme.PAD_BLUE)
+        panneau = Card("Clips de la piste")
+        zone.body().addWidget(panneau)
+        self.shown(zone, 500, 260)
+        hote = QWidget()
+        colonne = QVBoxLayout(hote)
+        colonne.setContentsMargins(20, 20, 20, 20)
+        colonne.addWidget(panneau)
+        self.shown(hote, 500, 260)
+        pixel = self._image(hote)
+        ton = QColor(theme.SURFACE).lightness()
+        self._est(pixel(250, 200), theme.SURFACE)
+        self.assertGreater(self._filet(pixel, 250, 20), ton + 8)
+
+    def test_une_table_sur_un_panneau_n_a_plus_de_cadre(self):
+        from PyQt6.QtGui import QColor
+        from PyQt6.QtWidgets import QListWidget, QTableWidget, QTreeWidget
+
+        from delugeapp.ui.widgets.common import Card
+
+        creux = QColor(theme.SURFACE_LO).lightness()
+        for fabrique in (lambda: QTableWidget(2, 2), QTreeWidget,
+                         QListWidget):
+            with self.subTest(vue=fabrique):
+                panneau = Card("Liste")
+                vue = fabrique()
+                panneau.body().addWidget(vue)
+                self.shown(panneau, 420, 320)
+                pixel = self._image(panneau)
+                coin = vue.mapTo(panneau, QPoint(0, 0))
+                milieu = coin.y() + vue.height() // 2
+                # Son fond est le creux du studio…
+                self._est(pixel(coin.x() + vue.width() - 12,
+                                coin.y() + vue.height() - 12),
+                          theme.SURFACE_LO)
+                # … jusqu'à ses bords : aucun trait plus clair autour.
+                for x in (coin.x(), coin.x() + 1, coin.x() + vue.width() - 1,
+                          coin.x() + vue.width() - 2):
+                    self.assertLessEqual(pixel(x, milieu).lightness(),
+                                         creux + 3, x)
+                self.assertLessEqual(
+                    pixel(coin.x() + vue.width() // 2,
+                          coin.y() + vue.height() - 1).lightness(), creux + 3)
+
+    def test_un_texte_a_lire_est_un_creux_un_champ_garde_son_cadre(self):
+        from PyQt6.QtGui import QColor
+        from PyQt6.QtWidgets import QPlainTextEdit, QTextBrowser
+
+        from delugeapp.ui.widgets.common import Card
+
+        panneau = Card("Journal")
+        lire, ecrire = QTextBrowser(), QPlainTextEdit()
+        panneau.body().addWidget(lire)
+        panneau.body().addWidget(ecrire)
+        self.shown(panneau, 420, 360)
+        pixel = self._image(panneau)
+        creux = QColor(theme.SURFACE_LO).lightness()
+        coin = lire.mapTo(panneau, QPoint(0, 0))
+        self._est(pixel(coin.x() + 40, coin.y() + lire.height() // 2),
+                  theme.SURFACE_LO)
+        self.assertLessEqual(
+            pixel(coin.x(), coin.y() + lire.height() // 2).lightness(),
+            creux + 3)
+        # Un champ où l'on écrit garde son bord : il dit qu'on peut y écrire.
+        coin = ecrire.mapTo(panneau, QPoint(0, 0))
+        self.assertGreater(
+            pixel(coin.x(), coin.y() + ecrire.height() // 2).lightness(),
+            creux + 10)
+
+    def test_les_onglets_d_une_page_sont_une_surface(self):
+        from PyQt6.QtGui import QColor
+        from PyQt6.QtWidgets import QTabWidget
+
+        onglets = QTabWidget()
+        # Des pages vides : un texte, calé à gauche, toucherait le bord
+        # qu'on regarde.
+        onglets.addTab(QWidget(), "Rapport")
+        onglets.addTab(QWidget(), "Doublons")
+        self.shown(onglets, 420, 240)
+        pixel = self._image(onglets)
+        page = onglets.currentWidget()
+        coin = page.mapTo(onglets, QPoint(0, 0))
+        ton = QColor(theme.SURFACE).lightness()
+        self._est(pixel(coin.x() + page.width() - 30,
+                        coin.y() + page.height() - 30), theme.SURFACE)
+        milieu = coin.y() + page.height() // 2
+        for x in (0, 1, 418, 419):
+            self.assertLessEqual(pixel(x, milieu).lightness(), ton + 3, x)
+        self.assertLessEqual(pixel(210, 239).lightness(), ton + 3)
+
+    def test_ce_qu_un_volet_contient_ne_touche_pas_son_bord(self):
+        """Sans bordure, un bouton posé en tête d'un volet touchait son
+        coin arrondi — vu en PNG, sur l'onglet « Clips » des morceaux."""
+        from PyQt6.QtWidgets import QTabWidget
+
+        onglets = QTabWidget()
+        onglets.addTab(QWidget(), "Clips")
+        self.shown(onglets, 420, 240)
+        page = onglets.currentWidget()
+        coin = page.mapTo(onglets, QPoint(0, 0))
+        self.assertGreaterEqual(coin.x(), 6)
+        self.assertLessEqual(coin.x() + page.width(), 420 - 6)
+        self.assertLessEqual(coin.y() + page.height(), 240 - 6)
+
+    def test_une_boite_a_titre_est_une_surface(self):
+        from PyQt6.QtGui import QColor
+        from PyQt6.QtWidgets import QGroupBox, QLabel, QVBoxLayout
+
+        boite = QGroupBox("Écoute")
+        QVBoxLayout(boite).addWidget(QLabel("Volume d'aperçu"))
+        self.shown(boite, 420, 200)
+        pixel = self._image(boite)
+        ton = QColor(theme.SURFACE).lightness()
+        self._est(pixel(390, 170), theme.SURFACE)
+        for x in (0, 1, 418, 419):
+            self.assertLessEqual(pixel(x, 120).lightness(), ton + 3, x)
+        self.assertLessEqual(pixel(210, 199).lightness(), ton + 3)
+
+    def test_le_fond_porte_la_lueur(self):
+        from delugeapp.ui.widgets.chrome import Backdrop
+
+        fond = self.shown(Backdrop(), 800, 500)
+        self.assertEqual(fond.color(), theme.PAD_AMBER)
+        fond.set_color(theme.PAD_CYAN)
+        self.assertEqual(fond.color(), theme.PAD_CYAN)
+        pixel = self._image(fond)
+        haut, bas = pixel(780, 12), pixel(20, 480)
+        # En bas à gauche, le fond tel quel ; en haut à droite, plus clair,
+        # et de la couleur de la page.
+        self._est(bas, theme.PANEL_LO, 2)
+        self.assertGreater(haut.lightness(), bas.lightness() + 4)
+        self.assertGreater(haut.blue(), haut.red() + 4)
+        # Discrète : elle n'éclaire pas, elle teinte.
+        self.assertLess(haut.lightness(), bas.lightness() + 30)
+        # Une couleur vide ne l'éteint pas.
+        fond.set_color("")
+        self.assertEqual(fond.color(), theme.PAD_CYAN)
+
+
+class TestLeFondDeLaFenetre(MainWindowCase):
+    """Le fond de la fenêtre suit la couleur de la page affichée."""
+
+    def test_la_lueur_prend_la_couleur_de_la_page(self):
+        from delugeapp.ui.widgets.chrome import Backdrop
+
+        win = self.window()
+        self.assertIsInstance(win.centralWidget(), Backdrop)
+        for cle in ("Kits", "Samples", "Settings"):
+            win.go_to(cle)
+            _APP.processEvents()
+            self.assertEqual(win.centralWidget().color(),
+                             theme.page_color(cle))
+
+    def test_la_lueur_se_voit_derriere_la_page(self):
+        """Entre les panneaux d'une page, c'est le fond de la fenêtre qu'on
+        voit : la page ne le recouvre pas d'un aplat."""
+        win = self.window()
+        win.resize(1200, 760)
+        win.go_to("Kits")
+        _APP.processEvents()
+        image = win.grab().toImage()
+        ratio = image.devicePixelRatio()
+        # Juste sous la barre du haut et son filet, au bord droit de la
+        # page : la marge, où rien n'est posé. Le témoin : la marge de
+        # gauche, à mi-hauteur, trop loin pour que la lueur y porte.
+        x = win.width() - 4
+        y = win._header.height() + 8
+        haut = image.pixelColor(int(x * ratio), int(y * ratio))
+        temoin = image.pixelColor(int((self.mw.RAIL_WIDTH + 4) * ratio),
+                                  int(win.height() // 2 * ratio))
+        self.assertTrue(_de_la_teinte(temoin, theme.PANEL_LO, 3),
+                        temoin.name())
+        self.assertGreater(haut.lightness(), temoin.lightness() + 3)
+        self.assertGreater(haut.green(), haut.red())       # le vert des kits
+
+
 class TestLesEtapesDuStudio(WidgetCase):
     """Le ruban des six étapes : des pads reliés par une trace."""
 
@@ -9433,6 +12405,38 @@ class TestLesEtapesDuStudio(WidgetCase):
         # Un clic sur l'étape affichée ne l'éteint pas.
         _clic_gauche(ruban.buttons[1])
         self.assertTrue(ruban.buttons[1].isChecked())
+
+    def test_une_etape_au_nom_court_garde_son_nom(self):
+        """Vu en PNG sur l'accueil, en anglais, ruban sans états : l'étape
+        « MIX » n'était plus qu'un pad « 4 ». Un nom court demande moins que
+        le seuil de 78 px sous lequel le nom s'effaçait."""
+        from delugeapp.ui.widgets.studio import StageRibbon
+
+        ruban = self.shown(StageRibbon(["A", "Bb", "Mix", "D", "E", "F"]),
+                           1400, 56)
+        for bouton in ruban.buttons:
+            self.assertGreaterEqual(bouton.width(), bouton.name_hint(),
+                                    bouton.text())
+            self.assertTrue(bouton.shows_name(), bouton.text())
+        court = ruban.buttons[0]
+        self.assertLess(court.name_hint(), 78)
+
+        def encre(bouton) -> int:
+            """Ce qui est tracé à droite du pad : le nom."""
+            image = bouton.grab().toImage()
+            fond = image.pixelColor(image.width() - 1, 1)
+            debut = int(bouton.pad_rect().right()) + 6
+            return sum(1 for x in range(debut, image.width())
+                       for y in range(image.height())
+                       if image.pixelColor(x, y) != fond)
+
+        self.assertGreater(encre(court), 0, "le nom n'est pas tracé")
+        # Serrée sous la largeur de son nom, elle ne garde que son pad.
+        ruban.resize(6 * 44 + 5 * 12 + 8, 56)
+        _APP.processEvents()
+        self.assertLess(court.width(), court.name_hint())
+        self.assertFalse(court.shows_name())
+        self.assertEqual(encre(court), 0)
 
     def test_chaque_etape_dit_ou_elle_en_est(self):
         ruban = self._ruban()
@@ -9541,6 +12545,231 @@ class TestLaBarreDuMorceau(WidgetCase):
         from delugeapp.ui.widgets.studio import SongBar
 
         return self.shown(SongBar(), largeur, 56)
+
+    def _logee(self, largeur=1200):
+        """La barre telle que la barre du haut la tient : logée, au palier
+        où tout paraît."""
+        barre = self._barre(largeur)
+        barre.set_docked(True)
+        barre.set_tier(0)
+        _APP.processEvents()
+        return barre
+
+    def test_ses_afficheurs_disent_tempo_ton_position(self):
+        barre = self._logee()
+        barre.set_song("SONG047 · du Deluge", "72", "la mineur",
+                       "8 mesures, 27 s")
+        self.assertEqual(list(barre.readouts), ["tempo", "key", "position"])
+        self.assertEqual([a.label() for a in barre.readouts.values()],
+                         ["BPM", "Tonalité", "Position"])
+        self.assertEqual(barre.readouts["tempo"].value(), "72")
+        self.assertEqual(barre.readouts["key"].value(), "la mineur")
+        self.assertEqual(barre.readouts["position"].value(), "")
+        for cle, afficheur in barre.readouts.items():
+            self.assertTrue(afficheur.isVisible(), cle)
+            self.assertTrue(afficheur.toolTip(), cle)
+        # Les afficheurs là, l'écran ne redit ni le tempo ni le ton.
+        self.assertEqual(barre.summary(),
+                         ("SONG047 · du Deluge", "8 mesures, 27 s"))
+        barre.set_position("3 . 2 . 1")
+        self.assertEqual(barre.readouts["position"].value(), "3 . 2 . 1")
+        barre.set_position("")
+        self.assertEqual(barre.readouts["position"].value(), "")
+
+    def test_la_position_garde_sa_place(self):
+        """La valeur change seize fois par mesure : ses voisins ne doivent
+        pas bouger avec elle."""
+        barre = self._logee()
+        position = barre.readouts["position"]
+        au_repos = position.sizeHint().width()
+        barre.set_position("12 . 4 . 3")
+        self.assertEqual(position.sizeHint().width(), au_repos)
+
+    def test_entendu_ou_ton(self):
+        barre = self._logee()
+        ton = barre.readouts["key"]
+        barre.set_song("SONG050 · du Deluge", "100", "do majeur", "")
+        self.assertEqual((ton.label(), ton.value()),
+                         ("Tonalité", "do majeur"))
+        barre.set_heard_key("la mineur")
+        self.assertEqual((ton.label(), ton.value()),
+                         ("Entendu", "la mineur"))
+        # L'infobulle dit ce qui est réglé, puisqu'il diffère.
+        self.assertIn("do majeur", ton.toolTip())
+        barre.set_heard_key("")
+        self.assertEqual((ton.label(), ton.value()),
+                         ("Tonalité", "do majeur"))
+        # Sans morceau, plus rien à dire.
+        barre.set_heard_key("la mineur")
+        barre.set_summary("Atelier", "pas encore de morceau")
+        self.assertEqual((ton.label(), ton.value()), ("Tonalité", ""))
+        self.assertEqual(barre.readouts["tempo"].value(), "")
+
+    def test_au_palier_1_l_ecran_redit_tempo_et_ton(self):
+        barre = self._logee()
+        barre.set_song("Downtempo", "72", "la mineur", "8 mesures, 27 s")
+        barre.set_tier(1)
+        for afficheur in barre.readouts.values():
+            self.assertTrue(afficheur.isHidden())
+        self.assertEqual(barre.summary()[1],
+                         "72 BPM · la mineur · 8 mesures, 27 s")
+        barre.set_tier(0)
+        for afficheur in barre.readouts.values():
+            self.assertFalse(afficheur.isHidden())
+        self.assertEqual(barre.summary()[1], "8 mesures, 27 s")
+        # Un morceau sans section n'a pas de durée : l'écran garde le tempo
+        # et le ton plutôt que de rester vide.
+        barre.set_song("Downtempo", "72", "la mineur", "")
+        self.assertEqual(barre.summary()[1], "72 BPM · la mineur")
+
+    def test_dans_la_page_l_ecran_dit_tout(self):
+        barre = self._barre()
+        barre.set_song("Downtempo", "72", "la mineur", "8 mesures, 27 s")
+        self.assertFalse(barre.is_docked())
+        for afficheur in barre.readouts.values():
+            self.assertTrue(afficheur.isHidden())
+        self.assertEqual(barre.summary()[1],
+                         "72 BPM · la mineur · 8 mesures, 27 s")
+        # Les paliers sont ceux de la barre du haut : sans effet ici.
+        for palier in (0, 1, 0):
+            barre.set_tier(palier)
+            for afficheur in barre.readouts.values():
+                self.assertTrue(afficheur.isHidden(), palier)
+            self.assertEqual(barre.summary()[1],
+                             "72 BPM · la mineur · 8 mesures, 27 s")
+        # L'écran prend la place que la barre lui laisse.
+        self.assertGreater(barre.display.width(), 300)
+        self.assertLessEqual(barre.display.width(), 560)
+
+    def test_un_message_passe_sur_son_ecran(self):
+        barre = self._barre()
+        barre.set_summary("Atelier", "pas encore de morceau")
+        barre.flash("Gardé.")
+        self.assertEqual(barre.display.message(), "Gardé.")
+        self.assertEqual(barre.summary(),
+                         ("Atelier", "pas encore de morceau"))
+
+    def test_logee_elle_n_a_plus_ni_fond_ni_marges(self):
+        barre = self._barre()
+
+        def fond():
+            """Le fond de la barre, là où rien ne le couvre : dans le vide
+            qui précède ses touches de droite."""
+            return barre.grab().toImage().pixelColor(
+                barre.undo_button.x() - 6, barre.height() // 2)
+
+        self.assertTrue(_de_la_teinte(fond(), theme.SURFACE_LO, 3),
+                        fond().name())
+        self.assertEqual(barre.pill.x(), 10)
+        barre.set_docked(True)
+        barre.set_tier(0)
+        _APP.processEvents()
+        self.assertFalse(_de_la_teinte(fond(), theme.SURFACE_LO, 3),
+                         fond().name())
+        self.assertEqual(barre.pill.x(), 0)
+        self.assertFalse(barre.readouts["tempo"].isHidden())
+        # Rendue à la page, elle retrouve son fond et ses marges, et ses
+        # afficheurs s'effacent : l'écran redit tout.
+        barre.set_docked(False)
+        _APP.processEvents()
+        self.assertTrue(_de_la_teinte(fond(), theme.SURFACE_LO, 3),
+                        fond().name())
+        self.assertEqual(barre.pill.x(), 10)
+        for afficheur in barre.readouts.values():
+            self.assertTrue(afficheur.isHidden())
+
+    def test_ce_qu_elle_demande_a_la_barre_du_haut(self):
+        barre = self._logee()
+        barre.set_song("Downtempo", "72", "la mineur", "8 mesures, 27 s")
+        tout = barre.min_width()
+        barre.set_tier(1)
+        self.assertLess(barre.min_width(), tout)
+        barre.set_screen_width(10000)
+        self.assertEqual(barre.display.sizeHint().width(), 380)
+        barre.set_screen_width(0)
+        self.assertEqual(barre.display.sizeHint().width(), 170)
+        # Logée, c'est la barre du haut qui donne sa largeur à l'écran : ni
+        # un palier ni une autre taille ne la lui reprennent.
+        barre.resize(1500, 56)
+        _APP.processEvents()
+        barre.set_tier(0)
+        self.assertEqual(barre.display.sizeHint().width(), 170)
+
+    def test_un_ecran_etroit_raccourcit_sa_ligne_au_lieu_de_la_couper(self):
+        """Vu à 980 px : « 100 BPM · C maj…ars, 2 min 53 s ». L'écran
+        montre la première de ses lignes de repli qui tient ; ce qu'il
+        *dit* (``display``) reste la ligne entière."""
+        from delugeapp.ui.widgets.chrome import OledDisplay
+
+        ecran = self.shown(OledDisplay(clickable=False), 150, 40)
+        longue = "100 BPM · do majeur · 72 mesures, 2 min 53 s " * 4
+        ecran.set_display("DOWNTEMPO", longue, shorter=(longue[:-8], "100"))
+        ecran.set_preferred_width(150)
+        self.assertEqual(ecran.shown_line(), "100")
+        self.assertEqual(ecran.display()[1], longue)
+        # Et c'est bien ce qu'il trace : le même écran que si « 100 » était
+        # sa ligne.
+        temoin = self.shown(OledDisplay(clickable=False), 150, 40)
+        temoin.set_display("DOWNTEMPO", "100")
+        temoin.set_preferred_width(150)
+        _APP.processEvents()
+        self.assertEqual(ecran.size(), temoin.size())
+        self.assertEqual(ecran.grab().toImage(), temoin.grab().toImage())
+        # Au large, la ligne entière revient.
+        ecran.set_preferred_width(20000)
+        self.assertEqual(ecran.shown_line(), longue)
+        # Sans repli qui tienne, la ligne se coupe comme avant.
+        ecran.set_preferred_width(150)
+        ecran.set_display("DOWNTEMPO", longue)
+        self.assertEqual(ecran.shown_line(), longue)
+
+    def test_serree_la_barre_laisse_tomber_la_duree_puis_le_ton(self):
+        barre = self._logee()
+        barre.set_tier(1)
+        barre.set_song("Downtempo", "100", "do majeur",
+                       "72 mesures, 2 min 53 s")
+        self.assertEqual(barre.summary()[1],
+                         "100 BPM · do majeur · 72 mesures, 2 min 53 s")
+        self.assertEqual(barre.display.shorter(),
+                         ("100 BPM · do majeur", "100 BPM"))
+        # Les afficheurs là, il n'y a que la durée : rien à raccourcir.
+        barre.set_tier(0)
+        self.assertEqual(barre.display.shorter(), ())
+
+    def test_l_ecran_ne_se_clique_pas(self):
+        """L'écran de la carte mène aux réglages ; celui du morceau ne mène
+        nulle part, et ne le fait pas croire."""
+        barre = self._barre()
+        self.assertEqual(barre.display.cursor().shape(),
+                         Qt.CursorShape.ArrowCursor)
+
+    def test_ce_qu_elle_demande_est_ce_qu_il_lui_faut(self):
+        """Ce que la barre dit demander, l'écran au plus étroit, est ce que
+        sa disposition demande elle-même : une touche tracée à la main
+        n'annonçait pas sa taille (−1), et la barre se croyait plus étroite
+        de 62 px qu'elle n'est."""
+        barre = self._logee()
+        barre.set_song("Downtempo", "72", "la mineur", "8 mesures, 27 s")
+        for palier in (0, 1):
+            barre.set_tier(palier)
+            barre.set_screen_width(0)
+            _APP.processEvents()
+            self.assertEqual(barre.min_width(),
+                             barre.layout().minimumSize().width(), palier)
+
+    def test_une_touche_annonce_sa_taille(self):
+        from PyQt6.QtCore import QSize
+
+        from delugeapp.ui.widgets.chrome import PadButton, TransportPill
+
+        self.assertEqual(PadButton("stop").sizeHint(), QSize(30, 30))
+        self.assertEqual(PadButton("play", size=36).minimumSizeHint(),
+                         QSize(36, 36))
+        # La pastille des touches en tire la sienne : deux touches, trois
+        # avec la boucle.
+        sans, avec = TransportPill(), TransportPill(loop=True)
+        self.assertEqual(avec.sizeHint().width() - sans.sizeHint().width(),
+                         36)
 
     def test_ses_commandes_se_cliquent(self):
         barre = self._barre()
@@ -9922,6 +13151,46 @@ class TestLePanneauDuGuide(WidgetCase):
         self.assertLessEqual(
             QFontMetricsF(court.measure_font()).horizontalAdvance(
                 court.shown_text()), place(court) + 1.0)
+
+    def test_un_libelle_qui_remplit_sa_place_s_ecrit_en_entier(self):
+        """Au point près : un libellé qui remplit juste sa place n'est pas
+        abrégé — il ne l'est qu'à partir du moment où il en sort de plus
+        d'un arrondi. (La tolérance ne s'éprouvait plus : le bouton, taillé
+        sur son libellé en gras, garde deux points de marge.)"""
+        from PyQt6.QtGui import QFontMetricsF
+        from PyQt6.QtWidgets import QStyle, QStyleOptionButton
+
+        from delugeapp.ui.widgets import studio
+
+        def place(bouton) -> float:
+            option = QStyleOptionButton()
+            bouton.initStyleOption(option)
+            return float(bouton.style().subElementRect(
+                QStyle.SubElement.SE_PushButtonContents, option,
+                bouton).width())
+
+        texte = "Baisser l'ensemble de 3,5 dB"
+        juste = studio._guide_button(texte, "à écouter", listen=True)
+        juste.show()
+        self._widgets.append(juste)
+        _APP.processEvents()
+        avance = QFontMetricsF(juste.measure_font()).horizontalAdvance(texte)
+        # Le bouton rétréci jusqu'à ce que sa place soit celle du libellé,
+        # à moins d'un point.
+        juste.resize(juste.width() - int(place(juste) - avance),
+                     juste.height())
+        _APP.processEvents()
+        marge = place(juste) - avance
+        self.assertTrue(0.0 <= marge < 1.0, marge)
+        self.assertEqual(juste.shown_text(), texte)
+        # Un point de moins : il tient encore, à l'arrondi près ; deux, il
+        # sort de sa place et s'abrège.
+        juste.resize(juste.width() - 1, juste.height())
+        _APP.processEvents()
+        self.assertEqual(juste.shown_text(), texte)
+        juste.resize(juste.width() - 2, juste.height())
+        _APP.processEvents()
+        self.assertTrue(juste.shown_text().endswith("…"))
 
     def test_l_etape_affichee_passe_d_abord(self):
         """Vu sur SONG047 à l'étape Structurer : deux constats sur ses
@@ -13257,7 +16526,8 @@ class TestLAtelierDessineLesClips(AtelierCase):
             ascii_ = unicodedata.normalize("NFKD", section.name).encode(
                 "ascii", "ignore")
             self.assertIn(ascii_, donnees)
-        self.assertIn("%d section(s)" % len(page._project.sections),
+        self.assertGreater(len(page._project.sections), 1)
+        self.assertIn("%d sections" % len(page._project.sections),
                       self.messages[-1])
 
     def test_un_extrait_s_ecoute_depuis_l_en_tete(self):
@@ -13752,6 +17022,128 @@ class TestLAtelierGardeLeTravail(AtelierCase):
                          [t.part for t in projet.tracks])
         self.assertEqual(seconde.current_step(), 3)
         self.assertEqual(seconde._song_name.text(), "MON ESSAI")
+
+    def test_l_atelier_tient_l_accueil_au_courant(self):
+        """Ce que l'accueil montrera du morceau : son résumé, d'où il vient,
+        l'étape où l'on en est, et ce que le ruban dit de chacune des six."""
+        from delugeapp import i18n
+
+        page = self._page()
+        self._composer(page)
+        etat = self.ctx.atelier_state
+        self.assertEqual((etat["stage"], etat["step"]), (1, "Développer"))
+        self.assertIn("Techno", etat["origin"])
+        self.assertEqual(etat["lang"], i18n.language())
+        self.assertEqual(len(etat["stages"]), 6)
+        # Ce sont les lignes du ruban de l'atelier, pas d'autres.
+        self.assertEqual(
+            [tuple(ligne) for ligne in etat["stages"]],
+            [(b.status(), b.is_done()) for b in page._ribbon.buttons])
+        self.assertTrue(etat["stages"][0][1], "l'idée est faite")
+        # Changer d'étape le redit.
+        self._onglet(page, 3)
+        etat = self.ctx.atelier_state
+        self.assertEqual((etat["stage"], etat["step"]), (2, "Structurer"))
+        self.assertEqual(
+            [tuple(ligne) for ligne in etat["stages"]],
+            [(b.status(), b.is_done()) for b in page._ribbon.buttons])
+        # Le guide relit le morceau après un geste : l'accueil suit.
+        avant = etat["stages"][2]
+        page._project.sections = page._project.sections[:1]
+        page._guide_now()
+        self.assertNotEqual(self.ctx.atelier_state["stages"][2], avant)
+        self.assertEqual(self.ctx.atelier_state["stages"][2],
+                         (page._ribbon.buttons[2].status(), False))
+        # L'en-tête qui se redit seul — un tempo, un nom changé — ne perd
+        # pas le ruban.
+        page._update_hero()
+        self.assertEqual(
+            [tuple(ligne) for ligne in self.ctx.atelier_state["stages"]],
+            [(b.status(), b.is_done()) for b in page._ribbon.buttons])
+        # Sans morceau, l'accueil n'a plus rien à redire.
+        page._project = None
+        page._update_hero()
+        page._guide_now()
+        self.assertIsNone(self.ctx.atelier_state)
+
+    def test_la_fiche_garde_les_etapes(self):
+        from delugeapp import i18n
+        from delugeapp.ui.pages.atelier import draft_state
+
+        page = self._page()
+        self._composer(page)
+        self._onglet(page, 3)
+        page.save_draft()
+        etat = draft_state()
+        self.assertEqual((etat["stage"], etat["step"]), (2, "Structurer"))
+        self.assertEqual(etat["lang"], i18n.language())
+        self.assertIn("Techno", etat["origin"])
+        self.assertIn("Techno", etat["summary"])
+        self.assertEqual(
+            [tuple(ligne) for ligne in etat["stages"]],
+            [(b.status(), b.is_done()) for b in page._ribbon.buttons])
+
+    def test_une_fiche_d_avant_donne_un_ruban_sans_etats(self):
+        """Une fiche écrite avant le chantier 3 n'a ni étapes ni langue ;
+        une fiche abîmée n'a pas six lignes : l'accueil n'en montre
+        aucune, plutôt que d'en inventer."""
+        import json
+
+        from delugeapp.ui.pages.atelier import draft_paths, draft_state
+
+        page = self._page()
+        self._composer(page)
+        page.save_draft()
+        _donnees, fiche = draft_paths()
+        ecrite = json.loads(fiche.read_text(encoding="utf-8"))
+        self.assertEqual(len(ecrite["stages"]), 6)
+
+        def etat_de(change):
+            meta = dict(ecrite)
+            change(meta)
+            fiche.write_text(json.dumps(meta), encoding="utf-8")
+            return draft_state()
+
+        def sans(meta):
+            for cle in ("stage", "stages", "lang"):
+                meta.pop(cle, None)
+
+        etat = etat_de(sans)
+        self.assertEqual(etat["stages"], [])
+        # « Clips », la vue où la fiche a été écrite, mène à Développer.
+        self.assertEqual((etat["stage"], etat["step"]), (1, "Développer"))
+        self.assertIn("Techno", etat["summary"])
+        self.assertIn("Techno", etat["origin"])
+        for abimees in ("n'importe quoi", [["une seule", True]],
+                        [["a", True]] * 5 + [["sans le second"]],
+                        [[1, 2]] * 6, None):
+            with self.subTest(etapes=abimees):
+                etat = etat_de(lambda meta: meta.update(stages=abimees))
+                self.assertEqual(etat["stages"], [])
+                self.assertEqual(etat["stage"], 1)
+
+    def test_une_fiche_d_une_autre_langue_ne_montre_pas_ses_phrases(self):
+        import json
+
+        from delugeapp import i18n
+        from delugeapp.ui.pages.atelier import draft_paths, draft_state
+
+        page = self._page()
+        self._composer(page)
+        page.save_draft()
+        _donnees, fiche = draft_paths()
+        meta = json.loads(fiche.read_text(encoding="utf-8"))
+        self.assertEqual(meta["lang"], "fr")
+        self.assertEqual(len(draft_state()["stages"]), 6)
+        i18n.set_language("en")
+        self.addCleanup(i18n.set_language, "fr")
+        etat = draft_state()
+        # Les phrases du ruban étaient en français : elles ne se montrent
+        # pas en anglais. Le résumé, lui, se redit dans la langue affichée.
+        self.assertEqual(etat["stages"], [])
+        self.assertEqual(etat["lang"], "en")
+        self.assertEqual(etat["stage"], 1)
+        self.assertIn("bars", etat["summary"])
 
     def test_un_brouillon_illisible_est_mis_de_cote(self):
         from delugeapp.ui.pages.atelier import AtelierPage, draft_paths
@@ -14719,6 +18111,43 @@ class TestLEcouteEnDirect(EcouteCase):
         self.assertEqual(sortie.loudness_text(), "— LUFS")
         self.assertEqual(sortie.limiter_text(), "")
         self.assertFalse(page._meter_timer.isActive())
+
+    def test_l_atelier_dit_le_niveau_de_ce_qu_il_joue(self):
+        """``output_reading`` : le niveau court de la sortie, tant que le
+        moteur joue — ce que la barre du haut écrit à côté de ses voyants.
+        Le même chiffre que la tranche de sortie, jamais un autre."""
+        page = self._page()
+        projet = self._composer(page)
+        sortie = page._output_strip
+        self.assertEqual(page.output_reading(), "")
+        self._section(page, projet)
+        self._en_direct()
+        self._onglet(page, 5)
+        for _ in range(16):
+            self.lecteur.tirer(4096)
+            _pump(40)
+        self.assertNotEqual(sortie.loudness_text(), "— LUFS")
+        self.assertEqual(page.output_reading(), sortie.loudness_text())
+        self.assertRegex(page.output_reading(), r"^-\d+,\d LUFS$")
+        # Un moteur qui n'a pas encore de niveau à dire : la tranche montre
+        # son tiret, la barre du haut n'écrit rien.
+        from unittest import mock
+
+        from delugeapp.core import mixer
+
+        with mock.patch.object(page._engine, "meters",
+                               return_value=mixer.Meters()):
+            page._show_meters()
+        self.assertEqual(sortie.loudness_text(), "— LUFS")
+        self.assertEqual(page.output_reading(), "")
+        self.lecteur.tirer(4096)
+        _pump(60)
+        self.assertRegex(page.output_reading(), r"^-\d+,\d LUFS$")
+        # À l'arrêt, plus de valeur : la barre n'écrit pas un tiret.
+        self._clic(page._stop_button)
+        _pump(120)
+        self.assertEqual(sortie.loudness_text(), "— LUFS")
+        self.assertEqual(page.output_reading(), "")
 
     def test_le_morceau_entier_se_joue_depuis_la_section_choisie(self):
         from unittest import mock
@@ -18811,7 +22240,7 @@ class TestUnClipMidiDansLAtelier(AtelierCase):
         clip = page._clip()
         self.assertIs(clip, piste.clips[-1])
         self.assertEqual([e.note for e in clip.events], [45, 48, 52, 50])
-        self.assertIn("4 note(s) sur 1 mesure(s), depuis idee.mid",
+        self.assertIn("4 notes sur 1 mesure, depuis idee.mid",
                       self.messages[-1])
         # Un geste comme un autre : il se défait.
         self._clic(page._undo_button)
@@ -19111,7 +22540,8 @@ class TestExporterLeMorceauFini(AtelierCase):
         for piste in pistes:
             self.assertEqual(wav.probe(piste).bit_depth, 32)
             self.assertIn(piste.name, plan)
-        self.assertIn("%d piste(s) à côté" % len(pistes), self.messages[-1])
+        self.assertGreater(len(pistes), 1)
+        self.assertIn("%d pistes à côté." % len(pistes), self.messages[-1])
         # Une piste déjà là se remplacerait : le plan la nomme.
         question = self._exporter(page, sortie)
         self._fini(page)
@@ -19533,6 +22963,36 @@ class TestLAtelierDessineALaMain(AtelierCase):
         self.assertEqual(note.velocity, 70)
         self.assertIn("jeu moyen", self.messages[-1])
         self.assertIn(note, clip.events, "le clic droit a retiré la note")
+
+    def test_la_liste_des_clips_abrege_les_mesures(self):
+        """La rangée des clips est étroite : « 4 mes. », comme l'en-tête
+        d'une section. Écrit en entier (« 4 mesures »), le quatrième clip
+        d'une batterie passait à la ligne à 980 px et poussait les
+        commandes du clip hors de vue (vu en PNG à la tâche 14 du
+        chantier 3). Une seule mesure s'écrit en entier : l'anglais
+        distingue « 1 bar » de « 4 bars »."""
+        from delugeapp import i18n
+        from delugeapp.ui.pages.atelier import CLIP_BARS
+
+        page = self._page()
+        piste, clip = self._basse(page)
+        texte = page._clip_list.currentItem().text()
+        self.assertTrue(texte.endswith("· %d mes." % clip.bars), texte)
+        self.assertIn(1, CLIP_BARS)
+        page._clip_bars.setCurrentIndex(page._clip_bars.findData(1))
+        self._clic(page._new_clip_button)
+        self.assertEqual(piste.clips[-1].bars, 1)
+        texte = page._clip_list.currentItem().text()
+        self.assertTrue(texte.endswith("· 1 mesure"), texte)
+        i18n.set_language("en")
+        try:
+            page._fill_clips()
+            textes = [page._clip_list.item(rang).text()
+                      for rang in range(page._clip_list.count())]
+        finally:
+            i18n.set_language("fr")
+        self.assertTrue(textes[0].endswith("· %d bars" % clip.bars), textes)
+        self.assertTrue(textes[-1].endswith("· 1 bar"), textes)
 
     def test_dupliquer_puis_doubler(self):
         page = self._page()
@@ -20943,7 +24403,7 @@ class TestLeHubDansLaFenetre(MainWindowCase):
         self.assertIsNotNone(hub)
         self.assertEqual(hub.routes, [])
         self.assertIsNone(hub._thread)
-        self.assertEqual(win._marks["Hub"], "M")
+        self.assertEqual(win._letters["Hub"], "M")
 
     def test_la_pastille_dit_ou_en_sont_les_branchements(self):
         from unittest import mock
@@ -21080,35 +24540,16 @@ class TestLeHubDansLaFenetre(MainWindowCase):
         self.assertEqual(self.ports.sorties_ouvertes["@deluge"].recus,
                          [(0x9B, 60, 100)])
 
-    def test_la_colonne_se_resserre_dans_une_fenetre_basse(self):
-        """Douze pads de 40 pixels et quatre titres demandent 640 pixels :
-        une fenêtre de 640 en laisse 556 à la colonne. Les pads passent à
-        32, et retrouvent leur aise quand la place revient."""
-        from delugeapp.ui.widgets.chrome import NavPad
-
-        win = self.window()
-        win.resize(980, 640)
-        for _ in range(6):
-            _APP.processEvents()
-        self.assertTrue(win._rail_dense)
-        self.assertEqual({b.height() for b in win._buttons.values()},
-                         {NavPad.DENSE})
-        self.assertLessEqual(win._rail.layout().minimumSize().height(),
-                             win._rail.height())
-        win.resize(1200, 860)
-        for _ in range(6):
-            _APP.processEvents()
-        self.assertFalse(win._rail_dense)
-        self.assertEqual({b.height() for b in win._buttons.values()},
-                         {NavPad.HAUTEUR})
-
     def test_la_page_tient_dans_la_plus_petite_fenetre(self):
         """À 980 px, cinq cases sur une ligne poussaient toute la page hors
-        de la fenêtre : la grille défile dans son panneau, la page non."""
+        de la fenêtre : la grille défile dans son panneau, la page non.
+        (Six sorties : depuis que la colonne ne fait plus que 64 px, une
+        grille de quatre tient entière dans la plus petite fenêtre.)"""
         self.ctx.settings.interface_level = "avance"
         win = self._fenetre(
             entrees=("@deluge", CLAVIER, SURFACE, BOUCLE),
-            sorties=("@deluge", SYNTHE_GS, BOUCLE, "Autre synthé"))
+            sorties=("@deluge", SYNTHE_GS, BOUCLE, "Autre synthé",
+                     "Troisième synthé", "Quatrième synthé"))
         route = self.ctx.hub.connect(SURFACE, "@deluge", cc_map={21: 74})
         win.resize(980, 640)
         win.go_to("Hub")
@@ -21128,24 +24569,18 @@ class TestLeHubDansLaFenetre(MainWindowCase):
 
 
 class TestLesFiguresDuManuelSuiventLesPages(WidgetCase):
-    """Les dessins du manuel citent les pages dans l'ordre de la colonne,
-    avec les raccourcis de la fenêtre."""
+    """Les dessins du manuel prennent les pages où l'application les
+    range : le pad de chaque chapitre porte l'icône de sa page, et la figure
+    des espaces cite les douze pages et leurs raccourcis propres."""
 
-    def test_l_ordre_et_les_raccourcis(self):
-        from delugeapp.ui import manuel_dessins as dessins
-        from delugeapp.ui.mainwindow import (RAIL_GROUPS, _page_classes,
-                                             _page_marks, _short_name)
+    def test_le_pad_d_un_chapitre_porte_l_icone_de_sa_page(self):
+        from delugeapp.ui.mainwindow import _page_classes, _short_name
 
-        classes = _page_classes()
-        self.assertEqual(list(dessins.ORDRE_PAGES),
-                         [_short_name(c) for c in classes])
-        self.assertEqual(dessins.TOUCHES_PAGES, _page_marks(classes))
-        self.assertEqual(set(dessins.GROUPES_PAGES), set(RAIL_GROUPS))
-        self.assertEqual({cle: classe.ICON for cle, classe in
-                          zip(dessins.ORDRE_PAGES, classes)},
-                         dessins.ICONES_PAGES)
-        self.assertEqual(dessins.FIGURES["pages"][1], len(classes))
-
+        classes = {_short_name(c): c for c in _page_classes()}
+        m = _manuels()["fr"]
+        vus = {c.page: c.icone for c in m.chapitres if c.page}
+        self.assertEqual(vus, {cle: classe.ICON
+                               for cle, classe in classes.items()})
 
 class TestAutoverification(unittest.TestCase):
     """``Noctiluca --self-test`` (:mod:`delugeapp.autotest`), depuis les

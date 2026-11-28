@@ -25,7 +25,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
-from ..i18n import N_, clock, full_date, tr
+from ..i18n import N_, clock, full_date, plural, tr
 from .sdcard import (
     AUDIO_EXT,
     STD_DIRS,
@@ -81,7 +81,8 @@ class BackupInfo:
         """Résumé en une ligne."""
         kind = (tr("avec échantillons") if self.include_samples
                 else tr("sans échantillons"))
-        return tr("%s — %d fichiers, %s (%s)") % (
+        return plural(self.files, N_("%s — %d fichier, %s (%s)"),
+                      N_("%s — %d fichiers, %s (%s)")) % (
             self.name, self.files, human_size(self.bytes), kind)
 
 

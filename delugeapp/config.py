@@ -365,7 +365,7 @@ class Settings:
 
     # -- l'interface ---------------------------------------------------------
     #: « simple » : l'essentiel de chaque page ; « avance » : tout. Un nouveau
-    #: venu commence par l'essentiel, la bascule est dans la barre du haut.
+    #: venu commence par l'essentiel, la bascule est dans la barre d'état.
     interface_level: str = "simple"
 
     # -- les nouvelles versions ---------------------------------------------

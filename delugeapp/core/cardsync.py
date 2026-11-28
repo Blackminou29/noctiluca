@@ -51,7 +51,7 @@ from typing import Callable, Protocol
 
 from .delugefiles import (FR_NO_FILE, FR_NO_PATH, NOT_CONNECTED, STOPPED,
                           CardEntry, FileError, fat_stamp, from_fat)
-from ..i18n import N_, tr, untranslated
+from ..i18n import N_, counted, tr, untranslated
 
 log = logging.getLogger(__name__)
 
@@ -444,6 +444,20 @@ KINDS = {
     "delete_card": N_("supprimé sur le PC"),
 }
 
+#: Les mêmes, comptées : « 3 reçus du Deluge ».
+COUNTED_KINDS = {
+    "copy_backup": (N_("%d repris de la sauvegarde"),
+                    N_("%d repris de la sauvegarde")),
+    "pull": (N_("%d reçu du Deluge"), N_("%d reçus du Deluge")),
+    "push": (N_("%d envoyé au Deluge"), N_("%d envoyés au Deluge")),
+    "conflict": (N_("%d changé des deux côtés"),
+                 N_("%d changés des deux côtés")),
+    "delete_local": (N_("%d supprimé sur le Deluge"),
+                     N_("%d supprimés sur le Deluge")),
+    "delete_card": (N_("%d supprimé sur le PC"),
+                    N_("%d supprimés sur le PC")),
+}
+
 
 @dataclass
 class Action:
@@ -512,14 +526,15 @@ class SyncPlan:
     def summary(self) -> str:
         c = self.counts()
         morceaux = []
-        for kind, phrase in (("pull", tr("%d à recevoir")),
-                             ("push", tr("%d à envoyer")),
-                             ("copy_backup", tr("%d repris de la sauvegarde")),
-                             ("conflict", tr("%d changés des deux côtés")),
-                             ("delete_local", tr("%d supprimés sur le Deluge")),
-                             ("delete_card", tr("%d supprimés sur le PC"))):
+        for kind, un, plusieurs in (
+                ("pull", N_("%d à recevoir"), N_("%d à recevoir")),
+                ("push", N_("%d à envoyer"), N_("%d à envoyer")),
+                ("copy_backup", *COUNTED_KINDS["copy_backup"]),
+                ("conflict", *COUNTED_KINDS["conflict"]),
+                ("delete_local", *COUNTED_KINDS["delete_local"]),
+                ("delete_card", *COUNTED_KINDS["delete_card"])):
             if c.get(kind):
-                morceaux.append(phrase % c[kind])
+                morceaux.append(counted(c[kind], un, plusieurs))
         return ", ".join(morceaux) if morceaux else tr("à jour")
 
     @property
@@ -770,10 +785,13 @@ class SyncResult:
         return not self.errors
 
     def summary(self) -> str:
-        morceaux = ["%d %s" % (n, tr(KINDS.get(k, k))) for k, n in
-                    sorted(self.done.items()) if k != "adopt" and n]
+        morceaux = [counted(n, *COUNTED_KINDS[k]) if k in COUNTED_KINDS
+                    else "%d %s" % (n, tr(KINDS.get(k, k)))
+                    for k, n in sorted(self.done.items())
+                    if k != "adopt" and n]
         if self.errors:
-            morceaux.append(tr("%d erreur(s)") % len(self.errors))
+            morceaux.append(counted(len(self.errors), N_("%d erreur"),
+                                    N_("%d erreurs")))
         return ", ".join(morceaux) if morceaux else tr("rien à faire")
 
 
@@ -1018,17 +1036,22 @@ class Exchange:
     def summary(self) -> str:
         c = self.counts
         morceaux = []
-        for cle, phrase in (("pull", tr("%d reçu(s)")),
-                            ("push", tr("%d envoyé(s)")),
-                            ("conflict", tr("%d changé(s) des deux côtés")),
-                            ("delete_local", tr("%d retiré(s), le Deluge ne les "
-                                                "a plus")),
-                            ("delete_card", tr("%d supprimé(s) de la carte")),
-                            ("copy_backup", tr("%d repris de la sauvegarde"))):
+        for cle, un, plusieurs in (
+                ("pull", N_("%d reçu"), N_("%d reçus")),
+                ("push", N_("%d envoyé"), N_("%d envoyés")),
+                ("conflict", N_("%d changé des deux côtés"),
+                 N_("%d changés des deux côtés")),
+                ("delete_local", N_("%d retiré, le Deluge ne l'a plus"),
+                 N_("%d retirés, le Deluge ne les a plus")),
+                ("delete_card", N_("%d supprimé de la carte"),
+                 N_("%d supprimés de la carte")),
+                ("copy_backup", N_("%d repris de la sauvegarde"),
+                 N_("%d repris de la sauvegarde"))):
             if c.get(cle):
-                morceaux.append(phrase % c[cle])
+                morceaux.append(counted(c[cle], un, plusieurs))
         if self.errors:
-            morceaux.append(tr("%d erreur(s)") % len(self.errors))
+            morceaux.append(counted(len(self.errors), N_("%d erreur"),
+                                    N_("%d erreurs")))
         if self.stopped:
             morceaux.append(tr("interrompue"))
         return ", ".join(morceaux) if morceaux else tr("rien à faire")
@@ -1153,14 +1176,20 @@ class BackupUpdate:
     def summary(self) -> str:
         morceaux = []
         if self.added:
-            morceaux.append(tr("%d ajoutés") % len(self.added))
+            morceaux.append(counted(len(self.added), N_("%d ajouté"),
+                                    N_("%d ajoutés")))
         if self.replaced:
-            morceaux.append(tr("%d remplacés (anciennes versions gardées)")
-                            % len(self.replaced))
+            morceaux.append(counted(
+                len(self.replaced),
+                N_("%d remplacé (ancienne version gardée)"),
+                N_("%d remplacés (anciennes versions gardées)")))
         if self.kept:
-            morceaux.append(tr("%d absents de la carte, gardés") % len(self.kept))
+            morceaux.append(counted(len(self.kept),
+                                    N_("%d absent de la carte, gardé"),
+                                    N_("%d absents de la carte, gardés")))
         if self.errors:
-            morceaux.append(tr("%d erreur(s)") % len(self.errors))
+            morceaux.append(counted(len(self.errors), N_("%d erreur"),
+                                    N_("%d erreurs")))
         return ", ".join(morceaux) if morceaux else tr("déjà à jour")
 
 

@@ -38,7 +38,7 @@ from PyQt6.QtWidgets import QMessageBox
 from ..core import cardsync
 from ..core.delugefiles import NOT_CONNECTED, STOPPED, FileError, cable_time
 from ..core.units import human_size
-from ..i18n import tr, untranslated
+from ..i18n import N_, counted, plural, tr, untranslated
 from . import tasks
 
 log = logging.getLogger(__name__)
@@ -134,6 +134,16 @@ class CardWork(QObject):
         lien = getattr(self.ctx, "link", None)
         return bool(lien is not None and getattr(lien, "running", False))
 
+    def _closed(self) -> bool:
+        """Le contexte est fermé : l'application s'en va, plus rien ne part.
+
+        Une synchronisation remise à plus tard — par un minuteur, par la fin
+        de la précédente — partait après l'arrêt des tâches : son fil
+        tournait encore quand tout se fermait (vu une fois sur huit à la
+        fin d'un essai ; à la sortie de l'application, un fil encore en
+        marche la fait tomber)."""
+        return bool(getattr(self.ctx, "closed", False))
+
     def pending_deletions(self) -> list[cardsync.Action]:
         plan = self.last_plan
         return list(plan.needs_consent) if plan is not None else []
@@ -146,7 +156,11 @@ class CardWork(QObject):
         if not self.pending:
             return ""
         octets = self.pending_bytes()
-        return (tr("%d fichier(s) attendent le Deluge (%s, %s par le câble)")
+        return (plural(len(self.pending),
+                       N_("%d fichier attend le Deluge (%s, %s par le "
+                          "câble)"),
+                       N_("%d fichiers attendent le Deluge (%s, %s par le "
+                          "câble)"))
                 % (len(self.pending), human_size(octets),
                    cable_time(write_bytes=octets)))
 
@@ -216,7 +230,7 @@ class CardWork(QObject):
 
     def on_card_written(self) -> None:
         """L'application vient d'écrire dans sa copie de travail."""
-        if not self.working_on_copy():
+        if self._closed() or not self.working_on_copy():
             return
         self.refresh_pending()
         if self.files() is not None \
@@ -243,6 +257,8 @@ class CardWork(QObject):
         fil de l'interface au démarrage, la fenêtre restait figée 0,3 s de
         plus (mesuré : 0,52 s sans lui, 0,84 s avec).
         """
+        if self._closed():
+            return
         self._generation += 1
         if not self.working_on_copy():
             if self.pending:
@@ -268,7 +284,7 @@ class CardWork(QObject):
         """Synchronise en arrière-plan. ``False`` si ce n'est pas possible
         maintenant (rien de branché, déjà en cours, machine qui joue)."""
         client = self.files()
-        if client is None or not self.has_work_copy():
+        if self._closed() or client is None or not self.has_work_copy():
             return False
         if self._busy or self._playing():
             self._pending = _plus_large(self._pending, raison or "attente")
@@ -326,18 +342,26 @@ class CardWork(QObject):
         envoyes = effet.done.get("push", 0) + effet.done.get("conflict", 0)
         morceaux = []
         if recus:
-            morceaux.append(tr("%d reçu(s)") % recus)
+            morceaux.append(counted(recus, N_("%d reçu"), N_("%d reçus")))
         if envoyes:
-            morceaux.append(tr("%d envoyé(s)") % envoyes)
+            morceaux.append(counted(envoyes, N_("%d envoyé"),
+                                    N_("%d envoyés")))
         if effet.renamed:
-            morceaux.append(tr("%d changé(s) des deux côtés : les deux "
-                               "versions sont gardées") % len(effet.renamed))
+            morceaux.append(counted(
+                len(effet.renamed),
+                N_("%d changé des deux côtés : les deux versions sont "
+                   "gardées"),
+                N_("%d changés des deux côtés : les deux versions sont "
+                   "gardées")))
         if plan.needs_consent:
-            morceaux.append(tr("%d suppression(s) à confirmer (Réglages)")
-                            % len(plan.needs_consent))
+            morceaux.append(counted(
+                len(plan.needs_consent),
+                N_("%d suppression à confirmer (Réglages)"),
+                N_("%d suppressions à confirmer (Réglages)")))
         if effet.errors:
-            morceaux.append(tr("%d erreur(s) — voir le journal")
-                            % len(effet.errors))
+            morceaux.append(counted(len(effet.errors),
+                                    N_("%d erreur — voir le journal"),
+                                    N_("%d erreurs — voir le journal")))
         return ((tr("Deluge synchronisé : %s") % ", ".join(morceaux))
                 if morceaux
                 else tr("Copie de travail à jour avec le Deluge."))
@@ -391,26 +415,40 @@ class CardWork(QObject):
         lignes = [tr("La copie de travail sera créée dans :"), "",
                   "    %s" % self.work_path(), ""]
         if reprises:
-            lignes.append(tr("•  %d fichiers repris de votre sauvegarde (%s, "
-                             "copie locale)")
+            lignes.append(plural(
+                len(reprises),
+                N_("•  %d fichier repris de votre sauvegarde (%s, copie "
+                   "locale)"),
+                N_("•  %d fichiers repris de votre sauvegarde (%s, copie "
+                   "locale)"))
                           % (len(reprises),
                              human_size(sum(a.size for a in reprises))))
         if cable:
             octets = sum(a.size for a in cable)
-            lignes.append(tr("•  %d fichiers reçus du Deluge par USB (%s, %s)")
+            lignes.append(plural(
+                len(cable),
+                N_("•  %d fichier reçu du Deluge par USB (%s, %s)"),
+                N_("•  %d fichiers reçus du Deluge par USB (%s, %s)"))
                           % (len(cable), human_size(octets),
                              cable_time(read_bytes=octets)))
         musique = plan.backup_music()
         autres = len(plan.backup_only) - len(musique)
         if musique:
-            lignes.append(tr("•  %d fichier(s) de musique dans votre "
-                             "sauvegarde mais pas sur la carte — proposés "
-                             "juste après") % len(musique))
+            lignes.append(counted(
+                len(musique),
+                N_("•  %d fichier de musique dans votre sauvegarde mais pas "
+                   "sur la carte — proposé juste après"),
+                N_("•  %d fichiers de musique dans votre sauvegarde mais "
+                   "pas sur la carte — proposés juste après")))
         if autres:
-            lignes.append(tr("•  %d autre(s) fichier(s) de la sauvegarde, "
-                             "absents de la carte (ancien firmware, anciens "
-                             "réglages) : laissés dans la sauvegarde")
-                          % autres)
+            lignes.append(counted(
+                autres,
+                N_("•  %d autre fichier de la sauvegarde, absent de la carte "
+                   "(ancien firmware, anciens réglages) : laissé dans la "
+                   "sauvegarde"),
+                N_("•  %d autres fichiers de la sauvegarde, absents de la "
+                   "carte (ancien firmware, anciens réglages) : laissés "
+                   "dans la sauvegarde")))
         lignes += ["", tr("Rien n'est écrit sur la carte, sauf la date des "
                           "fichiers que le Deluge a enregistrés : elle permet "
                           "de voir ce qu'il réécrira. Votre sauvegarde n'est "
@@ -426,7 +464,9 @@ class CardWork(QObject):
         if musique:
             noms = "\n".join("  •  %s" % r for r, _ in musique[:12])
             if len(musique) > 12:
-                noms += "\n  " + tr("… et %d autres") % (len(musique) - 12)
+                noms += "\n  " + counted(len(musique) - 12,
+                                         N_("… et %d autre"),
+                                         N_("… et %d autres"))
             if QMessageBox.question(
                     parent or self.window, tr("Dans la sauvegarde seulement"),
                     tr("Ces fichiers sont dans votre sauvegarde, pas sur la "
@@ -459,8 +499,12 @@ class CardWork(QObject):
                          "terminer."), 0)
             return
         if effet.errors:
-            self._say(tr("Copie de travail créée avec %d erreur(s) — voir le "
-                         "journal.") % len(effet.errors), 0)
+            self._say(counted(
+                len(effet.errors),
+                N_("Copie de travail créée avec %d erreur — voir le "
+                   "journal."),
+                N_("Copie de travail créée avec %d erreurs — voir le "
+                   "journal.")), 0)
         else:
             self._say(tr("Copie de travail créée : l'application travaille "
                          "désormais sur la carte du Deluge."), 10000)
@@ -490,7 +534,8 @@ class CardWork(QObject):
             return
         noms = "\n".join("  •  %s" % a.rel for a in attente[:12])
         if len(attente) > 12:
-            noms += "\n  " + tr("… et %d autres") % (len(attente) - 12)
+            noms += "\n  " + counted(len(attente) - 12, N_("… et %d autre"),
+                                     N_("… et %d autres"))
         if QMessageBox.question(
                 parent or self.window, tr("Supprimer aussi de la carte ?"),
                 tr("Ces fichiers ont été supprimés de la copie de travail :"
@@ -503,8 +548,8 @@ class CardWork(QObject):
         """Compare, hors du fil de l'interface, la sauvegarde à la carte : le
         tableau de bord dit ensuite ce qu'elle n'a pas encore."""
         sauvegarde = self.ctx.settings.card_backup_path()
-        if (self._backup_busy or sauvegarde is None or not sauvegarde.is_dir()
-                or not self.has_work_copy()):
+        if (self._closed() or self._backup_busy or sauvegarde is None
+                or not sauvegarde.is_dir() or not self.has_work_copy()):
             return
         self._backup_busy = True
         tasks.run_task(
@@ -560,12 +605,20 @@ class CardWork(QObject):
             return
         if QMessageBox.question(
                 parent or self.window, tr("Mettre à jour la sauvegarde"),
-                tr("Dans %s :\n\n•  %d fichiers ajoutés\n•  %d remplacés — "
-                   "l'ancienne version est gardée à côté\n•  %d que la carte "
-                   "n'a plus : gardés\n\n%s à copier. Rien n'est supprimé. "
-                   "Continuer ?") % (sauvegarde, len(plan.added),
-                                     len(plan.replaced), len(plan.kept),
-                                     human_size(plan.bytes))
+                tr("Dans %s :\n\n•  %s\n•  %s\n•  %s\n\n%s à copier. Rien "
+                   "n'est supprimé. Continuer ?") % (
+                    sauvegarde,
+                    counted(len(plan.added), N_("%d fichier ajouté"),
+                            N_("%d fichiers ajoutés")),
+                    counted(len(plan.replaced),
+                            N_("%d remplacé — l'ancienne version est gardée "
+                               "à côté"),
+                            N_("%d remplacés — l'ancienne version est "
+                               "gardée à côté")),
+                    counted(len(plan.kept),
+                            N_("%d que la carte n'a plus : gardé"),
+                            N_("%d que la carte n'a plus : gardés")),
+                    human_size(plan.bytes))
         ) != QMessageBox.StandardButton.Yes:
             return
         self._backup_busy = True

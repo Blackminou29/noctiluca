@@ -20,7 +20,6 @@ from PyQt6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
     QHBoxLayout,
-    QHeaderView,
     QLabel,
     QSplitter,
     QTableView,
@@ -31,10 +30,11 @@ from PyQt6.QtWidgets import (
 )
 
 from ...core.fixedpoint import to_display
-from ...i18n import N_, tr, tr_stored
+from ...i18n import N_, counted, tr, tr_stored
 from ..theme import PAD, PAD_GREEN, PAD_RED
 from ..widgets.common import (
     Card,
+    ColonnesPartagees,
     ElidedLabel,
     RowTableModel,
     SearchBar,
@@ -167,8 +167,11 @@ class KitsPage(Page):
         self._rows.setHorizontalHeaderLabels(
             [tr("Rangée"), tr("Échantillon"), tr("Présent"), tr("Volume"),
              tr("Decay"), tr("Polyphonie")])
-        self._rows.horizontalHeader().setSectionResizeMode(
-            1, QHeaderView.ResizeMode.Stretch)
+        # Les six colonnes se partagent la largeur, le nom de l'échantillon
+        # en tête. Cinq gardaient leurs 100 px d'office : à 980 px,
+        # « Decay » était coupé et « Polyphonie » hors du tableau.
+        self._rows_columns = ColonnesPartagees(self._rows,
+                                               (18, 34, 12, 12, 10, 14))
         self._rows.verticalHeader().setVisible(False)
         self._rows.setSelectionBehavior(
             QAbstractItemView.SelectionBehavior.SelectRows)
@@ -253,7 +256,7 @@ class KitsPage(Page):
                     self.guard(lambda *_a: self._on_kit_selected()))
         else:
             self._model.set_rows(rows)
-        self._count.setText(tr("%d kit(s)") % len(rows))
+        self._count.setText(counted(len(rows), N_("%d kit"), N_("%d kits")))
 
     def _on_kit_selected(self) -> None:
         if self._model is None or self._proxy is None:
@@ -331,12 +334,17 @@ class KitsPage(Page):
         total = len(kit.rows)
         if broken:
             self._summary.setText(
-                tr("%d rangée(s), dont %d sans échantillon jouable — ces "
-                   "pads resteront muets sur la machine.") % (total, broken))
+                counted(total, N_("%d rangée"), N_("%d rangées")) + ", "
+                + counted(broken,
+                          N_("dont %d sans échantillon jouable — ce pad "
+                             "restera muet sur la machine."),
+                          N_("dont %d sans échantillon jouable — ces pads "
+                             "resteront muets sur la machine.")))
             self._summary.setStyleSheet(f"color: {PAD_RED};")
         else:
             self._summary.setText(
-                tr("%d rangée(s), toutes jouables.") % total)
+                counted(total, N_("%d rangée, jouable."),
+                        N_("%d rangées, toutes jouables.")))
             self._summary.setStyleSheet(f"color: {PAD_GREEN};")
 
         self._load_beat()

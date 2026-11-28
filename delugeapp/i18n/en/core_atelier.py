@@ -23,7 +23,6 @@ TEXTS = {
     "la batterie n'a pas de kit : branchez la carte, ou choisissez un kit":
         "the drums have no kit: plug in the card, or choose a kit",
     "Style : %s, %s": "Style: %s, %s",
-    "%s : %d clip(s)": "%s: %d clip(s)",
     "morceau illisible": "unreadable song",
     "morceau": "song",
     "Section %d": "Section %d",
@@ -114,4 +113,7 @@ TEXTS = {
     "retours et le mastering.":
         "Staying on the computer: the EQ, the compression, the pump, the "
         "returns and the master.",
+    # Les messages comptés : le singulier et le pluriel.
+    "%s : %d clip": "%s: %d clip",
+    "%s : %d clips": "%s: %d clips",
 }

@@ -174,4 +174,6 @@ TEXTS = {
     "je ne corrige rien.":
         "%s: %d notes fall outside %s, but %s. It is a device, not a "
         "mistake: I correct nothing.",
+    # Les messages comptés : le singulier et le pluriel.
+    "%d seulement sort de %s": "only %d falls outside %s",
 }

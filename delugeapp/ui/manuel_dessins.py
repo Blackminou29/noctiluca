@@ -6,8 +6,8 @@ l'application reprend déjà (:mod:`.art`) :
 
 * **l'ouverture de partie** est celle du guide — le treillis à la couleur de
   la partie, le cartouche sombre au chiffre romain, la rangée de pads ;
-* **le pad de chapitre** est le pad allumé de la colonne de gauche, avec
-  l'icône de la page qu'il décrit ;
+* **le pad de chapitre** est l'onglet allumé de la page qu'il décrit, avec
+  son icône ;
 * **les figures** sont des schémas sur papier, comme celles du guide : des
   panneaux sombres, des pads, des numéros d'or.
 
@@ -41,7 +41,7 @@ from PyQt6.QtGui import (
 )
 
 from ..i18n import untranslated
-from . import art, icons
+from . import art, icons, spaces
 from .theme import (
     GOLD,
     GOLD_HI,
@@ -81,31 +81,6 @@ PAPIER = "#FAF8F4"
 #: Fond des ouvertures de partie (``PANEL`` du guide).
 FOND_OUVERTURE = "#1C1F26"
 CARTOUCHE = "#101319"
-
-#: Les douze pages, dans l'ordre de la colonne de gauche : l'accueil, ce qui
-#: crée, la bibliothèque, ce qui relie — le DAW et le hub MIDI —, puis la
-#: carte.
-ORDRE_PAGES = ("Dashboard", "Atelier", "Generator", "Toolbox", "Samples",
-               "Synths", "Kits", "Songs", "Daw", "Hub", "Health", "Settings")
-
-#: Les pages qui ouvrent un groupe de la colonne : Créer, Bibliothèque,
-#: Relier, La carte.
-GROUPES_PAGES = ("Atelier", "Samples", "Daw", "Health")
-
-#: L'icône de chaque page, celle de son pad dans la colonne de gauche.
-ICONES_PAGES = {"Dashboard": "home", "Samples": "samples",
-                "Synths": "synth", "Kits": "kit", "Songs": "song",
-                "Daw": "link", "Hub": "hub",
-                "Generator": "wand", "Atelier": "atelier", "Toolbox": "memo",
-                "Health": "health", "Settings": "settings"}
-
-#: La touche du raccourci de chaque page, après ``Ctrl+`` : les chiffres
-#: dans l'ordre de la colonne, la lettre du hub MIDI, la virgule des
-#: Réglages (``mainwindow._page_marks``).
-TOUCHES_PAGES = {"Dashboard": "1", "Atelier": "2", "Generator": "3",
-                 "Toolbox": "4", "Samples": "5", "Synths": "6", "Kits": "7",
-                 "Songs": "8", "Daw": "9", "Hub": "M", "Health": "0",
-                 "Settings": ","}
 
 #: Les couleurs des six étapes de l'atelier, celles de son ruban.
 COULEURS_ETAPES = STAGE_COLORS
@@ -458,160 +433,269 @@ def filet(couleur: str, largeur: float = 1000.0) -> QImage:
 # Figures
 # --------------------------------------------------------------------------- #
 
+def _icone(p: QPainter, rect: QRectF, nom: str, couleur: str) -> None:
+    """Une icône de l'application, à l'encre ``couleur``, dans ``rect``."""
+    cote = int(max(rect.width(), rect.height()) * ECHELLE)
+    pixmap = icons.icon(nom, couleur, cote).pixmap(cote, cote)
+    p.drawPixmap(rect, pixmap, QRectF(pixmap.rect()))
+
+
+def _barre_grise(p: QPainter, x: float, y: float, largeur: float,
+                 hauteur: float = 6.0, couleur: str = "#4A515E") -> None:
+    """Un texte qu'on ne lit pas : sa place, en gris."""
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(couleur))
+    p.drawRoundedRect(QRectF(x, y, largeur, hauteur), hauteur / 2.0,
+                      hauteur / 2.0)
+
+
+def _touches(p: QPainter, pastille: QRectF, couleurs: tuple) -> None:
+    """La pastille des touches d'un lecteur : écouter, arrêter — et, dans
+    l'atelier, la boucle. Chaque touche : ``(icône, couleur ou "")``, une
+    couleur vide pour une touche éteinte."""
+    _boite(p, pastille, "#0A0D12", "#2A3240", rayon=pastille.height() / 2.0)
+    cote = pastille.height() - 10.0
+    pas = (pastille.width() - 10.0) / float(len(couleurs))
+    for rang, (icone, couleur) in enumerate(couleurs):
+        centre = QPointF(pastille.left() + 5.0 + pas * (rang + 0.5),
+                         pastille.center().y())
+        touche = QRectF(centre.x() - cote / 2.0, centre.y() - cote / 2.0,
+                        cote, cote)
+        if couleur:
+            art.paint_pad(p, touche, couleur, glow=0.35, radius=cote / 2.0)
+            encre = lit_fill(couleur)[2]
+        else:
+            _boite(p, touche, "#1B212B", "#3A414D", rayon=cote / 2.0)
+            encre = PAD_WHITE
+        marge = cote * 0.27
+        _icone(p, touche.adjusted(marge, marge, -marge, -marge), icone, encre)
+
+
+def _ecran(p: QPainter, ecran: QRectF, petit: str = "",
+           grand: str = "") -> None:
+    """L'écran de la barre du haut. Sans texte, deux barres en tiennent
+    lieu."""
+    _boite(p, ecran, OLED_BG, OLED_EDGE, rayon=5)
+    if petit or grand:
+        _texte(p, ecran.left() + 10, ecran.top() + 4, petit,
+               _police(8.5, 700, 1.4), OLED_DIM, largeur=ecran.width() - 20)
+        _texte(p, ecran.left() + 10, ecran.top() + 17, grand,
+               _police(11.5, 800, 0.4), OLED_HI, largeur=ecran.width() - 20)
+        return
+    _barre_grise(p, ecran.left() + 10, ecran.top() + 7, 64, 4, OLED_DIM)
+    _barre_grise(p, ecran.left() + 10, ecran.top() + 16, 112, 8, "#FFFFFF")
+
+
+def _niveau(p: QPainter, x: float, y: float, voyants: int = 12,
+            allumes: int = 0) -> float:
+    """Le niveau de sortie : deux rangées de voyants, verts, puis ambre,
+    puis le rouge de la saturation. Rend sa largeur."""
+    pas = 6.0
+    p.setPen(Qt.PenStyle.NoPen)
+    for rangee in range(2):
+        for rang in range(voyants):
+            teinte = (PAD_GREEN if rang < voyants - 4
+                      else "#FF4D4D" if rang == voyants - 1 else PAD_AMBER)
+            couleur = QColor(teinte)
+            couleur.setAlphaF(1.0 if rang < allumes - rangee else 0.28)
+            p.setBrush(couleur)
+            p.drawRoundedRect(QRectF(x + rang * pas, y + rangee * 7.0, 4.0,
+                                     5.0), 1.0, 1.0)
+    return voyants * pas
+
+
+def _capsule(p: QPainter, capsule: QRectF, couleur: str, allume: bool,
+             mot: str = "", detail: str = "") -> None:
+    """La pastille du Deluge : un point, un mot, et ce qui attend la
+    carte. Sans mot, une barre en tient lieu."""
+    _boite(p, capsule, "#0E1218", "#2A3240", rayon=capsule.height() / 2.0)
+    cote = min(12.0, capsule.height() - 12.0)
+    point = QRectF(capsule.left() + 11, capsule.center().y() - cote / 2.0,
+                   cote, cote)
+    if allume:
+        art.paint_pad(p, point, couleur, glow=0.6, radius=cote / 2.0)
+    else:
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor("#5A6270"))
+        p.drawEllipse(point)
+    x = point.right() + 8
+    if not mot:
+        _barre_grise(p, x, capsule.center().y() - 3,
+                     capsule.right() - x - 12, 6,
+                     "#C8CDD5" if allume else "#5A6270")
+        return
+    police = _police(11.5, 600)
+    _texte(p, x, capsule.center().y() - QFontMetricsF(police).height() / 2.0,
+           mot, police, PAD_WHITE if allume else "#9AA2AE")
+    if detail:
+        x += QFontMetricsF(police).horizontalAdvance(mot) + 10
+        petite = _police(10.5, 600)
+        _texte(p, x,
+               capsule.center().y() - QFontMetricsF(petite).height() / 2.0,
+               detail, petite, PAD_AMBER)
+
+
+#: Les repères de la figure de la fenêtre, dans l'ordre de leurs numéros :
+#: le tableau du manuel en a autant de lignes, dans le même ordre.
+REPERES_FENETRE = ("colonne", "lecteur", "ecran", "niveau", "pastille",
+                   "aide", "menu", "filet", "en-tete", "etat",
+                   "interrupteur")
+#: La page que montre la figure de la fenêtre — les échantillons, dans
+#: l'espace « Sons » — et sa couleur.
+PAGE_FENETRE = "Samples"
+TEINTE_FENETRE = PAGE_COLORS[PAGE_FENETRE]
+
+
 def _fenetre(libelles: list[str]) -> QImage:
-    """La fenêtre principale et ses dix repères."""
+    """La fenêtre principale et ses onze repères : la colonne des cinq
+    espaces sur toute la hauteur, la barre du haut à sa droite — le nom, le
+    lecteur, l'écran, le niveau, la pastille, « ? », « ≡ » —, l'en-tête à
+    onglets, la page, la barre d'état."""
     largeur, hauteur = 1000.0, 600.0
+    teinte = TEINTE_FENETRE
+    espace = spaces.space_of(PAGE_FENETRE)
     with _Toile(largeur, hauteur) as (p, _t):
         cadre = QRectF(70, 40, 860, 520)
         _boite(p, cadre.adjusted(-2, -2, 2, 2), "#2A2E37", rayon=12)
         _boite(p, cadre, PANEL_LO, rayon=10)
 
-        # La barre du haut.
-        barre = QRectF(cadre.left(), cadre.top(), cadre.width(), 46)
+        # La barre d'état, sur toute la largeur.
+        etat = QRectF(cadre.left(), cadre.bottom() - 26, cadre.width(), 26)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor("#0E1218"))
+        p.drawRoundedRect(etat, 10, 10)
+        p.drawRect(QRectF(etat.left(), etat.top(), etat.width(), 12))
+        _barre_grise(p, etat.left() + 14, etat.top() + 10, 200)
+        _barre_grise(p, etat.right() - 100, etat.top() + 10, 84)
+        # L'interrupteur Simple / Avancé : la moitié du niveau choisi est
+        # allumée à la couleur de la façade.
+        bouton = QRectF(etat.right() - 190, etat.top() + 4, 74, 18)
+        _boite(p, bouton, "#151A22", "#333B48", rayon=9)
+        moitie = QRectF(bouton.center().x(), bouton.top() + 2,
+                        bouton.width() / 2.0 - 2, bouton.height() - 4)
+        _boite(p, moitie, GOLD, rayon=7)
+        _barre_grise(p, bouton.left() + 8, bouton.center().y() - 2, 22, 4)
+
+        # La colonne : l'emblème, cinq pads et leur nom, sur toute la
+        # hauteur.
+        colonne = QRectF(cadre.left(), cadre.top(), 56,
+                         etat.top() - cadre.top())
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor("#0E1218"))
+        p.drawRoundedRect(colonne, 10, 10)
+        p.drawRect(QRectF(colonne.left() + 20, colonne.top(),
+                          colonne.width() - 20, colonne.height()))
+        p.drawRect(QRectF(colonne.left(), colonne.top() + 20,
+                          colonne.width(), colonne.height() - 20))
+        logo = icons.app_icon(64).pixmap(64, 64)
+        p.drawPixmap(QRectF(colonne.center().x() - 15, colonne.top() + 9,
+                            30, 30), logo, QRectF(logo.rect()))
+        pads = {}
+        for rang, lieu in enumerate(spaces.SPACES):
+            dernier = rang == len(spaces.SPACES) - 1
+            y = (colonne.bottom() - 52 if dernier
+                 else colonne.top() + 56 + rang * 54)
+            cellule = QRectF(colonne.center().x() - 16, y, 32, 32)
+            pads[lieu.key] = cellule
+            if lieu is espace:
+                # La barre claire, à gauche du pad de l'espace affiché.
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QColor(PAD_WHITE))
+                p.drawRoundedRect(QRectF(colonne.left() + 2, y + 4, 3, 24),
+                                  1.5, 1.5)
+                _pad_icone(p, cellule, teinte, lieu.icon, 0.4)
+            else:
+                _icone(p, cellule.adjusted(7, 7, -7, -7), lieu.icon,
+                       "#7A828F")
+            _barre_grise(p, cellule.center().x() - 13, y + 37, 26, 4,
+                         "#C8CDD5" if lieu is espace else "#4A515E")
+
+        # La barre du haut, à droite de la colonne.
+        barre = QRectF(colonne.right(), cadre.top(),
+                       cadre.right() - colonne.right(), 46)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor("#0E1218"))
         p.drawRoundedRect(barre, 10, 10)
-        p.drawRect(QRectF(barre.left(), barre.top() + 20, barre.width(), 26))
-        logo = icons.app_icon(64).pixmap(64, 64)
-        p.drawPixmap(QRectF(barre.left() + 12, barre.top() + 9, 28, 28), logo,
-                     QRectF(logo.rect()))
-        _texte(p, barre.left() + 46, barre.top() + 12, "DELUGE",
-               _police(11, 900, 1.2), PAD_MAGENTA)
-        p.setPen(Qt.PenStyle.NoPen)
-        for rang in range(5):
-            p.setBrush(QColor("#3A414D"))
-            p.drawRoundedRect(QRectF(barre.left() + 130 + rang * 42,
-                                     barre.top() + 19, 30, 8), 3, 3)
-        ecran = QRectF(barre.left() + 380, barre.top() + 7, 190, 32)
-        _boite(p, ecran, OLED_BG, OLED_EDGE, rayon=5)
-        p.setBrush(QColor(OLED_DIM))
-        p.drawRoundedRect(QRectF(ecran.left() + 10, ecran.top() + 7, 70, 4),
-                          2, 2)
-        p.setBrush(QColor("#FFFFFF"))
-        p.drawRoundedRect(QRectF(ecran.left() + 10, ecran.top() + 16, 120,
-                                 8), 2, 2)
-        art.paint_pad(p, QRectF(barre.left() + 584, barre.top() + 15, 16, 16),
-                      PAD_GREEN, glow=0.5)
-        _boite(p, QRectF(barre.left() + 612, barre.top() + 10, 120, 26),
-               "#151A22", "#333B48", rayon=13)
-        # L'interrupteur Simple / Avancé : la moitié du niveau choisi est
-        # allumée à la couleur de la façade.
-        bouton = QRectF(barre.left() + 742, barre.top() + 10, 66, 26)
-        _boite(p, bouton, "#151A22", "#333B48", rayon=13)
-        moitie = QRectF(bouton.left() + 2, bouton.top() + 2,
-                        bouton.width() / 2.0 - 2, bouton.height() - 4)
-        p.save()
-        p.setClipRect(cadre)
-        art.paint_glow(p, moitie, GOLD, 0.30, spread=0.4)
-        p.restore()
-        _boite(p, moitie, GOLD, rayon=11)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor("#4A515E"))
-        p.drawRoundedRect(QRectF(bouton.center().x() + 7,
-                                 bouton.center().y() - 2, 18, 4), 2, 2)
-        lecture = QRectF(barre.left() + 820, barre.top() + 9, 28, 28)
-        _boite(p, lecture, "#1B212B", "#3A414D", rayon=14)
-        p.setBrush(QColor(PAD_WHITE))
-        p.setPen(Qt.PenStyle.NoPen)
-        triangle = QPainterPath(QPointF(lecture.left() + 11,
-                                        lecture.top() + 8))
-        triangle.lineTo(lecture.left() + 20, lecture.center().y())
-        triangle.lineTo(lecture.left() + 11, lecture.bottom() - 8)
-        triangle.closeSubpath()
-        p.drawPath(triangle)
+        p.drawRect(QRectF(barre.left(), barre.top(), barre.width() - 20,
+                          barre.height()))
+        p.drawRect(QRectF(barre.left(), barre.top() + 20, barre.width(),
+                          barre.height() - 20))
+        _texte(p, barre.left() + 16, barre.top() + 15, "NOCTILUCA",
+               _police(10.5, 900, 2.2), PAD_MAGENTA)
+        lecteur = QRectF(barre.left() + 138, barre.top() + 8, 70, 30)
+        _touches(p, lecteur, (("play", PAD_GREEN), ("stop", "")))
+        ecran = QRectF(lecteur.right() + 12, barre.top() + 8, 216, 30)
+        _ecran(p, ecran)
+        x_niveau = barre.right() - 300
+        _niveau(p, x_niveau, barre.top() + 15, allumes=7)
+        pastille = QRectF(barre.right() - 208, barre.top() + 10, 112, 26)
+        _capsule(p, pastille, PAD_GREEN, True)
+        aide = QRectF(barre.right() - 84, barre.top() + 11, 24, 24)
+        menu = QRectF(barre.right() - 48, barre.top() + 11, 24, 24)
+        for pad, icone in ((aide, "help"), (menu, "menu")):
+            _boite(p, pad, "#1B212B", "#333B48", rayon=7)
+            _icone(p, pad.adjusted(5, 5, -5, -5), icone, "#C8CDD5")
 
         # Le filet lumineux, à la couleur de la page affichée.
-        teinte = PAGE_COLORS["Samples"]
-        p.setBrush(QColor(teinte))
-        p.drawRect(QRectF(cadre.left(), barre.bottom(), cadre.width(), 3))
-
-        # La colonne de pads.
-        colonne = QRectF(cadre.left(), barre.bottom() + 3, 150,
-                         cadre.bottom() - barre.bottom() - 3 - 26)
-        p.setBrush(QColor("#0E1218"))
-        p.drawRect(colonne)
-        # Douze pads et quatre titres dans 445 points : un pas de 31, des
-        # titres de 12 — à 36 et 16, les Réglages sortaient de la fenêtre.
-        pas_pad, pas_titre = 31, 12
-        groupes = 0
-        for rang, cle in enumerate(ORDRE_PAGES):
-            if cle in GROUPES_PAGES:
-                # Le titre du groupe, en petites capitales, et son filet.
-                groupes += 1
-                y_titre = (colonne.top() + 7 + rang * pas_pad
-                           + (groupes - 1) * pas_titre)
-                p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(QColor("#5A6270"))
-                p.drawRoundedRect(QRectF(colonne.left() + 12, y_titre + 2,
-                                         38, 4), 2, 2)
-                p.setPen(_crayon(GOLD, 1.0, 0.45))
-                p.drawLine(QPointF(colonne.left() + 56, y_titre + 4),
-                           QPointF(colonne.right() - 10, y_titre + 4))
-            y = colonne.top() + 8 + rang * pas_pad + groupes * pas_titre
-            cellule = QRectF(colonne.left() + 12, y, 24, 24)
-            couleur = PAGE_COLORS[cle]
-            if cle == "Samples":
-                _boite(p, QRectF(colonne.left() + 6, y - 3, 138, 30),
-                       "#1B212B", rayon=8)
-                _pad_icone(p, cellule, couleur, ICONES_PAGES[cle], 0.4)
-            else:
-                art.paint_off_pad(p, cellule, diode=False)
-                p.setPen(_crayon(couleur, 1.4, 0.8))
-                p.setBrush(Qt.BrushStyle.NoBrush)
-                p.drawRoundedRect(cellule.adjusted(1, 1, -1, -1), 5, 5)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor("#C8CDD5" if cle == "Samples" else "#4A515E"))
-            p.drawRoundedRect(QRectF(colonne.left() + 48, y + 8, 64, 8), 3, 3)
-            if TOUCHES_PAGES[cle] != ",":
-                _texte(p, colonne.left() + 136, y + 4, TOUCHES_PAGES[cle],
-                       _police(8, 700), "#5A6270", "droite")
-
-        # L'en-tête de la page : son treillis, son pad, son titre.
-        zone = QRectF(colonne.right() + 16, barre.bottom() + 16,
-                      cadre.right() - colonne.right() - 32, 70)
-        treillis = art.circuit(int(zone.width()), int(zone.height()), teinte,
-                               seed=art.seed_of("Samples"), density=0.42)
-        p.drawPixmap(zone, treillis, QRectF(treillis.rect()))
-        _pad_icone(p, QRectF(zone.left() + 4, zone.top() + 14, 34, 34),
-                   teinte, "samples", 0.45)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(PAD_WHITE))
-        p.drawRoundedRect(QRectF(zone.left() + 50, zone.top() + 18, 150, 12),
-                          3, 3)
-        p.setBrush(QColor("#5A6270"))
-        p.drawRoundedRect(QRectF(zone.left() + 50, zone.top() + 38, 210, 7),
-                          3, 3)
-        actions = QRectF(zone.left(), zone.bottom() + 8, zone.width(), 26)
-        for rang in range(6):
-            x = actions.left() + rang * 84
-            if rang == 0:
-                art.paint_glow(p, QRectF(x, actions.top(), 76, 24), teinte,
-                               0.3)
-                _boite(p, QRectF(x, actions.top(), 76, 24), teinte, rayon=6)
-            else:
-                _boite(p, QRectF(x, actions.top(), 76, 24), "#1B212B",
-                       "#333B48", rayon=6)
+        p.setBrush(QColor(teinte))
+        p.drawRect(QRectF(barre.left(), barre.bottom(), barre.width(), 2.5))
 
-        # Les panneaux de la page.
-        corps = QRectF(zone.left(), actions.bottom() + 12, zone.width(),
-                       colonne.bottom() - actions.bottom() - 24)
+        # L'en-tête de la page : les onglets de son espace, sa phrase, ses
+        # actions.
+        zone = QRectF(colonne.right() + 16, barre.bottom() + 14,
+                      cadre.right() - colonne.right() - 32, 30)
+        x = zone.left()
+        for cle in espace.pages:
+            couleur = PAGE_COLORS[cle]
+            onglet = QRectF(x, zone.top(), 78 if cle == PAGE_FENETRE else 62,
+                            zone.height())
+            if cle == PAGE_FENETRE:
+                art.paint_glow(p, onglet, couleur, 0.28)
+                _boite(p, onglet, couleur, rayon=8)
+                encre = lit_fill(couleur)[2]
+            else:
+                _boite(p, onglet, "#151A22", couleur, rayon=8, largeur=1.2)
+                encre = couleur
+            _icone(p, QRectF(onglet.left() + 8, onglet.center().y() - 7, 14,
+                             14), spaces.PAGES[cle].icon, encre)
+            _barre_grise(p, onglet.left() + 28, onglet.center().y() - 3,
+                         onglet.width() - 38, 6,
+                         encre if cle == PAGE_FENETRE else "#8A93A0")
+            x = onglet.right() + 8
+        _barre_grise(p, x + 8, zone.center().y() - 3, 120, 6, "#5A6270")
+        for rang in range(4):
+            action = QRectF(zone.right() - 76 - rang * 66,
+                            zone.top() + 2, 60 if rang else 76, 26)
+            if rang == 3:
+                art.paint_glow(p, action, teinte, 0.3)
+                _boite(p, action, teinte, rayon=7)
+            else:
+                _boite(p, action, "#1B212B", "#333B48", rayon=7)
+
+        # Les surfaces de la page : une liste, un aperçu, une forme d'onde.
+        corps = QRectF(zone.left(), zone.bottom() + 16, zone.width(),
+                       etat.top() - zone.bottom() - 30)
         gauche = QRectF(corps.left(), corps.top(), 150, corps.height())
-        droite = QRectF(gauche.right() + 10, corps.top(),
-                        corps.width() - 160, corps.height() * 0.56)
-        bas = QRectF(droite.left(), droite.bottom() + 10, droite.width(),
-                     corps.bottom() - droite.bottom() - 10)
-        for panneau in (gauche, droite, bas):
-            _boite(p, panneau, PANEL, "#2A3240", rayon=8)
-        for rang in range(7):
-            y = droite.top() + 12 + rang * 20
+        droite = QRectF(gauche.right() + 12, corps.top(),
+                        corps.width() - 162, corps.height() * 0.58)
+        bas = QRectF(droite.left(), droite.bottom() + 12, droite.width(),
+                     corps.bottom() - droite.bottom() - 12)
+        for surface in (gauche, droite, bas):
+            art.paint_surface(p, surface, PANEL, radius=10)
+        for rang in range(9):
+            y = droite.top() + 14 + rang * 20
             if y + 8 > droite.bottom():
                 break
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(teinte if rang == 2 else "#3A414D"))
-            p.drawRoundedRect(QRectF(droite.left() + 12, y, 8, 8), 2, 2)
-            p.setBrush(QColor("#4A515E"))
-            p.drawRoundedRect(QRectF(droite.left() + 28, y + 1,
-                                     120 + (rang * 37) % 90, 6), 3, 3)
+            p.drawRoundedRect(QRectF(droite.left() + 14, y, 8, 8), 2, 2)
+            _barre_grise(p, droite.left() + 30, y + 1,
+                         120 + (rang * 37) % 90)
+        for rang in range(8):
+            _barre_grise(p, gauche.left() + 14,
+                         gauche.top() + 16 + rang * 22,
+                         70 + (rang * 29) % 50)
         onde = QPainterPath(QPointF(bas.left() + 14, bas.center().y()))
         for i in range(1, 160):
             x = bas.left() + 14 + i * (bas.width() - 28) / 159.0
@@ -621,52 +705,87 @@ def _fenetre(libelles: list[str]) -> QImage:
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawPath(onde)
 
-        # La barre d'état.
-        etat = QRectF(cadre.left(), cadre.bottom() - 26, cadre.width(), 26)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor("#0E1218"))
-        p.drawRoundedRect(etat, 10, 10)
-        p.drawRect(QRectF(etat.left(), etat.top(), etat.width(), 12))
-        p.setBrush(QColor("#4A515E"))
-        p.drawRoundedRect(QRectF(etat.left() + 14, etat.top() + 10, 180, 6),
-                          3, 3)
-        p.drawRoundedRect(QRectF(etat.right() - 110, etat.top() + 10, 90, 6),
-                          3, 3)
-
-        # Les repères.
-        reperes = (
-            (1, (colonne.left() + 25, colonne.top() + 160), (40, 260)),
-            (2, (barre.left() + 175, barre.top() + 23), (245, 18)),
-            (3, (ecran.center().x(), ecran.top()), (ecran.center().x(), 18)),
-            (4, (barre.left() + 592, barre.top() + 15), (662, 18)),
-            (5, (barre.left() + 672, barre.top() + 10), (720, 18)),
-            (6, (bouton.center().x(), bouton.top()), (bouton.center().x(),
-                                                       18)),
-            (7, (lecture.right(), lecture.center().y()), (958, 63)),
-            (8, (cadre.right() - 40, barre.bottom() + 1.5), (958, 120)),
-            (9, (zone.right() - 30, zone.top() + 30), (958, 190)),
-            (10, (etat.right() - 60, etat.center().y()), (958, 548)),
-        )
-        for nombre, cible, pastille in reperes:
-            _repere(p, nombre, cible, pastille)
+        # Les repères : ce que chacun désigne, et où se pose son numéro.
+        sons = pads[espace.key]
+        cibles = {
+            "colonne": ((sons.left() + 2, sons.center().y()),
+                        (36, sons.center().y())),
+            "lecteur": ((lecteur.center().x(), lecteur.top()),
+                        (lecteur.center().x(), 18)),
+            "ecran": ((ecran.center().x(), ecran.top()),
+                      (ecran.center().x(), 18)),
+            "niveau": ((x_niveau + 36, barre.top() + 15),
+                       (x_niveau + 36, 18)),
+            "pastille": ((pastille.center().x(), pastille.top()),
+                         (pastille.center().x(), 18)),
+            "aide": ((aide.center().x(), aide.top()),
+                     (aide.center().x() - 6, 18)),
+            "menu": ((menu.center().x(), menu.top()),
+                     (menu.center().x() + 14, 18)),
+            "filet": ((cadre.right() - 30, barre.bottom() + 1.2),
+                      (958, 110)),
+            "en-tete": ((zone.right() - 20, zone.center().y()), (958, 160)),
+            "etat": ((etat.left() + 110, etat.center().y()), (110, 582)),
+            "interrupteur": ((bouton.center().x(), bouton.bottom()),
+                             (bouton.center().x(), 582)),
+        }
+        for nombre, nom in enumerate(REPERES_FENETRE, start=1):
+            _repere(p, nombre, *cibles[nom])
     return _t.image
 
 
-def _pages(libelles: list[str]) -> QImage:
-    """Les douze pages, chacune à la couleur de son pad, et leur raccourci :
-    ``Ctrl+1`` à ``Ctrl+0``, ``Ctrl+M`` pour le hub MIDI, ``Ctrl+,`` pour
-    les Réglages."""
-    largeur, hauteur = 1000.0, 200.0
+#: Le raccourci propre à une page, en plus de celui de son onglet.
+RACCOURCIS_PAGES = {"Generator": "Ctrl+G", "Hub": "Ctrl+M",
+                    "Settings": "Ctrl+,"}
+
+
+def _espaces(libelles: list[str]) -> QImage:
+    """Les cinq espaces et leurs pages : le pad de la colonne, son nom et
+    son raccourci ; dessous, un onglet par page, à sa couleur. Les libellés
+    suivent ``spaces.SPACES`` : le nom de l'espace, puis celui de chacune de
+    ses pages."""
+    largeur, hauteur = 1000.0, 262.0
     with _Toile(largeur, hauteur) as (p, _t):
-        pas = largeur / float(len(ORDRE_PAGES))
-        for rang, cle in enumerate(ORDRE_PAGES):
-            cx = pas * rang + pas / 2.0
-            cellule = QRectF(cx - 26, 22, 52, 52)
-            _pad_icone(p, cellule, PAGE_COLORS[cle], ICONES_PAGES[cle], 0.42)
-            _texte(p, cx, 92, _libelle(libelles, rang), _police(12, 700),
-                   ENCRE, "centre", pas - 4, 2)
-            _texte(p, cx, 158, "Ctrl+" + TOUCHES_PAGES[cle],
-                   _police(11.5, 600), ENCRE_DOUCE, "centre")
+        pages = sum(len(lieu.pages) for lieu in spaces.SPACES)
+        ecart = 22.0
+        pas = (largeur - 16.0 - ecart * (len(spaces.SPACES) - 1)) / pages
+        x, rang = 8.0, 0
+        for numero, lieu in enumerate(spaces.SPACES, start=1):
+            etendue = pas * len(lieu.pages)
+            centre = x + etendue / 2.0
+            couleur = PAGE_COLORS[lieu.pages[0]]
+            _pad_icone(p, QRectF(centre - 22, 12, 44, 44), couleur,
+                       lieu.icon, 0.42)
+            _texte(p, centre, 62, _libelle(libelles, rang),
+                   _police(TITRE_FIG, 800), ENCRE, "centre")
+            _texte(p, centre, 84, "Ctrl+%d" % numero, _police(11.5, 600),
+                   ENCRE_DOUCE, "centre")
+            rang += 1
+            # Le filet qui réunit les pages de l'espace.
+            p.setPen(_crayon(GOLD, 1.2, 0.7))
+            p.drawLine(QPointF(x + 10, 112), QPointF(x + etendue - 10, 112))
+            p.drawLine(QPointF(centre, 104), QPointF(centre, 112))
+            for place, cle in enumerate(lieu.pages):
+                cx = x + pas * (place + 0.5)
+                p.setPen(_crayon(GOLD, 1.2, 0.7))
+                p.drawLine(QPointF(cx, 112), QPointF(cx, 122))
+                _pad_icone(p, QRectF(cx - 17, 126, 34, 34),
+                           PAGE_COLORS[cle], spaces.PAGES[cle].icon, 0.3)
+                # En quinconce : « Échantillons » déborde de sa case et
+                # recouvrait « Générateur ».
+                _texte(p, cx, 168 + (place % 2) * 19,
+                       _libelle(libelles, rang), _police(12, 700), ENCRE,
+                       "centre")
+                touches = []
+                if len(lieu.pages) > 1:
+                    touches.append("Alt+%d" % (place + 1))
+                if cle in RACCOURCIS_PAGES:
+                    touches.append(RACCOURCIS_PAGES[cle])
+                for ligne, touche in enumerate(touches):
+                    _texte(p, cx, 214 + ligne * 18, touche,
+                           _police(11.5, 600), ENCRE_DOUCE, "centre")
+                rang += 1
+            x += etendue + ecart
     return _t.image
 
 
@@ -781,26 +900,29 @@ def _plan(libelles: list[str]) -> QImage:
 
 
 def _pastille(libelles: list[str]) -> QImage:
-    """Les trois états de la pastille « Deluge » de la barre du haut."""
-    largeur, hauteur = 1000.0, 175.0
+    """Les trois états de la pastille du Deluge, dans la barre du haut : un
+    point et un mot — et, quand on travaille sur la copie de la carte, ce
+    qui attend. Par état : le mot de la pastille, son nom, ce qu'il veut
+    dire ; le dixième libellé est ce qui attend, écrit après le mot de la
+    pastille verte."""
+    largeur, hauteur = 1000.0, 150.0
     etats = ((GREY, False), (GOLD, True), (PAD_GREEN, True))
     with _Toile(largeur, hauteur) as (p, _t):
         pas = largeur / 3.0
         for rang, (couleur, allume) in enumerate(etats):
             cx = pas * rang + pas / 2.0
-            puce_ = QRectF(cx - 70, 22, 140, 40)
-            _boite(p, puce_, "#0E1218", "#2A3240", rayon=20)
-            led = QRectF(puce_.left() + 14, puce_.top() + 12, 16, 16)
-            if allume:
-                art.paint_pad(p, led, couleur, glow=0.6, radius=8)
-            else:
-                art.paint_off_pad(p, led, diode=False, radius=8)
-            _texte(p, puce_.left() + 40, puce_.top() + 11, "DELUGE",
-                   _police(10, 800, 1.4),
-                   PAD_WHITE if allume else "#7A828F")
-            _texte(p, cx, 74, _libelle(libelles, rang * 2),
+            mot = _libelle(libelles, rang * 3)
+            detail = _libelle(libelles, 9) if rang == 2 else ""
+            police = _police(11.5, 600)
+            large = 46.0 + QFontMetricsF(police).horizontalAdvance(mot)
+            if detail:
+                large += 10.0 + QFontMetricsF(
+                    _police(10.5, 600)).horizontalAdvance(detail)
+            _capsule(p, QRectF(cx - large / 2.0, 20, large, 34), couleur,
+                     allume, mot, detail)
+            _texte(p, cx, 72, _libelle(libelles, rang * 3 + 1),
                    _police(TITRE_FIG, 800), ENCRE, "centre", pas - 20)
-            _texte(p, cx, 102, _libelle(libelles, rang * 2 + 1),
+            _texte(p, cx, 100, _libelle(libelles, rang * 3 + 2),
                    _police(TEXTE_FIG), ENCRE_DOUCE, "centre", pas - 30, 3)
     return _t.image
 
@@ -1137,6 +1259,68 @@ def _ecrans(libelles: list[str]) -> QImage:
     return _t.image
 
 
+def _lecteur(libelles: list[str]) -> QImage:
+    """Les deux lecteurs de la barre du haut : celui d'une page — écouter,
+    arrêter, l'écran de la carte — et celui de l'atelier, avec la boucle,
+    l'écran du morceau, ses trois afficheurs, défaire et refaire, le menu
+    du morceau.
+
+    Libellés : pour la page, son titre, ce qu'il fait, les deux lignes de
+    l'écran ; pour l'atelier, de même, puis le nom des trois afficheurs,
+    celui du menu, et le ton que le guide entend."""
+    largeur, hauteur = 1000.0, 276.0
+    lib = lambda rang: _libelle(libelles, rang)   # noqa: E731 - lisibilité
+    with _Toile(largeur, hauteur) as (p, _t):
+        for rangee, haut in enumerate((8.0, 144.0)):
+            base = rangee * 4
+            _texte(p, 8, haut, lib(base), _police(TITRE_FIG, 800), ENCRE)
+            _texte(p, 8, haut + 24, lib(base + 1), _police(TEXTE_FIG),
+                   ENCRE_DOUCE, largeur=980, lignes=2)
+            barre = QRectF(8, haut + 70, 984, 54)
+            _boite(p, barre, "#0E1218", rayon=10)
+            touches = [("play", PAD_GREEN), ("stop", "")]
+            if rangee:
+                touches.append(("loop", PAD_AMBER))
+            pastille = QRectF(barre.left() + 12, barre.top() + 9,
+                              20 + 34 * len(touches), 36)
+            _touches(p, pastille, tuple(touches))
+            ecran = QRectF(pastille.right() + 12, barre.top() + 9, 300, 36)
+            _ecran(p, ecran, lib(base + 2), lib(base + 3))
+            if not rangee:
+                continue
+            # Les trois afficheurs : la valeur, et son nom dessous.
+            x = ecran.right() + 18
+            for valeur, nom in (("100", lib(8)), (lib(12), lib(9)),
+                                ("1.2.3", lib(10))):
+                police = _police(11.5, 800)
+                petite = _police(7.5, 700, 1.2)
+                large = max(QFontMetricsF(police).horizontalAdvance(valeur),
+                            QFontMetricsF(petite).horizontalAdvance(nom))
+                _texte(p, x, barre.top() + 11, valeur, police, PAD_WHITE)
+                _texte(p, x, barre.top() + 31, nom, petite, "#7A828F")
+                x += large + 18
+            # À droite : défaire, refaire, puis le menu du morceau.
+            police = _police(11.5, 600)
+            large = QFontMetricsF(police).horizontalAdvance(lib(11)) + 40
+            menu = QRectF(barre.right() - large - 12, barre.top() + 12,
+                          large, 30)
+            _boite(p, menu, "#1B212B", "#333B48", rayon=8)
+            _texte(p, menu.left() + 12,
+                   menu.center().y() - QFontMetricsF(police).height() / 2.0,
+                   lib(11), police, PAD_WHITE)
+            p.setPen(_crayon("#C8CDD5", 1.4))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            pointe = QPointF(menu.right() - 14, menu.center().y() + 2)
+            p.drawLine(QPointF(pointe.x() - 4, pointe.y() - 4), pointe)
+            p.drawLine(pointe, QPointF(pointe.x() + 4, pointe.y() - 4))
+            for rang, icone in enumerate(("redo", "undo")):
+                touche = QRectF(menu.left() - 36 - rang * 32,
+                                barre.top() + 14, 26, 26)
+                _boite(p, touche, "#1B212B", "#333B48", rayon=7)
+                _icone(p, touche.adjusted(6, 6, -6, -6), icone, "#C8CDD5")
+    return _t.image
+
+
 def _boucle(libelles: list[str]) -> QImage:
     """Une boucle découpée : les coupes sur l'onde, un pad par tranche."""
     largeur, hauteur = 1000.0, 250.0
@@ -1356,10 +1540,11 @@ def _console(libelles: list[str]) -> QImage:
 #: Les figures, et combien de libellés chacune attend.
 FIGURES: dict[str, tuple[Callable[[list[str]], QImage], int]] = {
     "fenetre": (_fenetre, 0),
-    "pages": (_pages, 12),
+    "espaces": (_espaces, len(spaces.SPACES) + len(spaces.PAGES)),
+    "lecteur": (_lecteur, 13),
     "flux": (_flux, 10),
     "plan": (_plan, 8),
-    "pastille": (_pastille, 6),
+    "pastille": (_pastille, 10),
     "sante": (_sante, 8),
     "echantillons": (_echantillons, 10),
     "generateur": (_generateur, 8),

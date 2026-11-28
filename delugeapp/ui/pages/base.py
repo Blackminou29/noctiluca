@@ -24,16 +24,13 @@ import unicodedata
 from typing import Any, Callable
 
 from PyQt6.QtCore import (
-    QEasingCurve,
     QEvent,
     QObject,
-    QPointF,
     QRectF,
     Qt,
-    QVariantAnimation,
     pyqtSignal,
 )
-from PyQt6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen
+from PyQt6.QtGui import QColor, QLinearGradient, QPainter
 from PyQt6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -47,23 +44,21 @@ from PyQt6.QtWidgets import (
 
 from ...config import AppContext
 from ...i18n import N_, tr
-from .. import art, icons, tasks
+from .. import icons, spaces, tasks
 from ..theme import (
     BORDER_SOFT,
-    CARD_TOP,
     GOLD,
     GREY_LIGHT,
     PAD_WHITE,
     PANEL,
-    PANEL_LO,
     TEXT_MUTED,
     _rgb,
     accent_qss,
     lit_fill,
-    mix,
     page_color,
 )
-from ..widgets.common import EmptyState, LitPad, glow
+from ..widgets.chrome import TabPad
+from ..widgets.common import EmptyState, glow
 
 log = logging.getLogger(__name__)
 
@@ -148,6 +143,10 @@ class Page(QWidget):
     #: Un morceau vient d'être écrit dans SONGS (chemin relatif) : les
     #: autres pages — Morceaux, tableau de bord — doivent se rafraîchir.
     songWritten = pyqtSignal(str)
+    #: Demande d'aller à une autre page (``Samples``, ``Health#Doublons``) —
+    #: un onglet de l'en-tête, un raccourci de la page : la fenêtre la
+    #: montre.
+    navigateRequested = pyqtSignal(str)
 
     #: Titre affiché dans la navigation — en français, traduit à
     #: l'affichage (``tr(self.TITLE)``).
@@ -445,21 +444,37 @@ class Page(QWidget):
 
     @property
     def color(self) -> str:
-        """Couleur de la page, la même que dans la barre latérale."""
+        """Couleur de la page, la même que sur son onglet et sur le pad de
+        son espace."""
         return page_color(self.key)
 
     def header(self, title: str,
                subtitle: str = "") -> tuple[QWidget, QHBoxLayout]:
-        """En-tête de la page, déjà teinté à sa couleur et à son icône.
+        """En-tête de la page : les onglets de son espace, à leurs
+        couleurs, et la barre d'actions.
 
-        Les neuf pages appelaient ``page_header`` sans couleur et se
-        ressemblaient donc toutes. Passer par la page évite d'avoir à répéter
-        la teinte à chaque appel — et d'oublier de la mettre à jour.
+        Passer par la page évite d'avoir à répéter sa teinte et sa clé à
+        chaque appel. Un onglet cliqué demande sa page
+        (:attr:`navigateRequested`).
         """
         host, actions = page_header(title, subtitle, self.color, self.ICON,
-                                    seed=art.seed_of(self.key))
+                                    key=self.key)
+        host.tabClicked.connect(self.navigateRequested.emit)
         self._hero = host
         return host, actions
+
+    def top_deck(self) -> QWidget | None:
+        """Le lecteur que la page offre à la barre du haut de la fenêtre,
+        qui le montre à la place du lecteur commun tant que la page est
+        affichée — ou rien : la page n'en a pas. L'atelier y met sa barre
+        du morceau."""
+        return None
+
+    def output_reading(self) -> str:
+        """Ce que la page sait du niveau de ce qu'elle joue, pour la barre
+        du haut, qui l'écrit à côté de ses voyants — ou rien. L'atelier y
+        dit le niveau court de son moteur (« -16,8 LUFS »)."""
+        return ""
 
     def focus_on(self, hint: str) -> None:
         """Place la page sur la partie désignée par ``hint``.
@@ -646,7 +661,9 @@ class Page(QWidget):
 
 
 class _ActionsCompactes(QObject):
-    """Réduit les boutons à leur icône quand la barre ne tient plus.
+    """Fait tenir l'en-tête dans sa largeur : la phrase s'efface, puis les
+    boutons se réduisent à leur icône, puis les onglets qu'on ne regarde
+    pas.
 
     Le texte n'est pas perdu : il revient dès que la fenêtre s'élargit, et
     l'infobulle le dit de toute façon — chaque commande s'explique
@@ -686,11 +703,32 @@ class _ActionsCompactes(QObject):
                 sortie.append(widget)
         return sortie
 
+    @staticmethod
+    def choisir(dispo: float, gauches, actions) -> tuple[int, int]:
+        """Ce qui tient dans ``dispo`` pixels : ``(densité des onglets,
+        état des actions)``.
+
+        ``gauches`` : la largeur des onglets à leurs trois densités (avec
+        la phrase, sans elle, réduits à leurs icônes) ; ``actions`` : celle
+        de la barre à ses trois états (tous les libellés, celui du bouton
+        principal, aucun). La phrase cède d'abord, puis les libellés — le
+        principal en dernier —, puis les noms des onglets.
+        """
+        for densite, etat in ((0, 0), (1, 0), (1, 1), (1, 2), (2, 2)):
+            if gauches[densite] + actions[etat] <= dispo:
+                return densite, etat
+        return 2, 2
+
+    def _gauches(self) -> list[int]:
+        """La largeur de ce qui précède les actions, à ses trois densités."""
+        largeur = getattr(self._host, "left_width", None)
+        if callable(largeur):
+            return [largeur(0), largeur(1), largeur(2)]
+        return [self._titre.sizeHint().width()] * 3
+
     def ajuster(self) -> None:
         try:
             boutons = self._boutons()
-            if not boutons:
-                return
             for bouton in boutons:
                 if id(bouton) not in self._textes:
                     self._textes[id(bouton)] = bouton.text()
@@ -708,9 +746,8 @@ class _ActionsCompactes(QObject):
                 bords = disposition.contentsMargins()
                 marges = (bords.left() + bords.right()
                           + 2 * disposition.spacing())
-            dispo = (self._host.width() - marges
-                     - self._titre.sizeHint().width() - 24)
-            marge = self._actions.spacing() * (len(boutons) - 1)
+            dispo = self._host.width() - marges - 24
+            marge = self._actions.spacing() * max(0, len(boutons) - 1)
 
             # Trois états, du plus bavard au plus serré. L'action
             # **principale** garde son nom le plus longtemps possible :
@@ -721,14 +758,15 @@ class _ActionsCompactes(QObject):
                 self._largeur_depliee(b) if self._est_principal(b)
                 else self._largeur_repliee(b)
                 for b in boutons) + marge
+            aucun = sum(self._largeur_repliee(b) for b in boutons) + marge
 
-            if tout <= dispo:
-                etat = 0                  # tout le monde parle
-            elif sauf_principal <= dispo:
-                etat = 1                  # seul le principal parle
-            else:
-                etat = 2                  # que des icônes
-            if etat != self._compact or self._incoherent(boutons, etat):
+            densite, etat = self.choisir(
+                dispo, self._gauches(), [tout, sauf_principal, aucun])
+            densifier = getattr(self._host, "set_density", None)
+            if callable(densifier) and densite != self._host.density():
+                densifier(densite)
+            if boutons and (etat != self._compact
+                            or self._incoherent(boutons, etat)):
                 self._replier(boutons, etat)
         except Exception as exc:       # noqa: BLE001 - un ajustement ne casse rien
             log.debug("barre d'actions non ajustée : %s", exc)
@@ -791,146 +829,137 @@ class _ActionsCompactes(QObject):
 
 
 class PageHero(QFrame):
-    """L'en-tête d'une page : une ouverture de partie du guide.
+    """L'en-tête d'une page : les onglets de son espace, ce qu'on y fait,
+    ses actions.
 
-    Dans le livre, chaque partie s'ouvre sur un treillis de circuits à sa
-    couleur, un filet de cette couleur, et le titre en capitales. Chaque
-    page de l'application fait de même : le pad allumé de la page, le titre
-    en capitales, et à droite le treillis — tracé par :mod:`delugeapp.ui.art`
-    à la couleur de la page, d'une graine qui lui est propre, et qui
-    s'efface vers le titre pour ne jamais gêner sa lecture.
+    Les pages d'un même espace (:mod:`delugeapp.ui.spaces`) se choisissent
+    ici : un pad par page, à sa couleur, celui de la page affichée allumé —
+    c'est lui, le titre. Vient ensuite la phrase qui dit à quoi sert la
+    page, tant qu'elle tient, puis à droite la barre d'actions. Dessous, le
+    filet du guide à la couleur de la page : franc à gauche, estompé vers la
+    droite.
 
-    À chaque affichage, le treillis s'allume en une demi-seconde : la page
-    « s'ouvre ». Seul l'en-tête se repeint pendant ce temps, et son dessin
-    est en cache.
+    L'en-tête ne change pas de page lui-même : un clic sur un onglet se dit
+    (:attr:`tabClicked`), et c'est la fenêtre qui montre la page demandée.
+
+    Jusqu'au chantier 3, c'était une « ouverture de partie » du guide, haute
+    de 74 pixels, avec son treillis ; le treillis est passé à l'accueil.
     """
 
-    #: Durée de l'apparition du treillis, en millisecondes.
-    REVEAL_MS = 520
+    #: Un onglet demande sa page : sa clé (``Samples``…).
+    tabClicked = pyqtSignal(str)
+
+    HAUTEUR = 50
 
     def __init__(self, title: str, subtitle: str = "", color: str = GOLD,
-                 icon_name: str = "", seed: int = 0,
+                 icon_name: str = "", key: str = "",
                  parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("Hero")
         self._color = color
-        self._seed = int(seed)
-        self._reveal = 1.0
+        self._title = str(title or "")
+        #: 0 : onglets et phrase ; 1 : onglets ; 2 : les onglets qu'on ne
+        #: regarde pas réduits à leur icône.
+        self._density = 0
         self.setSizePolicy(QSizePolicy.Policy.Preferred,
                            QSizePolicy.Policy.Fixed)
+        self.setFixedHeight(self.HAUTEUR)
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(8, 6, 14, 6)
-        layout.setSpacing(8)
+        layout.setContentsMargins(2, 4, 2, 12)
+        layout.setSpacing(10)
 
         self.title_area = QWidget(self)
-        gauche = QHBoxLayout(self.title_area)
-        gauche.setContentsMargins(0, 0, 0, 0)
-        gauche.setSpacing(6)
-        self.pad: LitPad | None = None
-        if icon_name:
-            self.pad = LitPad(icon_name, color, 42, self.title_area, halo=10)
-            gauche.addWidget(self.pad)
+        rangee = QHBoxLayout(self.title_area)
+        rangee.setContentsMargins(0, 0, 0, 0)
+        rangee.setSpacing(6)
+        #: Les onglets de l'espace, par clé de page, dans l'ordre.
+        self.tabs: dict[str, TabPad] = {}
+        freres = spaces.siblings(key)
+        for rang, cle in enumerate(freres, 1):
+            fiche = spaces.PAGES[cle]
+            onglet = TabPad(cle, tr(fiche.title), fiche.icon,
+                            page_color(cle), self.title_area)
+            aide = "%s — %s" % (onglet.text(), tr(fiche.hint))
+            if len(freres) > 1:
+                aide += "  (Alt+%d)" % rang
+            onglet.setToolTip(aide)
+            self._poser(rangee, onglet, cle == key)
+        if not self.tabs:
+            # Un en-tête bâti hors d'une page connue : son seul titre.
+            onglet = TabPad(str(key or ""), self._title, icon_name, color,
+                            self.title_area)
+            onglet.setToolTip("%s — %s" % (self._title, subtitle)
+                              if subtitle else self._title)
+            self._poser(rangee, onglet, True)
+        layout.addWidget(self.title_area)
 
-        bloc = QWidget(self.title_area)
-        colonne = QVBoxLayout(bloc)
-        colonne.setContentsMargins(0, 0, 0, 0)
-        colonne.setSpacing(0)
-        colonne.addStretch(1)
-        self.heading = QLabel(title, bloc)
-        self.heading.setProperty("role", "h1")
-        colonne.addWidget(self.heading)
         self.hint: QLabel | None = None
         if subtitle:
-            self.hint = QLabel(subtitle, bloc)
+            self.hint = QLabel(subtitle, self)
             self.hint.setProperty("role", "subtitle")
-            colonne.addWidget(self.hint)
-        colonne.addStretch(1)
-        gauche.addWidget(bloc)
-        layout.addWidget(self.title_area)
+            layout.addWidget(self.hint)
         layout.addStretch(1)
 
         self.actions = QHBoxLayout()
         self.actions.setContentsMargins(0, 0, 0, 0)
         self.actions.setSpacing(8)
         layout.addLayout(self.actions)
-        self.setMinimumHeight(74)
 
-        self._animation = QVariantAnimation(self)
-        self._animation.setDuration(self.REVEAL_MS)
-        self._animation.setEasingCurve(QEasingCurve.Type.OutCubic)
-        self._animation.setStartValue(0.0)
-        self._animation.setEndValue(1.0)
-        self._animation.valueChanged.connect(self._reveler)
+    def _poser(self, rangee: QHBoxLayout, onglet: TabPad,
+               affiche: bool) -> None:
+        onglet.setChecked(bool(affiche))
+        onglet.clicked.connect(
+            lambda _coche=False, cle=onglet.key(): self.tabClicked.emit(cle))
+        rangee.addWidget(onglet)
+        self.tabs[onglet.key()] = onglet
+
+    def title(self) -> str:
+        """Le titre de la page, tel qu'elle le donne."""
+        return self._title
 
     def color(self) -> str:
         return self._color
 
-    def reveal(self) -> float:
-        """Avancement de l'apparition du treillis, de 0 à 1."""
-        return self._reveal
+    # -- quand la place manque ---------------------------------------------- #
 
-    def _reveler(self, valeur) -> None:
-        try:
-            self._reveal = max(0.0, min(1.0, float(valeur)))
-        except (TypeError, ValueError):
-            return
-        self.update()
+    def left_width(self, density: int) -> int:
+        """La largeur que demandent les onglets — et la phrase, à la
+        densité 0 — à cette densité."""
+        ecart = self.title_area.layout().spacing()
+        largeur = sum(onglet.width_for(density >= 2)
+                      for onglet in self.tabs.values())
+        largeur += ecart * max(0, len(self.tabs) - 1)
+        if density <= 0 and self.hint is not None:
+            largeur += self.layout().spacing() + self.hint.sizeHint().width()
+        return int(largeur)
 
-    def showEvent(self, event) -> None:  # noqa: N802 - API Qt
-        super().showEvent(event)
-        try:
-            self._animation.stop()
-            self._animation.start()
-        except Exception as exc:        # noqa: BLE001 - un décor ne casse rien
-            log.debug("apparition de l'en-tête impossible : %s", exc)
+    def density(self) -> int:
+        return self._density
+
+    def set_density(self, density: int) -> None:
+        """0 : onglets et phrase ; 1 : la phrase s'efface ; 2 : les onglets
+        des autres pages se réduisent à leur icône."""
+        self._density = max(0, min(2, int(density)))
+        if self.hint is not None:
+            self.hint.setVisible(self._density == 0)
+        for onglet in self.tabs.values():
+            onglet.set_compact(self._density >= 2)
 
     def paintEvent(self, event) -> None:  # noqa: N802 - API Qt
         try:
             p = QPainter(self)
-            p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-            cadre = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-            chemin = QPainterPath()
-            chemin.addRoundedRect(cadre, 16, 16)
-
-            # Le fond : la surface d'un panneau, qui prend la couleur de la
-            # page vers la droite, là où passent les circuits.
-            fond = QLinearGradient(cadre.topLeft(), cadre.topRight())
-            fond.setColorAt(0.0, QColor(CARD_TOP))
-            fond.setColorAt(0.45, QColor(PANEL))
-            fond.setColorAt(1.0, QColor(mix(PANEL_LO, self._color, 0.10)))
-            p.fillPath(chemin, fond)
-
-            # Le treillis du guide, à la couleur de la page.
-            dessin = art.circuit(self.width(), self.height(), self._color,
-                                 self._seed, self.devicePixelRatioF(),
-                                 density=0.46, fade=(0.30, 0.74))
-            p.save()
-            p.setClipPath(chemin)
-            p.setOpacity(0.68 * self._reveal)
-            p.drawPixmap(QPointF(0, 0), dessin)
-            p.restore()
-
-            # Le filet du guide, sous le tout : franc à gauche, estompé
+            # Le filet du guide, sous la rangée : franc à gauche, estompé
             # vers la droite.
-            filet = QLinearGradient(cadre.bottomLeft(), cadre.bottomRight())
+            base = QRectF(0.0, self.height() - 4.0, float(self.width()), 2.0)
+            filet = QLinearGradient(base.topLeft(), base.topRight())
             plein = QColor(self._color)
             plein.setAlphaF(0.85)
             vide = QColor(self._color)
             vide.setAlphaF(0.0)
             filet.setColorAt(0.0, plein)
             filet.setColorAt(0.55, vide)
-            p.save()
-            p.setClipPath(chemin)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(filet)
-            p.drawRect(QRectF(cadre.left(), cadre.bottom() - 2.0,
-                              cadre.width(), 2.0))
-            p.restore()
-
-            p.setPen(QPen(QColor(BORDER_SOFT), 1))
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawPath(chemin)
+            p.fillRect(base, filet)
             p.end()
         except Exception as exc:        # noqa: BLE001 - un décor ne casse rien
             log.debug("en-tête de page non tracé : %s", exc)
@@ -938,20 +967,18 @@ class PageHero(QFrame):
 
 def page_header(title: str, subtitle: str = "", color: str = GOLD,
                 icon_name: str = "",
-                seed: int = 0) -> tuple[QWidget, QHBoxLayout]:
-    """En-tête de page : titre, sous-titre, et une barre d'actions à droite.
+                key: str = "") -> tuple[QWidget, QHBoxLayout]:
+    """En-tête de page : les onglets de son espace, la phrase qui dit à quoi
+    elle sert, et une barre d'actions à droite.
 
     Retourne le widget et la disposition dans laquelle ajouter les boutons.
-
-    L'en-tête est une « ouverture de partie » du guide (:class:`PageHero`) :
-    le pad allumé de la page à gauche du titre — identique à celui de la
-    colonne de navigation —, le titre en capitales, et le treillis à la
-    couleur de la page. On reconnaît l'écran à sa teinte avant de lire son
-    titre.
+    ``key`` est la clé de la page (``Kits``) : elle dit quels onglets
+    montrer (:class:`PageHero`). On reconnaît l'écran à la teinte de son
+    onglet allumé avant de lire son nom.
     """
-    host = PageHero(title, subtitle, color, icon_name, seed)
-    # Les libellés se replient sur leur icône quand la fenêtre rétrécit,
-    # plutôt que d'être coupés en plein mot.
+    host = PageHero(title, subtitle, color, icon_name, key)
+    # Quand la fenêtre rétrécit, la phrase s'efface, puis les libellés se
+    # replient sur leur icône, plutôt que d'être coupés en plein mot.
     host._actions_compactes = _ActionsCompactes(host, host.title_area,
                                                 host.actions)
     return host, host.actions

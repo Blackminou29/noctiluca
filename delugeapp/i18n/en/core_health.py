@@ -9,13 +9,10 @@ TEXTS = {
     "Carte à remettre en ordre sérieusement.":
         "Card needs a serious tidy-up.",
     "Santé de la carte : %d/100 — %s": "Card health: %d/100 — %s",
-    "%d erreur(s), %d avertissement(s), %d remarque(s)":
-        "%d error(s), %d warning(s), %d note(s)",
     "ERREUR": "ERROR",
     "ATTENTION": "WARNING",
     "REMARQUE": "NOTE",
     "À faire : %s": "To do: %s",
-    "… et %d autre(s)": "… and %d more",
     "Aucune anomalie détectée.": "No problem found.",
     "Erreur": "Error",
     "Attention": "Warning",
@@ -71,32 +68,14 @@ TEXTS = {
     "Archiver les échantillons inutilisés ou libérer de la place.":
         "Archive the unused samples or free up some space.",
     "Échantillons référencés mais absents": "Samples referenced but missing",
-    "%d preset(s), kit(s) ou morceau(x) réclament %d échantillon(s) "
-    "introuvable(s) sur la carte. Le Deluge restera muet sur ces sons.":
-        "%d preset(s), kit(s) or song(s) ask for %d sample(s) that cannot be "
-        "found on the card. The Deluge will stay silent on those sounds.",
     "Chercher un remplaçant pour chacun, ou recopier les fichiers manquants "
     "sur la carte.":
         "Find a replacement for each one, or copy the missing files back "
         "onto the card.",
     "Échantillons jamais utilisés": "Samples never used",
-    "%d échantillon(s) (%.0f Mio) ne sont cités par aucun preset, kit ni "
-    "morceau de cette carte. Ce n'est pas un défaut : votre bibliothèque peut "
-    "contenir des sons en réserve. Ce que le Deluge enregistre lui-même "
-    "(SAMPLES/RECORD, RESAMPLE, CLIPS, EXPORTS) n'est pas compté.":
-        "%d sample(s) (%.0f MiB) are used by no preset, kit or song on this "
-        "card. This is not a fault: your library may hold sounds in reserve. "
-        "What the Deluge records itself (SAMPLES/RECORD, RESAMPLE, CLIPS, "
-        "EXPORTS) is not counted.",
     "Les archiver dans un dossier à part s'il faut libérer de la place.":
         "Archive them into a separate folder if space needs freeing.",
     "Échantillons en double": "Duplicate samples",
-    "%d groupe(s) de fichiers rigoureusement identiques, %.0f Mio en trop. "
-    "La comparaison a été faite octet par octet, ce ne sont pas de simples "
-    "homonymes.":
-        "%d group(s) of strictly identical files, %.0f MiB too many. The "
-        "comparison was made byte by byte; these are not just files with the "
-        "same name.",
     "Ne garder qu'un exemplaire ; les références seront redirigées.":
         "Keep a single copy; references will be redirected.",
     "Fichiers XML illisibles": "Unreadable XML files",
@@ -158,12 +137,6 @@ TEXTS = {
     "%s (%.0f Mio)": "%s (%.0f MiB)",
     "Raccourcir ou rééchantillonner ces fichiers.":
         "Shorten or resample these files.",
-    "%d percussion(s) sont stéréo. Dans un kit, une percussion mono suffit "
-    "presque toujours : passer en mono libérerait environ %.0f Mio et un peu "
-    "de calcul.":
-        "%d drum sample(s) are stereo. In a kit, a mono drum is almost always "
-        "enough: going mono would free about %.0f MiB and a little "
-        "processing.",
     "Convertir ces échantillons en mono.": "Convert these samples to mono.",
     "Ces fichiers saturent : une partie de la forme d'onde est coupée net. "
     "La distorsion est déjà dans le fichier, et elle ressortira amplifiée "
@@ -216,8 +189,8 @@ TEXTS = {
         "A card's songs and presets represent months of work in files of a "
         "few kilobytes. A backup without the samples takes less than a "
         "second.",
-    "Créer une sauvegarde depuis la page Sauvegardes.":
-        "Create a backup from the Backups page.",
+    "Créer une sauvegarde dans l'onglet Sauvegardes de la page Santé.":
+        "Create a backup in the Backups tab of the Health page.",
     "Sauvegarde ancienne": "Old backup",
     "La dernière sauvegarde date de %d jours.":
         "The last backup is %d days old.",
@@ -227,4 +200,58 @@ TEXTS = {
     "dossier vide": "empty folder",
     "Réaffectation des références cassées": "Relinking broken references",
     "référence cassée redirigée vers %s": "broken reference redirected to %s",
+    # Les messages comptés : le singulier et le pluriel.
+    "%d erreur": "%d error",
+    "%d erreurs": "%d errors",
+    "%d avertissement": "%d warning",
+    "%d avertissements": "%d warnings",
+    "%d remarque": "%d note",
+    "%d remarques": "%d notes",
+    "… et %d autre": "… and %d more",
+    "… et %d autres": "… and %d more",
+    "%d preset, kit ou morceau réclame": "%d preset, kit or song asks for",
+    "%d presets, kits ou morceaux réclament":
+        "%d presets, kits or songs ask for",
+    "%d échantillon introuvable sur la carte. Le Deluge restera muet sur ce "
+    "son.":
+        "%d sample that cannot be found on the card. The Deluge will stay "
+        "silent on that sound.",
+    "%d échantillons introuvables sur la carte. Le Deluge restera muet sur "
+    "ces sons.":
+        "%d samples that cannot be found on the card. The Deluge will stay "
+        "silent on those sounds.",
+    "%d échantillon (%.0f Mio) n'est cité par aucun preset, kit ni morceau "
+    "de cette carte.":
+        "%d sample (%.0f MiB) is used by no preset, kit or song on this card.",
+    "%d échantillons (%.0f Mio) ne sont cités par aucun preset, kit ni "
+    "morceau de cette carte.":
+        "%d samples (%.0f MiB) are used by no preset, kit or song on this "
+        "card.",
+    "Ce n'est pas un défaut : votre bibliothèque peut contenir des sons en "
+    "réserve. Ce que le Deluge enregistre lui-même (SAMPLES/RECORD, "
+    "RESAMPLE, CLIPS, EXPORTS) n'est pas compté.":
+        "This is not a fault: your library may hold sounds in reserve. What "
+        "the Deluge records itself (SAMPLES/RECORD, RESAMPLE, CLIPS, "
+        "EXPORTS) is not counted.",
+    "%d groupe de fichiers rigoureusement identiques, %.0f Mio en trop.":
+        "%d group of strictly identical files, %.0f MiB too many.",
+    "%d groupes de fichiers rigoureusement identiques, %.0f Mio en trop.":
+        "%d groups of strictly identical files, %.0f MiB too many.",
+    "La comparaison a été faite octet par octet, ce ne sont pas de simples "
+    "homonymes.":
+        "The comparison was made byte by byte; these are not just files with "
+        "the same name.",
+    "%d percussion est stéréo.": "%d drum sample is stereo.",
+    "%d percussions sont stéréo.": "%d drum samples are stereo.",
+    "Dans un kit, une percussion mono suffit presque toujours : passer en "
+    "mono libérerait environ %.0f Mio et un peu de calcul.":
+        "In a kit, a mono drum is almost always enough: going mono would "
+        "free about %.0f MiB and a little processing.",
+    # Les messages comptés : le singulier et le pluriel.
+    "%d fichier créé par macOS ou Windows (« ._* », « .DS_Store », « "
+    "Thumbs.db ») occupe %s Mio. Le Deluge peut l'afficher comme un preset "
+    "fantôme dans ses listes.":
+        "%d file created by macOS or Windows (“._*”, “.DS_Store”, "
+        "“Thumbs.db”) takes up %s MiB. The Deluge may show it as a ghost "
+        "preset in its lists.",
 }

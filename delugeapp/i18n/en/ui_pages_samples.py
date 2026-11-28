@@ -8,7 +8,6 @@ TEXTS = {
     "Moyen (2 à 10 s)": "Medium (2 to 10 s)",
     "Long (plus de 10 s)": "Long (over 10 s)",
     "Traiter les échantillons": "Process samples",
-    "%d échantillon(s) sélectionné(s)": "%d sample(s) selected",
     "Mélanger en mono": "Mix down to mono",
     "Divise la taille par deux. La longueur ne change pas.":
         "Halves the size. The length does not change.",
@@ -56,7 +55,6 @@ TEXTS = {
         "time.",
     "Écouter": "Listen",
     "Écouter la tranche sélectionnée": "Play the selected slice",
-    "%s — %s s, %d Hz, %d canal(aux)": "%s — %s s, %d Hz, %d channel(s)",
     "Découpage impossible : %s": "Slicing failed: %s",
     "Découpage": "Slicing",
     "%s\n\nChaque rangée jouera une portion de %s : aucun fichier audio "
@@ -149,8 +147,8 @@ TEXTS = {
     "Créer l'instrument": "Create the instrument",
     "Écrit le ou les presets dans SYNTHS, après votre accord ; aucun fichier "
     "n'est remplacé, les échantillons ne sont pas touchés":
-        "Writes the preset(s) into SYNTHS, after your go-ahead; no file is "
-        "replaced, the samples are not touched",
+        "Writes the preset or presets into SYNTHS, after your go-ahead; no "
+        "file is replaced, the samples are not touched",
     "Joue l'instrument sur l'ordinateur : une gamme de do, sur toute son "
     "étendue":
         "Plays the instrument on the computer: a scale of Cs, over its whole "
@@ -181,20 +179,11 @@ TEXTS = {
     "dans _BACKUP, à la racine de la carte, et il n'y en a pas.":
         "No treatment to undo: the originals of a treatment are kept in "
         "_BACKUP, at the root of the card, and there are none.",
-    "%s — %d fichier(s)": "%s — %d file(s)",
     "Traitement dont remettre les originaux :":
         "Treatment whose originals to put back:",
-    "%d fichier(s) vont être remis tels qu'avant ce traitement. Leur version "
-    "actuelle est gardée dans _BACKUP.%sContinuer ?":
-        "%d file(s) will be put back as they were before this treatment. "
-        "Their current version is kept in _BACKUP.%sContinue?",
     "Remise des originaux…": "Putting the originals back…",
     "Annulation d'un traitement": "Undoing a treatment",
     "Annulation partielle": "Partial undo",
-    "%d fichier(s) remis, %d en échec :%s%s":
-        "%d file(s) put back, %d failed:%s%s",
-    "%d fichier(s) remis tels qu'avant le traitement.":
-        "%d file(s) put back as they were before the treatment.",
     "Mono, normalisation, rééchantillonnage, fondus… sur la sélection":
         "Mono, normalisation, resampling, fades… on the selection",
     "Découper…": "Slice…",
@@ -247,13 +236,6 @@ TEXTS = {
         "acoustic analysis turned on (Settings), then try again.",
     "Aucun son proche trouvé.": "No similar sound found.",
     "Toute la liste": "Full list",
-    "%d son(s) proches de %s — %s": "%d sound(s) similar to %s — %s",
-    "%d son(s) proches de « %s », du plus proche au plus lointain":
-        "%d sound(s) similar to “%s”, from closest to farthest",
-    "%d échantillon(s) affiché(s) — fichiers réclamés par un preset mais "
-    "absents":
-        "%d sample(s) shown — files a preset asks for but that are missing",
-    "%d échantillon(s) affiché(s)": "%d sample(s) shown",
     "Tous les sons  (%d)": "All sounds  (%d)",
     "Fichier": "File",
     "introuvable sur la carte": "not found on the card",
@@ -262,7 +244,6 @@ TEXTS = {
     "%s Hz · %d bits · %s": "%s Hz · %d bits · %s",
     "Erreur": "Error",
     "Tempo": "Tempo",
-    "Utilisé par %d fichier(s).": "Used by %d file(s).",
     "Utilisé par aucun fichier de la carte.": "Used by no file on the card.",
     "Fichier introuvable.": "File not found.",
     "Lecture impossible : %s": "Playback failed: %s",
@@ -280,12 +261,59 @@ TEXTS = {
     "Rien à faire : %s.": "Nothing to do: %s.",
     "Traitement des échantillons": "Processing samples",
     "Traitement annulé.": "Processing cancelled.",
-    "Traitement de %d fichier(s)…": "Processing %d file(s)…",
     "Échec : %s": "Failed: %s",
     "Traitement": "Processing",
     "Traitement partiel": "Partial processing",
-    "%d fichier(s) traités, %d en échec :%s%s":
-        "%d file(s) processed, %d failed:%s%s",
     "%s Originaux dans %s.": "%s Originals in %s.",
     "%s : %s": "%s: %s",
+    # Les messages comptés : le singulier et le pluriel.
+    "%d échantillon sélectionné": "%d sample selected",
+    "%d échantillons sélectionnés": "%d samples selected",
+    "%s — %s s, %d Hz, %d canal": "%s — %s s, %d Hz, %d channel",
+    "%s — %s s, %d Hz, %d canaux": "%s — %s s, %d Hz, %d channels",
+    "%d son proche de %s — %s": "%d sound similar to %s — %s",
+    "%d sons proches de %s — %s": "%d sounds similar to %s — %s",
+    "%d son proche de « %s »": "%d sound similar to “%s”",
+    "%d sons proches de « %s », du plus proche au plus lointain":
+        "%d sounds similar to “%s”, from closest to farthest",
+    "%d échantillon affiché — fichier réclamé par un preset mais absent":
+        "%d sample shown — a file a preset asks for but that is missing",
+    "%d échantillons affichés — fichiers réclamés par un preset mais absents":
+        "%d samples shown — files a preset asks for but that are missing",
+    "%d échantillon affiché": "%d sample shown",
+    "%d échantillons affichés": "%d samples shown",
+    "Utilisé par %d fichier.": "Used by %d file.",
+    "Utilisé par %d fichiers.": "Used by %d files.",
+    "Traitement de %d fichier…": "Processing %d file…",
+    "Traitement de %d fichiers…": "Processing %d files…",
+    "%s — %d fichier": "%s — %d file",
+    "%s — %d fichiers": "%s — %d files",
+    "%d fichier va être remis tel qu'avant ce traitement. Sa version "
+    "actuelle est gardée dans _BACKUP.%sContinuer ?":
+        "%d file will be put back as it was before this treatment. Its "
+        "current version is kept in _BACKUP.%sContinue?",
+    "%d fichiers vont être remis tels qu'avant ce traitement. Leur version "
+    "actuelle est gardée dans _BACKUP.%sContinuer ?":
+        "%d files will be put back as they were before this treatment. Their "
+        "current version is kept in _BACKUP.%sContinue?",
+    "%d fichier remis, %d en échec :%s%s": "%d file put back, %d failed:%s%s",
+    "%d fichiers remis, %d en échec :%s%s":
+        "%d files put back, %d failed:%s%s",
+    "%d fichier remis tel qu'avant le traitement.":
+        "%d file put back as it was before the treatment.",
+    "%d fichiers remis tels qu'avant le traitement.":
+        "%d files put back as they were before the treatment.",
+    "%d fichier traité, %d en échec :%s%s":
+        "%d file processed, %d failed:%s%s",
+    "%d fichiers traités, %d en échec :%s%s":
+        "%d files processed, %d failed:%s%s",
+    # Les messages comptés : le singulier et le pluriel.
+    "%d fichier serait écrit dans %s.\n\nCe n'est pas nécessaire pour jouer "
+    "le découpage sur le Deluge : le kit suffit et n'occupe rien de "
+    "plus.\n\nContinuer ?":
+        "%d file would be written to %s.\n\nThis is not needed to play the "
+        "slices on the Deluge: the kit is enough and takes no extra "
+        "space.\n\nContinue?",
+    "%d fichier écrit, %d en échec :%s%s": "%d file written, %d failed:%s%s",
+    "%d fichier écrit dans %s.": "%d file written to %s.",
 }

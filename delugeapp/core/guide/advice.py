@@ -513,8 +513,9 @@ def stage_status(project, reading: Reading, findings: list, mix=None,
     elif count == 1:
         structure = (tr("une seule section"), False)
     else:
-        structure = (tr("%d sections · %s") % (count, _duration(project)),
-                     True)
+        structure = (plural(count, N_("%d section · %s"),
+                            N_("%d sections · %s"))
+                     % (count, _duration(project)), True)
 
     if not has_music:
         mixing = mastering = (tr("à faire"), False)

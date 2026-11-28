@@ -36,6 +36,7 @@ from PyQt6.QtCore import (
 from PyQt6.QtGui import (QColor, QFont, QFontMetrics, QLinearGradient,
                          QPainter, QPen)
 from PyQt6.QtWidgets import (
+    QApplication,
     QDialog,
     QDialogButtonBox,
     QFrame,
@@ -49,6 +50,9 @@ from PyQt6.QtWidgets import (
     QProgressBar,
     QPushButton,
     QSizePolicy,
+    QStyle,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
     QTableWidget,
     QTableWidgetItem,
     QToolButton,
@@ -57,7 +61,7 @@ from PyQt6.QtWidgets import (
 )
 
 from ...core import units as _units
-from ...i18n import tr
+from ...i18n import N_, counted, tr
 from .. import art, icons
 from ..theme import (
     BORDER_SOFT,
@@ -71,6 +75,7 @@ from ..theme import (
     PAD_WHITE,
     PANEL_HI,
     RADIUS,
+    SURFACE,
     TEXT_SOFT,
     _rgb,
     mix,
@@ -190,9 +195,17 @@ class SectionTitle(QWidget):
 class Card(QFrame):
     """Panneau arrondi, avec un titre optionnel et son trait or.
 
+    Une surface, pas un cadre : le ton d'une zone du studio, des coins
+    arrondis, un filet clair en haut, aucune bordure. Posé sur une zone ou
+    sur un autre panneau, il ne se peint pas — une surface n'en porte pas
+    une seconde : plus de boîte dans une boîte.
+
     Le contenu s'ajoute dans :meth:`body`, qui est la disposition réservée à
     l'appelant — les marges et le titre restent sous le contrôle du widget.
     """
+
+    #: Les surfaces sur lesquelles un panneau ne se peint pas.
+    SURFACES = ("Card", "Zone")
 
     def __init__(self, title: str = "", parent: QWidget | None = None,
                  color: str = GOLD) -> None:
@@ -227,6 +240,28 @@ class Card(QFrame):
                 layout.insertWidget(0, self._title)
         else:
             self._title.setText(title)
+
+    def on_surface(self) -> bool:
+        """Le panneau est-il posé sur une autre surface — une zone du
+        studio, un autre panneau ? Lu à chaque tracé : il peut changer de
+        place."""
+        parent = self.parentWidget()
+        while parent is not None:
+            if parent.objectName() in self.SURFACES:
+                return True
+            parent = parent.parentWidget()
+        return False
+
+    def paintEvent(self, event) -> None:  # noqa: N802 - API Qt
+        try:
+            if self.on_surface():
+                return
+            painter = QPainter(self)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            art.paint_surface(painter, QRectF(self.rect()), SURFACE)
+            painter.end()
+        except Exception as exc:  # noqa: BLE001 - un tracé ne doit rien casser
+            log.debug("panneau non tracé : %s", exc)
 
 
 class LitPad(QWidget):
@@ -798,6 +833,10 @@ class PadEmblem(QWidget):
 
     ``icon_name`` pose en médaillon le pad de la page, à sa couleur : on
     reconnaît l'écran même quand il est vide.
+
+    L'animation se commande aussi (:meth:`set_animated`) : en tête de la
+    colonne, l'emblème ne scintille que tant qu'un son joue. Arrêtée, elle
+    laisse les pads allumés finir de s'éteindre.
     """
 
     #: Cadence de l'animation, en millisecondes.
@@ -811,7 +850,7 @@ class PadEmblem(QWidget):
 
         self._color = color
         self._icon = str(icon_name or "")
-        self._size = max(48, int(size))
+        self._size = max(32, int(size))
         self.setFixedSize(self._size + 22, self._size + 22)
         self._niveaux = [[0.0] * 4 for _ in range(4)]
         self._teintes = [[color] * 4 for _ in range(4)]
@@ -827,6 +866,20 @@ class PadEmblem(QWidget):
         """Vrai si l'animation tourne."""
         return self._timer.isActive()
 
+    def is_animated(self) -> bool:
+        """Vrai si l'emblème allume de nouveaux pads."""
+        return self._animated
+
+    def set_animated(self, animated: bool) -> None:
+        """Lance ou arrête le scintillement. Arrêté, les pads déjà allumés
+        s'éteignent doucement, puis la minuterie s'arrête."""
+        animated = bool(animated)
+        if animated == self._animated:
+            return
+        self._animated = animated
+        if animated and self.isVisible():
+            self._timer.start()
+
     def showEvent(self, event) -> None:  # noqa: N802 - API Qt
         super().showEvent(event)
         if self._animated:
@@ -840,6 +893,13 @@ class PadEmblem(QWidget):
         for rangee in self._niveaux:
             for colonne in range(4):
                 rangee[colonne] *= 0.78
+        if not self._animated:
+            # Plus rien ne s'allume : ce qui l'était finit de s'éteindre.
+            if max(max(rangee) for rangee in self._niveaux) < 0.03:
+                self._niveaux = [[0.0] * 4 for _ in range(4)]
+                self._timer.stop()
+            self.update()
+            return
         rangee = self._hasard.randrange(4)
         colonne = self._hasard.randrange(4)
         self._niveaux[rangee][colonne] = 1.0
@@ -859,7 +919,10 @@ class PadEmblem(QWidget):
             painter = QPainter(self)
             painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
             cote = float(self._size)
-            disque = QRectF(4, 4, cote, cote)
+            # Avec un médaillon, le disque se cale en haut à gauche et lui
+            # laisse le coin opposé ; sans lui, il est au milieu.
+            marge = 4.0 if self._icon else (self.width() - cote) / 2.0
+            disque = QRectF(marge, marge, cote, cote)
             centre = disque.center()
 
             # Le halo tient dans le widget : un rayon plus grand que sa
@@ -959,10 +1022,16 @@ class GrilleAdaptative(QObject):
     partait sous une barre de défilement horizontale — le bouton
     « Sauvegarder » coupé net. En dessous de ``seuil``, la grille passe sur
     ``etroit`` colonnes, et revient à ``large`` dès que la place revient.
+
+    ``seuil=0`` : le seuil se **mesure** — ce que ``large`` colonnes
+    demandent (:meth:`threshold`), dans la langue et la police affichées,
+    plus ``marge``, ce qui entoure la grille dans son hôte. Un seuil écrit
+    d'avance vieillit : les pads « Retoucher » du générateur, réglés sur
+    330 px, en demandaient 432 et le dernier était rogné à 980 px.
     """
 
     def __init__(self, hote: QWidget, grille, widgets, large: int = 3,
-                 etroit: int = 2, seuil: int = 900) -> None:
+                 etroit: int = 2, seuil: int = 900, marge: int = 0) -> None:
         super().__init__(hote)
         self._hote = hote
         self._grille = grille
@@ -970,6 +1039,7 @@ class GrilleAdaptative(QObject):
         self._large = max(1, int(large))
         self._etroit = max(1, int(etroit))
         self._seuil = int(seuil)
+        self._marge = max(0, int(marge))
         self._colonnes = 0
         hote.installEventFilter(self)
         self.ranger(self._large)
@@ -978,10 +1048,22 @@ class GrilleAdaptative(QObject):
         """Nombre de colonnes en usage."""
         return self._colonnes
 
+    def threshold(self) -> int:
+        """La largeur de l'hôte en deçà de laquelle la grille se serre :
+        celle qu'on lui a donnée, ou — à zéro — celle que demandent
+        ``large`` colonnes égales, leurs écarts et la marge."""
+        if self._seuil > 0:
+            return self._seuil
+        plus_large = max((widget.minimumSizeHint().width()
+                          for widget in self._widgets), default=0)
+        ecart = max(0, self._grille.horizontalSpacing())
+        return (self._large * plus_large + (self._large - 1) * ecart
+                + self._marge)
+
     def eventFilter(self, objet, evenement) -> bool:   # noqa: N802 - API Qt
         if evenement.type() == QEvent.Type.Resize:
             largeur = self._hote.width()
-            self.ranger(self._large if largeur >= self._seuil
+            self.ranger(self._large if largeur >= self.threshold()
                         else self._etroit)
         return False
 
@@ -1710,6 +1792,85 @@ class _ColonnesAdaptatives(QObject):
             log.debug("ajustement des colonnes impossible : %s", exc)
 
 
+class ColonnesPartagees(QObject):
+    """Partage la largeur d'un tableau entre ses colonnes, à proportion de
+    ``parts`` : il tient toujours dans sa largeur, à toute taille de fenêtre
+    et dans toute police — un en-tête trop long s'abrège, aucune barre de
+    défilement n'apparaît sous deux rangées.
+
+    Pour un petit tableau dont toutes les colonnes comptent (les rangées
+    d'un kit) ; une longue liste préfère cacher ses dernières colonnes
+    (:class:`_ColonnesAdaptatives`).
+    """
+
+    def __init__(self, view, parts) -> None:
+        super().__init__(view)
+        self._view = view
+        self._parts = [max(0.0, float(part)) for part in parts]
+        entete = view.horizontalHeader()
+        entete.setSectionResizeMode(QHeaderView.ResizeMode.Fixed)
+        entete.setMinimumSectionSize(24)
+        view.viewport().installEventFilter(self)
+        self.ajuster()
+
+    def eventFilter(self, objet, evenement) -> bool:   # noqa: N802 - API Qt
+        if evenement.type() in (QEvent.Type.Resize, QEvent.Type.Show):
+            self.ajuster()
+        return False
+
+    def ajuster(self) -> None:
+        try:
+            dispo = self._view.viewport().width()
+            total = sum(self._parts)
+            if dispo <= 0 or total <= 0:
+                return
+            reste = dispo
+            for index, part in enumerate(self._parts[:-1]):
+                largeur = int(dispo * part / total)
+                self._view.setColumnWidth(index, largeur)
+                reste -= largeur
+            # La dernière prend ce qui reste : pas un pixel de trop.
+            self._view.setColumnWidth(len(self._parts) - 1, max(0, reste))
+        except Exception as exc:       # noqa: BLE001 - un ajustement ne casse rien
+            log.debug("partage des colonnes impossible : %s", exc)
+
+
+class LignesRepliees(QStyledItemDelegate):
+    """Le retour à la ligne d'une liste, qui tient vraiment dans sa largeur.
+
+    Qt replie le texte d'un élément sur la largeur qu'on lui donne, puis la
+    feuille de style ajoute la boîte de l'élément — rembourrage et marge,
+    22 px mesurés. Une phrase qui tenait à moins de 22 px près n'était donc
+    pas repliée, et la liste défilait de côté : vu à 980 px, pour seize
+    pixels.
+
+    Le texte est replié sur la largeur donnée **moins cette boîte**, mesurée
+    et non supposée (:meth:`boite`). Au pixel près : Qt range les éléments
+    sur la largeur de la vue puis les dessine sur celle du contenu, et les
+    deux replis doivent tomber aux mêmes mots.
+    """
+
+    def sizeHint(self, option, index):   # noqa: N802 - API Qt
+        replie = (option.features
+                  & QStyleOptionViewItem.ViewItemFeature.WrapText)
+        boite = self.boite(option) if replie else 0
+        if not 0 < boite < option.rect.width():
+            return super().sizeHint(option, index)
+        etroite = QStyleOptionViewItem(option)
+        etroite.rect = option.rect.adjusted(0, 0, -boite, 0)
+        return super().sizeHint(etroite, index)
+
+    @staticmethod
+    def boite(option) -> int:
+        """Ce que la feuille de style ajoute en largeur autour d'un élément :
+        la demande d'un élément vide — l'option telle que la vue la donne,
+        avant que le texte et la case n'y soient posés."""
+        vue = option.widget
+        style = vue.style() if vue is not None else QApplication.style()
+        return style.sizeFromContents(QStyle.ContentsType.CT_ItemViewItem,
+                                      option, QSize(), vue).width()
+
+
 def configure_table(view, model: RowTableModel | None = None,
                     sortable: bool = True) -> None:
     """Règle un ``QTableView`` comme les pages l'attendent.
@@ -1813,8 +1974,11 @@ class PlanDialog(QDialog):
         counts = plan.counts()
         if counts.get("delete"):
             self._warn(layout,
-                       tr("⚠ %d suppression(s) : cette opération est "
-                          "irréversible.") % counts["delete"])
+                       counted(counts["delete"],
+                               N_("⚠ %d suppression : cette opération est "
+                                  "irréversible."),
+                               N_("⚠ %d suppressions : cette opération est "
+                                  "irréversible.")))
         # Un plan de correction audio qui change la longueur des fichiers
         # déplace aussi les bornes des presets : il faut le dire.
         if getattr(plan, "changes_length", False):
@@ -1825,8 +1989,9 @@ class PlanDialog(QDialog):
                           "utilisés par un morceau sont écartés."))
         skipped = getattr(plan, "skipped", None)
         if skipped:
-            note = QLabel(tr("%d fichier(s) écarté(s) — voir le détail.")
-                          % len(skipped))
+            note = QLabel(counted(
+                len(skipped), N_("%d fichier écarté — voir le détail."),
+                N_("%d fichiers écartés — voir le détail.")))
             note.setStyleSheet(f"color: {GOLD};")
             note.setWordWrap(True)
             layout.addWidget(note)

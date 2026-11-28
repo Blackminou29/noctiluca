@@ -23,7 +23,7 @@ from typing import Callable
 
 from PyQt6.QtWidgets import QInputDialog, QLineEdit, QMessageBox
 
-from ..i18n import tr
+from ..i18n import N_, plural, tr
 
 log = logging.getLogger(__name__)
 
@@ -136,8 +136,13 @@ def export_song(parent, ctx, build: Callable, default_name: str,
     except Exception:  # noqa: BLE001 - l'index se rattrapera à l'analyse
         log.exception("indexation du morceau impossible")
     if done.missing:
-        say(tr("Morceau écrit : %s — %d échantillon(s) absent(s) de la carte. "
-               "Il se charge sur le Deluge comme tout autre morceau.")
+        say(plural(len(done.missing),
+                   N_("Morceau écrit : %s — %d échantillon absent de la "
+                      "carte. Il se charge sur le Deluge comme tout autre "
+                      "morceau."),
+                   N_("Morceau écrit : %s — %d échantillons absents de la "
+                      "carte. Il se charge sur le Deluge comme tout autre "
+                      "morceau."))
             % (done.rel, len(done.missing)))
     else:
         say(tr("Morceau écrit : %s. Il se charge sur le Deluge comme tout "

@@ -35,7 +35,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from ...i18n import N_, decimal, language, tr
+from ...i18n import N_, counted, decimal, language, plural, tr
 from ..theme import PAD
 from ..widgets.common import (
     Card,
@@ -330,7 +330,8 @@ class SongsPage(Page):
                     self.guard(lambda *_a: self._on_selected()))
         else:
             self._model.set_rows(rows)
-        self._count.setText(tr("%d morceau(x)") % len(rows))
+        self._count.setText(counted(len(rows), N_("%d morceau"),
+                                    N_("%d morceaux")))
 
     def _on_selected(self) -> None:
         if self._model is None or self._proxy is None:
@@ -683,7 +684,8 @@ class SongsPage(Page):
             log.exception("export MIDI impossible")
             self.say(tr("Export impossible : %s") % exc)
             return
-        self.say(tr("Clip exporté : %s (%d notes)")
+        self.say(plural(clip.note_count, N_("Clip exporté : %s (%d note)"),
+                        N_("Clip exporté : %s (%d notes)"))
                  % (Path(chosen).name, clip.note_count))
 
     def _export_song_midi(self) -> None:
@@ -717,8 +719,12 @@ class SongsPage(Page):
         if not pistes:
             self.say(tr("Aucun clip à exporter."))
             return
-        self.say(tr("%d piste(s) exportées dans %s — les clips du Deluge "
-                    "étant des boucles, toutes démarrent au début.")
+        self.say(plural(pistes,
+                        N_("%d piste exportée dans %s — les clips du Deluge "
+                           "étant des boucles, elle démarre au début."),
+                        N_("%d pistes exportées dans %s — les clips du "
+                           "Deluge étant des boucles, toutes démarrent au "
+                           "début."))
                  % (pistes, Path(chosen).name))
 
     def _export_pack(self) -> None:
@@ -761,7 +767,8 @@ class SongsPage(Page):
                     != QMessageBox.StandardButton.Yes:
                 return
 
-        self.say(tr("Copie de %d fichier(s)…") % len(pack))
+        self.say(counted(len(pack), N_("Copie de %d fichier…"),
+                         N_("Copie de %d fichiers…")))
         self.run(self._do_pack, card, pack, cible,
                  on_result=self.guard(self._pack_done),
                  on_error=self.guard(
@@ -786,12 +793,18 @@ class SongsPage(Page):
         if erreurs:
             QMessageBox.warning(
                 self, tr("Rassemblement partiel"),
-                tr("%d fichier(s) copiés, %d en échec :%s%s")
+                plural(len(copies),
+                       N_("%d fichier copié, %d en échec :%s%s"),
+                       N_("%d fichiers copiés, %d en échec :%s%s"))
                 % (len(copies), len(erreurs), _NL + _NL,
                    _NL.join(erreurs[:12])))
-        self.say(tr("%d fichier(s) copiés dans %s. Le dossier a la forme "
-                    "d'une carte : le recopier à la racine d'une autre "
-                    "suffit.")
+        self.say(plural(len(copies),
+                        N_("%d fichier copié dans %s. Le dossier a la forme "
+                           "d'une carte : le recopier à la racine d'une "
+                           "autre suffit."),
+                        N_("%d fichiers copiés dans %s. Le dossier a la "
+                           "forme d'une carte : le recopier à la racine "
+                           "d'une autre suffit."))
                  % (len(copies), cible))
 
     def _export_report(self) -> None:

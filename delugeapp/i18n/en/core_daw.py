@@ -70,4 +70,6 @@ TEXTS = {
     "un projet .rpp prêt à ouvrir": "an .rpp project ready to open",
     "un set .als prêt à ouvrir": "an .als set ready to open",
     "Échantillons": "Samples",
+    # Les messages comptés : le singulier et le pluriel.
+    "Durée : %d mesure": "Length: %d bar",
 }

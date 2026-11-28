@@ -26,7 +26,7 @@ import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..i18n import tr
+from ..i18n import N_, counted, tr
 from . import units
 from .model import Kit, Song, SynthPreset
 from .sdcard import SDCard, norm_rel
@@ -71,12 +71,16 @@ class SongPack:
         """Résumé en une ligne."""
         if not self.song_rel:
             return tr("Morceau introuvable.")
-        texte = (tr("%d fichier(s) — %d preset(s), %d échantillon(s), %s")
-                 % (len(self), len(self.presets), len(self.samples),
-                    units.human_size(self.bytes_total)))
+        texte = "%s — %s, %s, %s" % (
+            counted(len(self), N_("%d fichier"), N_("%d fichiers")),
+            counted(len(self.presets), N_("%d preset"), N_("%d presets")),
+            counted(len(self.samples), N_("%d échantillon"),
+                    N_("%d échantillons")),
+            units.human_size(self.bytes_total))
         manque = len(self.missing_presets) + len(self.missing_samples)
         if manque:
-            texte += tr(" ; %d introuvable(s)") % manque
+            texte += counted(manque, N_(" ; %d introuvable"),
+                             N_(" ; %d introuvables"))
         return texte + "."
 
     def to_text(self) -> str:
