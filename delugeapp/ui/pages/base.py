@@ -143,6 +143,9 @@ class Page(QWidget):
     #: Un morceau vient d'être écrit dans SONGS (chemin relatif) : les
     #: autres pages — Morceaux, tableau de bord — doivent se rafraîchir.
     songWritten = pyqtSignal(str)
+    #: La page a écrit sur la carte (un lot de volume, une correction) : la
+    #: fenêtre rafraîchit, compte ce qui attend et l'envoie au Deluge.
+    cardModified = pyqtSignal()
     #: Demande d'aller à une autre page (``Samples``, ``Health#Doublons``) —
     #: un onglet de l'en-tête, un raccourci de la page : la fenêtre la
     #: montre.

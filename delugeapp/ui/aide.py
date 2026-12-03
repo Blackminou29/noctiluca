@@ -384,10 +384,11 @@ EXPLICATIONS: dict[str, dict[str, str]] = {
         "@_spectrum_tab": N_("Le volet du spectre : ce que chaque piste "
                              "occupe, du grave à l'aigu, et en ambre la bande "
                              "où deux pistes se recouvrent"),
-        "@_strip_tab": N_("Le volet de la tranche choisie : sa place, son "
-                          "égaliseur, sa compression, la pompe, ses envois "
-                          "vers la réverbération et l'écho. Un clic sur le "
-                          "nom d'une tranche l'ouvre"),
+        "@_strip_tab": N_("Le volet de la tranche choisie : sa place, puis "
+                          "les réglages de son instrument sur le Deluge, au "
+                          "cran de la machine — passe-haut, égaliseur, "
+                          "compression, pompe, envoi vers la réverbération, "
+                          "écho. Un clic sur le nom d'une tranche l'ouvre"),
         "@_whole_button": N_("Joue le morceau entier, section après "
                              "section, depuis le début de la section "
                              "choisie — avec le mixage et le mastering. "
@@ -539,7 +540,8 @@ EXPLICATIONS: dict[str, dict[str, str]] = {
                             "carte : une piste par piste, la batterie en "
                             "piste 10, le nom des sections en repères"),
         "@_export_button": N_("Écrit le morceau fini — mixé et masterisé, "
-                              "tel que vous l'entendez ici — dans un fichier "
+                              "tel que l'écoute « Fichier » le fait entendre "
+                              "— dans un fichier "
                               "WAV, à l'endroit que vous choisirez, hors de "
                               "la carte. Le morceau est mesuré d'abord : son "
                               "plan dit sa durée, son niveau, sa crête, et "
@@ -551,18 +553,20 @@ EXPLICATIONS: dict[str, dict[str, str]] = {
                             "d'arrondi (le bruit de dispersion)"),
         "@_export_stems": N_("Ce qui s'écrit à côté du morceau : rien ; ou "
                              "une piste par fichier, pour la retravailler "
-                             "dans un autre logiciel — mixée (sa tranche et "
-                             "ses retours, sans le mastering) ou brute "
-                             "(telle que le Deluge la joue, avant la "
-                             "console)"),
+                             "dans un autre logiciel — mixée (à son niveau "
+                             "et à sa place, sans le mastering) ou brute "
+                             "(avant le niveau et la place de la console). "
+                             "Les deux portent les réglages de la tranche "
+                             "sur le Deluge"),
         "@_report_check": N_("Le morceau écrit pour le Deluge emporte le "
                              "mixage de la console : le niveau de chaque "
                              "tranche et la marge de la sortie deviennent le "
-                             "volume de la piste, sa place son panoramique. "
-                             "Sans cela, la machine jouerait le morceau "
-                             "comme si la console était au neutre. "
-                             "L'égaliseur, la compression, les retours et le "
-                             "mastering restent sur l'ordinateur"),
+                             "volume de la piste, sa place son panoramique ; "
+                             "les réglages de chaque tranche et ceux de « Sur "
+                             "le Deluge » se posent sur ses sons et sur le "
+                             "morceau. Sans cela, la machine jouerait le "
+                             "morceau comme si la console était au neutre. "
+                             "Le mastering audio reste sur l'ordinateur"),
         "@_write_button": N_("**Écrit sur la carte.** Écrit le morceau dans "
                              "SONGS, toujours dans un fichier nouveau. Un "
                              "morceau composé ici s'écrit en entier : "
@@ -629,6 +633,10 @@ EXPLICATIONS: dict[str, dict[str, str]] = {
                             "clip que suit MIDI Follow : machine en lecture, "
                             "calé sur sa mesure ; en enregistrement (REC), il "
                             "s'y inscrit. Recliquez pour arrêter"),
+        "@_expand_button": N_("Ouvre le clip dans l'éditeur de clip : le "
+                              "rouleau en grand, dans une fenêtre à part qui "
+                              "défile et se grossit ; elle suit le clip "
+                              "choisi ici  (F11)"),
         "@_vary_button": N_("Une variation du clip, ajoutée à la piste : "
                             "rythme, notes, plus ou moins de notes, réponse, "
                             "octave, fin de phrase, vivante — pour une "
@@ -913,6 +921,38 @@ EXPLICATIONS: dict[str, dict[str, str]] = {
                               "carte"),
         "@_clear_button": N_("Efface les lignes du moniteur ; le hub, lui, "
                              "continue de relayer"),
+    },
+
+    # ---------------------------------------------------------------- #
+    # L'éditeur de clip : une fenêtre, pas une page — ses clés sont ses
+    # attributs publics.
+    "ClipEditor": {
+        "@listen_button": N_("Joue le clip montré — seul, ou avec le morceau "
+                             "si « Avec le morceau » est allumé  (Espace)"),
+        "@loop_button": N_("L'écoute tourne en boucle jusqu'à ce qu'on "
+                           "l'arrête — le même réglage que dans l'atelier"),
+        "@context_button": N_("Le clip s'écoute avec les autres pistes de la "
+                              "section choisie — le même réglage que dans "
+                              "l'atelier"),
+        "@undo_button": N_("Défait le dernier geste  (Ctrl+Z)"),
+        "@redo_button": N_("Refait le geste défait  (Ctrl+Y)"),
+        "@brush": N_("Ce que pose le clic gauche : des notes, ou une "
+                     "condition sur la note touchée — une probabilité, une "
+                     "itération, un remplissage"),
+        "@zoom_out_rows": N_("Des rangées plus fines : plus d'octaves à "
+                             "l'écran  (Ctrl+molette)"),
+        "@zoom_in_rows": N_("Des rangées plus hautes : chaque note est plus "
+                            "facile à viser  (Ctrl+molette)"),
+        "@zoom_out_time": N_("Un temps plus serré, jusqu'à tenir dans la "
+                             "largeur  (Ctrl+Maj+molette)"),
+        "@zoom_in_time": N_("Un temps plus large ; la vue défile alors dans "
+                            "le temps  (Maj+molette)"),
+        "@fit_button": N_("Remet tout le clip dans la largeur, et ses notes "
+                          "au milieu"),
+        "@octave_down_button": N_("Descend toutes les notes du clip d'une "
+                                  "octave"),
+        "@octave_up_button": N_("Monte toutes les notes du clip d'une "
+                                "octave"),
     },
 }
 

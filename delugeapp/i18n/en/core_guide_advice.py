@@ -104,10 +104,15 @@ TEXTS = {
     "à mesurer": "to be measured",
     "%d point sur 5": "%d point of 5",
     "%d points sur 5": "%d points of 5",
-    "%s LUFS · prêt": "%s LUFS · ready",
-    "%s LUFS · %s": "%s LUFS · %s",
     "écrit et exporté": "written and exported",
     "audio exporté": "audio exported",
     # Les messages comptés : le singulier et le pluriel.
     "%d section · %s": "%d section · %s",
+    # Chantier 4, partie D : le ruban dit les deux masterings
+    "Deluge à mesurer": "Deluge to measure",
+    "Deluge prêt": "Deluge ready",
+    "Deluge à voir": "Deluge to look at",
+    "fichier %s LUFS": "file %s LUFS",
+    "fichier %d point à voir": "file %d point to look at",
+    "fichier %d points à voir": "file %d points to look at",
 }

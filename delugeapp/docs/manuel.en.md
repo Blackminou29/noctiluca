@@ -490,7 +490,7 @@ On a card:
 
 **Its suggestions**, under the findings, carry a gold chip: what the step shown is missing, and something to hear it with. At the Develop step: a missing part — drums, bass, chords, melody —, composed on the chords read in the song; variations, when each track has a single clip; a sequence of four chords, to get out of a one-bar loop. At the Structure step: the genre's structure, for a loop of a single section; a lighter way in and way out, when everything plays everywhere. Each suggestion offers up to three variants, which you hear with the song, on a copy; the gold button keeps the one you listened to, and the arrows take it away.
 
-**At the Mix and Master steps**, the guide no longer reads the notes: it **measures the sound**. At the head of the panel, a list names what it looks at — five points for the mix, three for the master —, each with its mark: a **green tick**, the point is settled; a **solid dot**, it is to look at — amber for “worth a listen”, red for a probable error —; an **empty circle**, it has not been measured yet. A click on a point to look at brings its card into view. While the points wait for their measurement, a line under the list says what the guide is doing — “I am measuring the mix” —, or what it expects from you. The detail is at the two steps: [The guide's five points](#atelier-points-mixage) and [The guide's three points](#atelier-points-mastering).
+**At the Mix and Master steps**, the guide no longer reads the notes: it **measures the sound**. At the head of the panel, a list names what it looks at — five points for the mix, seven for the master —, each with its mark: a **green tick**, the point is settled; a **solid dot**, it is to look at — amber for “worth a listen”, red for a probable error —; an **empty circle**, it has not been measured yet. A click on a point to look at brings its card into view. While the points wait for their measurement, a line under the list says what the guide is doing — “I am measuring the mix” —, or what it expects from you. The detail is at the two steps: [The guide's five points](#atelier-points-mixage) and [The guide's points](#atelier-points-mastering).
 
 When nothing catches the ear, the guide says so, and lets you carry on. At the foot of the panel, “Next:” announces what comes, and [Next step] leads there.
 
@@ -549,7 +549,22 @@ Listening sits above the grid:
 !!! astuce The loop follows your gestures
     While a clip or a section is turning, what you change is heard a fraction of a second later, **without restarting the loop**: a hit switched on, a note dragged, a cell of the grid, a track muted or soloed, a volume adjusted. The sound is computed again a moment after your last gesture and takes the place of the old one at the same bar. Only a change of duration — a doubled clip, a tempo — makes it start again from the beginning.
 
-**The drums are drawn with the mouse**: a click in the grid lights a hit, a second click turns it off; a **right-click** changes its strength — strong, medium, soft —, which the shade of the pad shows: enough to place ghost notes. The grid of a studio kit always shows the kick, the snare, the clap and both hi-hats, even with no hit: enough to add a clap where one is missing. **A synth's notes too**: a click on an empty cell puts an eighth note at that pitch; **dragging to the right** before releasing gives it the length you covered; a click on a note removes it, a right-click changes its strength — a wrong note is fixed without redoing the clip.
+**The drums are drawn with the mouse**: a click in the grid lights a hit, a second click turns it off; a **right-click** changes its strength — strong, medium, soft —, which the shade of the pad shows: enough to place ghost notes. The grid of a studio kit always shows the kick, the snare, the clap and both hi-hats, even with no hit: enough to add a clap where one is missing. A click on a **row's name** plays its hit, alone. **A synth's notes too**: a click on an empty cell puts an eighth note at that pitch; **dragging to the right** before releasing gives it the length you covered; a click on a note removes it, a right-click changes its strength.
+
+**A note can be dragged too** — a wrong note is fixed without redoing the clip:
+
+| Gesture | Effect |
+|---|---|
+| drag a note by its body | it moves, in time and in pitch, one step at a time |
+| drag its right edge | it gets longer or shorter |
+| drag a bar of the velocity strip | its exact strength, from 1 to 100 |
+| click a key of the keyboard | the note plays, alone, with the track's sound |
+
+The cursor tells the gesture: a double arrow on the edge of a note, a hand on its body; a golden outline shows where it will go before you release it. Two notes of the same pitch never overlap — the machine would ignore the second —: a note you move or lengthen stops where the next one starts, and cannot be dropped inside another. During playback, a key of the keyboard does not interrupt it: the loop already plays that sound.
+
+**The piano roll, enlarged.** [Enlarge] — or [[F11]] — opens **the clip editor**: a separate window, as large as you like, where the piano roll has all the room. The whole keyboard is there, from C−2 to G8, each note on a row of fixed height; the window opens on the clip's notes. The wheel scrolls in pitch; with [[Shift]], in time; with [[Ctrl]] it zooms the rows, with [[Ctrl+Shift]] the time. The − and + keys, after **Pitches** and **Time**, do the same, and [Show all] fits the whole clip to the width again, its notes in the middle. Dragging a note near an edge scrolls the view; during playback, the view follows the white bar. At the foot of the window, the note under the mouse and its place: “E3 — bar 2, beat 3”.
+
+The editor shows **the clip chosen in the studio** and follows it: change track or clip in the song grid, and it changes with you. What you draw there is in the song; [Undo] and [Redo] — [[Ctrl+Z]], [[Ctrl+Y]] — hold for both windows. [Play the clip], [Loop], [With the song], [Octave −] and [Octave +] are those of the [Notes] tab, on the same setting; [[Space]] plays or stops, [[Esc]] closes the window, which remembers its place and size. A drum clip is drawn there the same way, on taller rows; when the kit has many, they scroll.
 
 **A clip from the Deluge is edited like the others**: the line under the grid recalls it, your edits will go into a new version of the song, and the original stays as it is (see [6. Release](#atelier-ecrire)). The drum clip of a Deluge song shows the rows it carries in that song; to make it play a sound it does not have, go through a new clip.
 
@@ -682,25 +697,31 @@ A line sums it all up: the number of sections, of bars, the duration and the tem
 
 ## 4. Mix {#atelier-mixer}
 
-The Mix step is a **console**: the song's balance is set **while listening to it**. Start listening to the chosen section — the green pad of the bar, or [[Space]] —: it loops, and what you set is heard at once, with no computation to wait for.
+The Mix step is a **console**: the song's balance is set **while listening to it**. Start listening to the chosen section — the green pad of the bar, or [[Space]] —: it loops, and what you set is heard without restarting it.
 
-[[figure console | The console of the Mix step, and the guide beside it. | The spectrum ; what each track takes up, from lows to highs ; A strip ; its pan, its reverb, its level, its meters, M and S ; The returns ; the reverb and the echo, which the tracks share ; The output ; the headroom, the level in LUFS, the limiter ; The guide ; its five points: settled, to look at, not measured yet]]
+[[figure console | The console of the Mix step, and the guide beside it. | The spectrum ; what each track takes up, from lows to highs ; A strip ; its pan, its send, its level, its meters, M and S ; The send ; to the song's reverb, in the Deluge's steps ; The output ; the headroom, the level in LUFS, the limiter ; The guide ; its five points: settled, to look at, not measured yet]]
 
-**One strip per track**, in its colour. From top to bottom: its name; two small knobs — its **pan**, from left to right, and what it sends to the **reverb** —; its **level fader**, in decibels, flanked by two meters: the peak, which holds for a moment then falls back, and the average level; then [M] and [S], which mute the track or solo it when listening, as in the song grid. A fader or a knob is dragged with the mouse — [[Shift]] for fine steps — or turned with the wheel; a double-click resets it. Dragging a fader makes a single action to undo.
+**One strip per track**, in its colour. From top to bottom: its name; two small knobs — its **pan**, from left to right, and what it sends to the song's **reverb**, in the Deluge's steps —; its **level fader**, in decibels, flanked by two meters: the peak, which holds for a moment then falls back, and the average level; then [M] and [S], which mute the track or solo it when listening, as in the song grid. A fader or a knob is dragged with the mouse — [[Shift]] for fine steps — or turned with the wheel; a double-click resets it. Dragging a fader makes a single action to undo.
 
-To the right of the tracks, the two **returns**, [Reverb] and [Echo] — the space the tracks share, whose fader sets how much comes back into the mix —, then the output, [Master]: its **headroom**, that is, what is taken off the whole mix before the output, its meters, the level in LUFS of what is playing, and what the limiter holds back when it works. A song composed in the studio starts with twelve decibels of headroom; a song opened from the card starts at zero: it sounds the way the machine plays it.
+To the right of the tracks, the output, [Master]: its **headroom**, that is, what is taken off the whole mix before the output, its meters, the level in LUFS of what is playing, and what the limiter holds back when it works. A song composed in the studio starts with twelve decibels of headroom; a song opened from the card starts at zero: it sounds the way the machine plays it.
 
 To the left of the console, two panes:
 
 - [Spectrum] shows what each track takes up, from lows to highs, in its colour.
-- [Strip] shows every setting of the chosen track, each with its value in plain words: its pan, a **high-pass** that removes the lows from a track that does not need them, the lows, mids and highs of its EQ, its **compression**, the **pump** — the track dips on every low drum hit, and the kick comes through —, its sends to the reverb and to the echo. A click on a strip's name opens this pane and chooses its track; a click on a return's name shows what it is. Advanced mode adds the mid frequency, the size and colour of the reverb, the time and feedback of the echo.
+- [Strip] shows the chosen track's pan, then **the settings of its instrument on the Deluge**: a **high-pass** that removes the lows from a track that does not need them, the low and high of its EQ, its **compression**, the **pump** — the track dips on every drum hit, and the kick comes through —, its send to the reverb, its **echo**. A click on a strip's name opens this pane and chooses its track. Advanced mode adds the low and high frequencies, the compressor's ratio, attack and release, the echo time.
 
-!!! retenir A mix made on the computer
-    Levels in decibels, EQ, compression, returns: this mix belongs to the studio. It is heard when listening, for every track — those that came from the Deluge as well as MIDI or CV tracks, which play with a sound of the style. A track's volume "in the machine's steps" stays in the [Sound] pane: it is the one the written song takes to the Deluge.
+!!! retenir The console sets the Deluge
+    Every knob of the [Strip] pane is a setting of the sound on the machine, **in the Deluge's steps** — the number its screen shows: 20 on the high-pass here is 20 there; underneath, what it is worth (“20 · 266 Hz”). As long as you leave it alone, it shows what the sound carries, and the sound stays as it is; a double-click brings it back there. Listening renders these settings through the Deluge's own computation, and [Carry the mix over to the Deluge], at the Release step, writes them into the song: what you hear here is what the machine will play.
+
+A setting of the sound **recomputes its track**: its notes stay computed, only its effects are redone, and the loop keeps playing meanwhile — the pane says “The track is being recomputed”, then the sound changes. The level, the pan and the headroom are heard at once.
+
+**The pump** is the Deluge's sidechain: it needs a drum track that has its kit, one row of which triggers the pump. If none does, the studio makes the kick trigger it — when listening as in the written song. With no drums, or while the drums have no kit, the knob is locked, and the pane says why. **The reverb** belongs to the whole song: each track sends its knob into it, and its size is set at the Master step, under “On the Deluge”. On the machine, its return pumps with the sound that sends to it the most: setting that sound's pump also changes the others' reverb.
+
+A **MIDI or CV** track sounds outside the Deluge: its strip only has its level and its pan, which play when listening, with a sound of the style; the pane says so.
 
 In a low window, the strips tighten: they keep their fader, their meters, [M] and [S], and their two knobs are found in the [Strip] pane. When there are many tracks, their strips scroll; the output stays in view.
 
-One section does not tell the whole story: [Whole song], at the top of the workbench — here and at the Master step —, plays the song section after section, from the start of the chosen section. Its tracks are computed once, then the console is set while listening, as for a section; [[Space]] stops it.
+One section does not tell the whole story: [Whole song], at the top of the workbench — here and at the Master step —, plays the song section after section, from the start of the chosen section. Its tracks are computed once, then the console is set while listening, as for a section — a setting of the sound recomputes its track over the whole song there, which takes longer; [[Space]] stops it. Next to it, "Listening: [Deluge] [File]" chooses what you hear: the machine's output — what the written song will play — or the file, with its master (see the Master step).
 
 ### The guide's five points {#atelier-points-mixage}
 
@@ -710,11 +731,11 @@ On entering the step, the guide **measures the mix**: the fullest section of the
 |---|---|---|
 | **Levels** | the level of each track against the drums: the bass a little below, the chords lower, the melody between the two | a starting balance — every fader, in one action —, or the same with the drums or the melody forward |
 | **Placement** | who plays in the centre, who plays on the sides; a track whose two channels cancel out, and which would vanish in mono | spreading the tracks that carry neither the lows nor the lead, a little or a lot |
-| **Low end** | two tracks loud at the same time below 120 Hz; a track that carries lows it does not need | a high-pass on the track that can do without them, or the pump on the bass |
+| **Low end** | two tracks loud at the same time below 120 Hz; a track that carries lows it does not need | a high-pass, in the Deluge's steps, on the track that can do without them, or the pump on the bass |
 | **Space** | a mix where nothing resonates, or one that is drowned in reverb | one shared room, light, on what is neither drums nor bass, an echo on the melody — or half as much send |
 | **Headroom** | the peak of the mix before the output: above zero, it saturates | turning the whole mix down by what it takes — or up, if it is very low |
 
-Each point to look at has its card, like any finding of the guide. [As it is] and the button of a suggestion — “Balanced”, “A gentle spread” — are compared **while the loop is playing**: the sound changes at once, nothing is computed again, nothing is kept. If nothing is playing, the fullest section starts with the suggestion. The gold button keeps it: the faders and knobs of the console take its values, listening goes on, and the arrow of the bar undoes it in one action. [It's intended] puts the point away, without changing the sound.
+Each point to look at has its card, like any finding of the guide. [As it is] and the button of a suggestion — “Balanced”, “A gentle spread” — are compared **while the loop is playing**: the sound changes at once, and nothing is kept. A suggestion that sets a track's sound on the Deluge — a high-pass, a pump, a send — is computed once first; then the loop switches from one to the other without stopping. If nothing is playing, the fullest section starts with the suggestion. The gold button keeps it: the faders and knobs of the console take its values, listening goes on, and the arrow of the bar undoes it in one action. [It's intended] puts the point away, without changing the sound.
 
 After every action — a suggestion kept, a fader dragged, a track muted —, the guide **measures again** by itself, a moment later: the settled point gets its tick, and the ribbon counts — “3 points of 5”. When a finding points at a band of frequencies — the lows two tracks are fighting over —, the [Spectrum] pane draws it, and the track to treat becomes the console's.
 
@@ -732,11 +753,38 @@ Mastering sets **the overall sound of the finished song**: where it is going, at
 - [Dynamic -18]: a master that keeps its level swings, for attentive listening.
 - [Free]: no target; the level is read, with no verdict.
 
-[Measure the song] computes the whole song — its tracks, kept so that the next measurement is quick, then their mix — and fills three columns:
+[Measure the song] computes the whole song — its tracks, kept so that the next measurement is quick, then their mix. Before any measurement, the figures say "to be measured".
 
-- **Level**: the song's level in LUFS, against its target; its **true peak**, the highest point of the signal, which must stay below zero; its **range**, the gap between its quiet passages and its loud ones; and, when it works, what the **limiter** holds back on average — the price of a pushed level. Before any measurement, the column says "to be measured".
-- **Balance**: the song's spectrum, from lows to highs.
-- **Master**: the output. Its **colour** — [Deluge] keeps the machine's output, its softened highs and its saturation when the mix is loud; [Clean] removes it: the mix as it is, clearer — and four knobs. **Tone**: darker or brighter. **Glue**: a gentle compression of the whole mix, which binds the tracks together. **Width**: from mono to widened, the lows staying in the centre. **Level**: what is pushed into the limiter — the song sounds louder, at the cost of its peaks.
+Mastering happens in **two panels**, and the one you look at sets **what you hear**:
+
+- [On the Deluge] — "These settings go with the song." What the machine carries for the whole song, in the Deluge's steps. **Glue**: the threshold of its master compressor, which holds the whole song together. **Size**: that of its reverb, which each track sends its [Reverb] knob into. Advanced mode adds the compressor's ratio, attack, release, detection filter and blend, and the reverb's damping and width — its diffusion, in a new song's model. As long as you leave them alone, each knob shows what the song carries. Above, once the song is measured, the peak of the Deluge's output over the whole song: above 0 dBFS, the machine clips. All of this is written into the song with [Carry the mix over to the Deluge]. You hear the machine's output there: what the written song will play.
+- [Audio file] — "These settings are only in the exported file." The file's master, and what is measured of it. You hear the file there: what the export will be.
+
+What you hear is repeated at the head of the workbench, at the Mix, Master and Release steps: "Listening: [Deluge] [File]" — the same switch, the same state; the status bar says so when it changes. In advanced mode, two check listenings follow the two panels, for the ear only — nothing of them goes into the song or the file: [Mono], where what cancels out between left and right can be heard, and [Small speaker], as on a phone: in mono, nothing below 150 Hz or above 6 kHz. A second click removes them; leaving the Master step or advanced mode turns them off. At the Idea, Develop and Structure steps, where the switch does not appear, you hear the file. Switching from one listening to the other, from one suggestion to another, or turning a knob makes no click and no jump: the sound fades from one to the other in a fraction of a second.
+
+### The audio file {#atelier-fichier-audio}
+
+The [Audio file] panel first shows what is measured of the file:
+
+- **Level**: the song's level in LUFS, against its target; its **true peak**, the highest point of the signal, which must stay below zero; its **range**, the gap between its quiet passages and its loud ones; when it works, what the **limiter** holds back on average — the price of a pushed level; and the figures from **before** the file's master — what goes into its chain —, next to those after.
+- **Balance**: the song's spectrum, from lows to highs; dashed, the slope of a balanced song — or that of your reference song — and, in grey, its tolerance; in gold, the curve of the file's equalizer.
+- **Over time**: each section's level against the target — you can see the chorus carries more than the intro; above the target, a streaming platform will turn the song down.
+- **What each stage holds back**, while listening: each band's compressor, the glue, the limiter; then the **correlation** of left and right — at +1, the song is mono; below 0, sounds cancel out in mono.
+
+Then the **file master**. It starts from the Deluge's output — [Deluge]: its softened highs, and its saturation when the mix is loud — or from the clean mix — [Clean]: the mix as it is, clearer —, and goes through six modules, in order:
+
+| Module | What it does | Its knobs |
+|---|---|---|
+| **1. Clean** | removes DC offset and infrasound, which can't be heard but take up headroom; puts the low end in mono | **High-pass**; **Mono low end** |
+| **2. Equalize** | four bands: two shelves, two bells | **Low**, **Low mid**, **High mid**, **High**; in advanced mode, their frequencies and the width of the two bells |
+| **3. Dynamics** | one compressor per band — low, mid, high —, then the glue of the whole mix | **Low**, **Mid**, **High**, **Glue**; in advanced mode, the two splits |
+| **4. Warmth** | a gentle saturation, which thickens and rounds | **Warmth** |
+| **5. Width** | narrows or widens, the low end staying in the centre | **Width** |
+| **6. Level** | the true-peak limiter, towards the destination | **Level**; in advanced mode, the **Ceiling** |
+
+Once the song is measured, each module says **what the assistant measures and what it suggests** — "side in the bass: 22% · suggested: Mono low end below 120 Hz" — or why there is nothing to do, and takes its mark: a tick if it is settled or has nothing to do, a dot if it is to look at. [Listen] plays its suggestion, on a copy; a second click brings back the song as it is. [Keep] sets it; [Undo] brings it back.
+
+[Suggest a mastering] fills the whole chain from the song's measurement, its destination and — if there is one — the reference song, at the chosen strength: [Light], each correction halfway, no glue or warmth; [Balanced], each correction in full, a little glue; [Strong], stronger corrections, more glue, a little warmth. Without a measurement, the song is measured first. The suggestion is listened to before it is kept: [With] plays it, [As it is] the song — **at matched level**: louder always seems better; the louder of the two is brought down to the other's level — nothing is raised, nothing saturates —, and you hear what it really changes. The matched level only applies here, with "Listening: File": it waits for the suggestion's level to be measured ("measuring its level…") and is measured again when the song changes. Changing the strength makes the suggestion again. [Keep] sets it — a module's suggestion only sets that module's settings —, [Leave] forgets it; [Undo] brings back the previous chain. Opening another song forgets it too.
 
 A setting made at this step starts the measurement again by itself, one second after the last action. A change made elsewhere — a note, a clip, a section — leaves the figures in place, marked "measure again": [Measure the song] redoes them. The measurement leaves out muted tracks, as the finished file will; solo is only for the ear.
 
@@ -744,17 +792,21 @@ A setting made at this step starts the measurement again by itself, one second a
 
 In advanced mode, [Reference song…] picks a finished song you like, as an audio file: the status bar says its level, and its balance is drawn in grey behind yours, brought to the same level — it is the shape that is compared, not the loudness. Nothing is copied from it. [No reference] removes it.
 
-### The guide's three points {#atelier-points-mastering}
+### The guide's points {#atelier-points-mastering}
 
-Once the song is measured, the guide judges three points:
+Once the song is measured, the guide judges seven points: one for the Deluge — what the machine will play —, six for the finished file. The file's points are judged on what goes into its master — the Deluge's output, or the clean mix —, and their suggestions only set the file: the song written to the card keeps none of them.
 
 | Point | What it looks at | What it suggests |
 |---|---|---|
-| **Colour** | the slope of the spectrum, from lows to highs, against that of a balanced song — or against that of your reference song, if you picked one | a brighter tone, or a darker one |
+| **Output** | the peak of the Deluge's output over the whole song: above full scale, the machine clips; below -18 dBFS, the song will sound much quieter there than the others | lowering or raising the whole mix: the headroom, which goes with the song |
+| **Low end** | DC offset and infrasound, which can't be heard but take up headroom; stereo bass below 120 Hz, which weakens in mono | cleaning: a high-pass at 25 Hz, the low end in mono below 120 Hz |
+| **Colour** | the slope of the spectrum, from lows to highs, against that of a balanced song — or against that of your reference song, if you picked one; a bump in the low mids, between 200 and 500 Hz | a brighter tone, or a darker one — two shelves of the file's equalizer —; the low-mid bell, which takes out half the bump |
+| **Dynamics** | the range of each band — low, mid, high — over 400 ms: a band that varies much more than the other two | its compressor, which touches only that band |
+| **Width** | what differs between left and right above 120 Hz, and their correlation | widening an almost mono song a little; narrowing a left and a right that have almost nothing in common |
 | **Loudness** | the song's level against the target of its destination | “Reach -14 LUFS”: what must be pushed into the limiter to get there, worked out on the whole song |
 | **Peaks** | what the limiter holds back: beyond four decibels on average, the attacks are squashed | pushing less, or aiming for a quieter destination |
 
-Until the song is measured, the three points wait, and the guide names the button: [Measure the song]. Keeping a suggestion sets the output — the **Tone** or **Level** knob turns, the destination changes — and the measurement starts again by itself: the settled point gets its tick, and the ribbon says the level reached — “-14.1 LUFS · ready”. Changed at another step, the song asks for a new measurement: the points wait again, and the guide says so. [It's intended], for its part, puts a point away without measuring anything again.
+Until the song is measured, the points wait, and the guide names the button: [Measure the song]. Keeping a suggestion sets the output and the measurement starts again by itself: the settled point gets its tick, and the ribbon says both masterings — “Deluge ready · file -14.1 LUFS”. Changed at another step, the song asks for a new measurement: the points wait again, and the guide says so. [It's intended], for its part, puts a point away without measuring anything again.
 
 “Reach -14 LUFS” is worked out right after the measurement, in the background: about ten seconds for a four-minute song. Kept before that is done, the suggestion sets an estimate, which the next measurement refines.
 
@@ -764,7 +816,7 @@ The last step gives the song its two outputs: a **finished audio file**, to list
 
 ### The finished file {#atelier-fichier-fini}
 
-[Export the finished song…] writes the song **mixed and mastered, the way you hear it in the studio**, to a 44.1 kHz WAV file, off the card. It starts by measuring it, if that is not done yet; then its plan states, before writing: the file, its length, its level in LUFS against the target of its destination, its true peak — and the muted tracks, **which will not be in it**. Solo does not count: it is only for the ear. A file that already exists is only replaced after this question.
+[Export the finished song…] writes the song **mixed and mastered, the way you hear it in the studio**, to a 44.1 kHz WAV file, off the card. It starts by measuring it, if that is not done yet; then its plan states, before writing: the file, **what it contains** — the mix, the Deluge's output or the clean mix, and the audio master modules you have set —, its length, its level in LUFS against the target of its destination, its true peak — and the muted tracks, **which will not be in it**. It is the sound of "Listening: [File]", sample for sample. Solo does not count: it is only for the ear. An assistant's suggestion you are hearing with [With], or have not kept, is not in it either, and the plan says so: [Keep] sets it first. A file that already exists is only replaced after this question.
 
 Two resolutions, to pick in the list next to the button: **WAV 24-bit**, to keep the song, send it, publish it; **WAV 16-bit**, for a CD or a device that reads nothing else — an imperceptible dither replaces the rounding error there.
 
@@ -790,7 +842,7 @@ The song remembers it: under [Release], the ribbon says “audio exported” —
 
 In a new song, the synths carry their sound and their volume; the drums, a kit built from your samples, or the one you chose; the MIDI and CV tracks, their channel. The route is that of any [written song](#parcours-morceau): the name, the plan, then the writing. A line then says what was written, and [Show in Songs] opens it on the Songs page. The name it is written under becomes the song's own — the next write suggests it —, and the song joins [the drafts](#atelier-brouillons).
 
-[Carry the mix over to the Deluge] — the box appears as soon as the console has a level or a pan to give — makes the written song follow the studio's mix: each strip's level and the output's headroom become the track's **volume**, in the machine's steps; its pan, its **pan**. The plan says so track by track. A song composed in the studio starts with twelve decibels of headroom: without this, the machine would play it twelve decibels louder than the studio, and would saturate. The EQ, the compression, the pump, the returns and the master stay on the computer — the pan of a drum kit too —; the project keeps its volumes. An edited copy or a completed version keeps the original song's sounds as they are: nothing is carried over to it, and the step says so.
+[Carry the mix over to the Deluge] — the box appears as soon as the console has something to give the machine — makes the written song follow the console's mix. Each strip's level and the output's headroom become the track's **volume**, in the machine's steps; its pan, its **pan** — a drum track's too. Every setting of the [Strip] pane is set on the track's sound or kit, the drum row that triggers the pump is armed as when listening, and what “On the Deluge” sets becomes the song's master compressor and reverb. The plan says so track by track — “high-pass 0 → 20, pump 0 → 25”. A song composed in the studio starts with twelve decibels of headroom: without this, the machine would play it twelve decibels louder than the studio, and would saturate. What it doesn't contain, the plan says as well: the audio master — it is only in the exported file — and the level and pan of MIDI and CV tracks. "Listening: [Deluge]" plays what it will play. The project keeps its sounds as they are: the carry-over only touches the written song. A song opened from the card whose mix is to be carried over is **rebuilt**, and the announcement says so; unticked, the box keeps the earlier way of writing — an edited copy or a completed version —, carrying nothing over.
 
 One exception to “a new file”: if the name is that of a song **the studio wrote**, and neither you nor the Deluge has changed it since, the application offers to **replace** it with the new version — [Yes] — rather than write a second one next to it — [No]. The old one is kept in `_BACKUP`, at the root of the card. A song saved on the machine is never replaced.
 
@@ -885,6 +937,26 @@ In advanced mode, two more tabs. [Parameters] shows the main settings as knobs, 
 
 The original is never rewritten.
 
+## Batch volume {#volume-par-lots}
+
+In advanced mode, [Batch volume…] sets the volume of every preset the list shows **in one go**. The filter is the list: type a search, pick a category, and the batch only covers what is still shown. With several rows selected ([[Ctrl]] or [[Shift]] and a click), it first offers to adjust only those.
+
+The window shows the plan before writing:
+
+- **On** says what the batch adjusts: “The 37 presets shown — category Bass”, or “The 5 chosen presets”.
+- [Shift the volume] moves each volume by the **same amount**, in decibels, from −12 to +12: the sounds keep their differences. This is the “once and for all” setting — a whole library goes down, or up, together. [Give the same level], on the contrary, puts every volume at the same level, from 0 to 50 as on the machine's display: the differences disappear. At the very bottom of the field, “as is” changes nothing — for a song, both of its settings start there: you set the synth tracks, and the kits stay as they are.
+- The **preview** gives, file by file, the level before and the level after — those that change first — and, where there is one, a note: “hits the maximum” for a sound that cannot go above 50, “automated volume: left alone”, “unreadable file: left alone”. The sentence under the table counts it all.
+
+[Apply] writes. In each file, **only the volume changes**: its value is replaced in the text of the file, after proving that nothing else differs from the original, and the file is read back. Each original is kept **off the card**, in the application's folder. A file that changed between the preview and the write is left as it is, and a box names it. A large batch takes a few seconds: its progress bar has a [Cancel] button. Writing then stops after the current file, and the status bar says how many were rewritten. Songs are only rewritten after a question, “no” by default, that says how many. While the card is syncing, the batch — and its undo — wait until it has finished: the status bar says so. Once written, the batch goes to the Deluge at the next sync, like everything the application writes.
+
+[Undo the last batch], in the same window, puts the originals back once you agree — except the files you have modified since, which stay as they are. Stopped midway too, the undo can be resumed: the same command puts the rest back. The last ten batches of each kind — presets, kits, songs — are kept. [Close] leaves without writing anything.
+
+!!! retenir The machine's level is not a decibel
+    The volume goes from 0 to 50, and the loudness follows the square of the level: −6 dB bring a level of 40 down to 28, −12 dB halve it. A preset already at level 50 cannot go any higher, and the preview says so: to keep the differences in a library where many sounds are at the maximum, turn it down rather than up.
+
+!!! pro Songs already saved
+    A song carries its own instrument settings, in **each clip**: a batch of presets does not change it — the new volume applies to the presets you load from now on. To set the songs themselves, the Songs page has its own [Batch volume…] (see [Track volume, in batches](#lots-morceaux)), with two settings: synth tracks, kit tracks. It is the **only** command in the application that rewrites a song in place: ten characters for ten in the file's text, proof that nothing else changes, the original kept off the card, and [Undo the last batch] puts it back. The volume of the whole song, that of a kit's rows and an automated volume do not move.
+
 # Kits {#kits page=Kits}
 
 > Drum kits row by row: what each pad plays, and above all what no longer plays.
@@ -910,6 +982,10 @@ Under the table, a step grid: one line per row, sixteen steps per bar. [Starting
 
 - [Use in the studio] makes this kit the drums of the studio's song, or of the next one: it plays the drum clips there, and is written with the song (see [Sounds from other pages](#atelier-venus)).
 - In advanced mode, [Pattern as MIDI] writes the pattern to a `.mid` file, wherever you choose, off the card.
+
+## The kits' volume, in batches {#volume-kits}
+
+In advanced mode, [Batch volume…] sets in one go the volume of the kits the list shows, or of the selected rows — the same window, the same preview and the same way back as for presets (see [Batch volume](#volume-par-lots)). It is the **volume of the whole kit** that changes: its rows keep their differences. Worth knowing: [Play the kit] here brings a kit that is too loud back under clipping, so a volume change cannot always be heard in it; on the machine, it applies.
 
 # Samples {#echantillons page=Samples}
 
@@ -1133,10 +1209,10 @@ The [Drum kit] tab assembles a kit **from your samples**. The kit is built aroun
 
 # Songs {#morceaux page=Songs}
 
-> What each song holds, what it depends on, and what it is missing — read-only, and ready to continue in the studio.
+> What each song holds, what it depends on, and what it is missing — to listen to, and to continue in the studio.
 
-!!! retenir A page that never changes a song
-    A preset can be regenerated, a sample downloaded again; a song is work. Nothing on this page writes to a song file. Its exports write **elsewhere**, wherever you choose.
+!!! retenir A page that touches a song in one way only
+    A preset can be regenerated, a sample downloaded again; a song is work. Only one command on this page writes to a song file: [Batch volume…], in advanced mode, which replaces its **track volumes only**, after proving that nothing else changes, the original kept off the card (see [Batch volume](#volume-par-lots)). Its exports write **elsewhere**, wherever you choose.
 
 ## The list and the sheet {#liste-morceaux}
 
@@ -1159,6 +1235,10 @@ A preset or sample marked “MISSING” will leave the song silent in places on 
 - [Stop] stops the playback, and the computation if it is still running.
 
 The listening is the studio's, checked against track exports from the machine. MIDI, CV and audio tracks don't sound here: only the Deluge plays them. Nothing is written to the card.
+
+## Track volume, in batches {#lots-morceaux}
+
+In advanced mode, [Batch volume…] sets at once the volume of the **synth tracks** and the **kit tracks** of the songs the list shows — or of the selected rows —, each with its own setting: the same window, the same preview and the same way back as for presets (see [Batch volume](#volume-par-lots)). The song is rewritten **in place**: only its track volumes change, in each clip that plays the instrument.
 
 ## Open in the studio {#morceau-atelier}
 
@@ -1655,7 +1735,7 @@ In advanced mode, the [Compute fingerprints (duplicate detection)], [Acoustic an
 Two safeguards, ticked by default — **leave them on**:
 
 - [Ask for confirmation before any write]: nothing is written to the card without a question first;
-- [Create a .bak copy before rewriting an XML]: every rewritten preset or kit leaves a dated copy next to it.
+- [Create a .bak copy before rewriting an XML]: every rewritten preset or kit leaves a dated copy next to it. A [volume batch](#volume-par-lots) works differently — it can touch hundreds of files: it keeps each original off the card, in the application's folder, whether this box is ticked or not.
 
 Below, the **backups folder** for backups made from the Health page; when empty, they go into the application's configuration folder.
 
@@ -1693,7 +1773,7 @@ Run from the Linux archive, from its source code, or from a place it cannot rewr
 ## The safeguards {#garde-fous}
 
 - **Everything is simulated first.** Tidying, repairing, deleting, processing, sending: the plan is shown operation by operation, and nothing is touched before a confirmation click. A plan that deletes or changes the length of files says so in red.
-- **Every rewritten XML leaves a dated `.bak`** next to it (Settings ▸ Write safety).
+- **Every rewritten XML leaves a dated `.bak`** next to it (Settings ▸ Write safety); a volume batch keeps its originals off the card, and can put them back.
 - **A duplicate is only deleted if it is identical byte for byte**, never on the strength of a partial fingerprint.
 - **Songs are never rewritten.** The application creates new ones; it doesn't change yours. The studio always writes a new version, next to the old one.
 - **The original dialect is preserved**: a file from older firmware is rewritten in its own format, and the Deluge keeps reading it.
@@ -1707,14 +1787,16 @@ Here, all together, are the commands that write to the card. Each one shows its 
 | Page | Commands |
 |---|---|
 | Samples | [Process…], [Undo a treatment…], [Write the kit], [Export as files…], [Write as a song], [Send to the Deluge…], [Create an instrument…], [Wavetable…], [On a Deluge pad] |
-| Presets | [Duplicate] |
+| Presets | [Duplicate], [Batch volume…] |
+| Kits | [Batch volume…] |
+| Songs | [Batch volume…] — in place, track volumes only |
 | Generator | [Save to SYNTHS], [Generate a batch into a folder…], [Save to KITS] |
 | Studio | [Write the song] |
 | Health | [Fix automatically], [Delete duplicates], [Relink automatically], [Archive into _UNUSED], [Restore] |
 | Settings | [Create the working copy], [Sync now], [Deletions to confirm…], [Update the backup] — the last one writes to your backup |
 | Tools | [Deluge firmware…], which puts a `.bin` at the root |
 
-The Kits, Songs and Notebook pages, for their part, never write to the card; nor do [Try in the studio] and [Use in the studio].
+The Songs and Notebook pages, for their part, never write to the card; nor do [Try in the studio] and [Use in the studio].
 
 # Keyboard shortcuts {#raccourcis icone=list}
 
@@ -1738,6 +1820,7 @@ The Kits, Songs and Notebook pages, for their part, never write to the card; nor
 | [[Ctrl+D]] | Deluge Live |
 | [[Ctrl+Shift+D]] | sync with the Deluge |
 | [[Ctrl+Z]], [[Ctrl+Y]] | in the studio, undo the last action, then redo it |
+| [[F11]] | in the studio, the clip enlarged, in the clip editor |
 | [[Space]] | listen, or stop listening |
 | [[F1]] | this manual, at the chapter of the page shown |
 | [[Ctrl+Q]] | quit |
@@ -1900,6 +1983,7 @@ Nothing half-written stays on the card: an interrupted backup is deleted so it c
 | Originals of audio treatments | `_BACKUP` at the root of the card |
 | Archived samples | `_UNUSED` at the root of the card |
 | Copies before rewriting | a dated `.bak`, next to each rewritten XML |
+| Originals of volume batches | `lots`, in the configuration folder: one dated folder per batch, the last ten; `lots/a-remettre` keeps, without limit, the original of a badly written file that the application could not put back |
 
 The **configuration folder** is `%APPDATA%\Noctiluca` under Windows, `~/.config/Noctiluca` elsewhere. The `NOCTILUCA_CONFIG` environment variable moves it — and the working copy with it. Settings ▸ About ▸ [Open] shows it in Explorer.
 

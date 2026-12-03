@@ -374,6 +374,40 @@ class Integrator:
         """La plage du niveau, en LU."""
         return _range(self._windows(int(round(_SHORT / _HOP))))
 
+    def section_levels(self, starts, end: int | None = None
+                       ) -> tuple[float, ...]:
+        """Le niveau court moyen de chaque section, en LUFS — ``starts`` :
+        la trame où chacune commence, dans l'ordre ; la dernière va jusqu'à
+        ``end`` (la fin du son reçu, à défaut). C'est la moyenne des niveaux
+        courts (3 s) qui tiennent dans la section, comme :func:`short_term`
+        sur la section seule ; une section de moins de trois secondes se lit
+        d'une seule fenêtre, la section entière. Une fenêtre sous la porte
+        absolue (−70 LUFS) est du silence — la traîne d'un filtre après la
+        fin du son n'en est pas un niveau ; ``-inf`` si la section dure
+        moins de 400 ms ou si rien n'y sonne."""
+        tenths = np.array(self._tenths)
+        short = int(round(_SHORT / _HOP))
+        least = int(round(_MOMENTARY / _HOP))
+        stop = self._frames if end is None else min(int(end), self._frames)
+        bounds = [int(start) for start in starts] + [stop]
+        out = []
+        for start, finish in zip(bounds, bounds[1:]):
+            first = -(-start // self._hop)
+            last = min(finish // self._hop, tenths.size)
+            if last - first >= short:
+                windows = np.convolve(tenths[first:last],
+                                      np.full(short, 1.0 / short),
+                                      mode="valid")
+            elif last - first >= least:
+                windows = np.array([float(tenths[first:last].mean())])
+            else:
+                out.append(_MINUS_INF)
+                continue
+            levels = _lufs(windows)
+            levels = levels[levels > ABSOLUTE_GATE]
+            out.append(float(np.mean(levels)) if levels.size else _MINUS_INF)
+        return tuple(out)
+
     def true_peak_db(self) -> float:
         """La crête vraie de ce qui est reçu, en dBTP : les derniers
         échantillons y comptent comme si le son finissait là."""

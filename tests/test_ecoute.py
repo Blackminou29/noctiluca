@@ -3099,3 +3099,539 @@ class TestEtirement(unittest.TestCase):
                                side_effect=AssertionError("étiré")):
             _f, _h, encore = self._ecoute(sd, 67)
         self.assertTrue(np.array_equal(avant, encore))
+
+
+# --------------------------------------------------------------------------- #
+# Le compresseur d'un instrument (chantier 4, partie C)
+# --------------------------------------------------------------------------- #
+
+class TestLeCompresseurDUnInstrument(unittest.TestCase):
+    """Le compresseur d'un son, porté du firmware 1.3.0 (``Sound::render`` :
+    ``compressor.renderVolNeutral(son, postFXVolume)`` quand
+    ``compressorThreshold`` est positif ; ``rms_feedback.cpp``) — la même
+    classe que le compresseur maître, au gain de base de la classe (1,35).
+    Rien sur la carte de l'utilisateur ne s'en sert : il repose sur le
+    code de la machine."""
+
+    @staticmethod
+    def _seuil(cran: int) -> int:
+        """Le cran de la machine (0 à 50) en valeur du réglage
+        (``computeFinalValueForHalfPrecisionMenuItem``)."""
+        return 2147483647 if cran >= 50 else int(cran * (1 << 31) // 50)
+
+    def _son(self, cran: int = 0, **reglages) -> Sound:
+        son = SynthPreset.new("COMP").sound
+        son.set_param("compressorThreshold", self._seuil(cran))
+        son.compressor.update(reglages)
+        return son
+
+    @staticmethod
+    def _rendre(son: Sound) -> np.ndarray:
+        """Quatre notes : forte, douce, forte, douce."""
+        from delugeapp.core.accomp import NoteEvent
+
+        notes = [NoteEvent(float(4 * i), 3.0, 48, 100 if i % 2 == 0 else 20)
+                 for i in range(4)]
+        return render.render_parts({"p": notes}, {"p": son}, bpm=120.0,
+                                   sr=44100, normalize=False, output=False,
+                                   tail=0.2)
+
+    @staticmethod
+    def _fort_puis_doux() -> np.ndarray:
+        """Une seconde forte, une seconde douce, 18 dB plus bas — à
+        l'échelle entière du firmware."""
+        t = np.arange(2 * 44100) / 44100.0
+        niveau = np.where(t < 1.0, float(1 << 22), float(1 << 19))
+        return np.stack([np.sin(2 * np.pi * 220 * t) * niveau] * 2)
+
+    @staticmethod
+    def _ecart(audio: np.ndarray) -> float:
+        """L'écart, en dB, entre la fin du passage fort et celle du doux."""
+        def niveau(debut):
+            morceau = audio[0, debut:debut + 11025]
+            return 20.0 * np.log10(np.sqrt(np.mean(morceau ** 2)) + 1e-12)
+        return niveau(33075) - niveau(77175)
+
+    def _comprime(self, cran: int, **reglages) -> np.ndarray:
+        from delugeapp.core import dsp
+
+        return dsp.instrument_compressor(self._fort_puis_doux(),
+                                         float(self._seuil(cran)),
+                                         float(1 << 27), reglages)
+
+    def test_au_seuil_nul_le_son_ne_change_pas(self):
+        """Seuil à zéro : le compresseur est éteint, quels que soient ses
+        autres réglages — le rendu est celui d'avant, au bit."""
+        from unittest import mock
+
+        from delugeapp.core import dsp
+
+        avant = self._rendre(self._son(0))
+        # Il n'est pas même appelé : sa saturation, sinon, colorerait un son
+        # qui ne l'a pas demandé.
+        with mock.patch.object(dsp, "instrument_compressor",
+                               side_effect=AssertionError("appelé")):
+            regle = self._rendre(self._son(0, ratio=127 << 24, attack=0))
+        np.testing.assert_array_equal(avant, regle)
+
+    def test_un_seuil_s_entend_dans_le_rendu(self):
+        """``Sound::render`` : le compresseur passe sur le son sec dès que
+        le seuil est positif."""
+        libre = self._rendre(self._son(0))
+        serre = self._rendre(self._son(40))
+        self.assertEqual(libre.shape, serre.shape)
+        self.assertGreater(float(np.max(np.abs(libre - serre))), 0.0)
+
+    def test_un_seuil_resserre_les_ecarts(self):
+        self.assertAlmostEqual(self._ecart(self._fort_puis_doux()), 18.06,
+                               delta=0.05)
+        self.assertLess(self._ecart(self._comprime(40)), 14.0)
+        # Plus le seuil est haut au bouton, plus il retient.
+        self.assertLess(self._ecart(self._comprime(50)),
+                        self._ecart(self._comprime(5)) - 1.0)
+
+    def test_ses_reglages_viennent_du_fichier(self):
+        """Un taux plus fort resserre plus."""
+        doux = self._comprime(40, ratio=0)
+        fort = self._comprime(40, ratio=127 << 24)
+        self.assertLess(self._ecart(fort), self._ecart(doux) - 1.0)
+
+    def test_il_part_d_une_machine_qui_tournait(self):
+        """Un silence reste un silence ; un signal faible sort au gain de
+        repos dès le premier échantillon, sans rampe d'ouverture."""
+        from delugeapp.core import dsp
+
+        post_fx = float(1 << 27)
+        seuil = float(self._seuil(25))
+        silence = dsp.instrument_compressor(np.zeros((2, 4096)), seuil,
+                                            post_fx)
+        self.assertEqual(float(np.max(np.abs(silence))), 0.0)
+        t = np.arange(8192) / 44100.0
+        faible = np.stack([np.sin(2 * np.pi * 220 * t)] * 2) * 2000.0
+        sortie = dsp.instrument_compressor(faible, seuil, post_fx)
+        self.assertEqual(sortie.shape, faible.shape)
+        # Dès les soixante premiers échantillons — avant la fin du premier
+        # bloc de 128 —, le gain est celui de la fin : pas une rampe partie
+        # de zéro.
+        gain_debut = np.max(np.abs(sortie[0, :60])) \
+            / np.max(np.abs(faible[0, :60]))
+        gain_fin = np.max(np.abs(sortie[0, -512:])) \
+            / np.max(np.abs(faible[0, -512:]))
+        self.assertAlmostEqual(gain_debut / gain_fin, 1.0, delta=0.05)
+        # Sous le seuil, le compresseur ne retient rien : il remonte.
+        self.assertGreater(gain_fin, 1.0)
+
+    def test_au_seuil_nul_la_classe_garde_le_niveau(self):
+        """``renderVolNeutral`` : à seuil nul, le gain est exp(1,35) / 4 —
+        l'unité à 0,3 dB près."""
+        from delugeapp.core import dsp
+
+        t = np.arange(8192) / 44100.0
+        x = np.stack([np.sin(2 * np.pi * 220 * t)] * 2) * 2000.0
+        y = dsp.instrument_compressor(x, 0.0, float(1 << 27))
+        gain = np.max(np.abs(y[0])) / np.max(np.abs(x[0]))
+        self.assertAlmostEqual(gain, np.exp(1.35) / 4.0, delta=0.01)
+
+    def test_l_audio_compressor_se_lit_et_se_recrit(self):
+        import xml.etree.ElementTree as ET
+
+        el = ET.fromstring(
+            '<sound name="X"><audioCompressor attack="83886080" '
+            'release="167772160" thresh="0" ratio="1073741824" '
+            'compHPF="12" compBlend="2147483647" /></sound>')
+        son = Sound.from_xml(el)
+        self.assertEqual(son.compressor, {
+            "attack": 83886080, "release": 167772160, "thresh": 0,
+            "ratio": 1073741824, "compHPF": 12, "compBlend": 2147483647})
+        son.compressor["ratio"] = 2130706432
+        son.to_xml(el)
+        ecrit = el.find("audioCompressor")
+        self.assertEqual(ecrit.get("ratio"), "2130706432")
+        self.assertEqual(ecrit.get("release"), "167772160")
+        # Un son dont le fichier n'en a pas n'en gagne pas.
+        nu = ET.fromstring('<sound name="Y" />')
+        autre = Sound.from_xml(nu)
+        self.assertEqual(autre.compressor, {})
+        autre.to_xml(nu)
+        self.assertIsNone(nu.find("audioCompressor"))
+        # Un kit porte le sien.
+        kit_el = ET.fromstring(
+            '<kit><audioCompressor attack="1" release="2" ratio="3" />'
+            '<soundSources /></kit>')
+        kit = Kit.from_xml(kit_el)
+        self.assertEqual(kit.compressor,
+                         {"attack": 1, "release": 2, "ratio": 3})
+        kit.compressor["ratio"] = 9
+        kit.to_xml(kit_el)
+        self.assertEqual(kit_el.find("audioCompressor").get("ratio"), "9")
+
+
+# --------------------------------------------------------------------------- #
+# L'étage d'un kit (chantier 4, partie C)
+# --------------------------------------------------------------------------- #
+
+class TestLEtageDUnKit(unittest.TestCase):
+    """L'étage d'un kit, porté du firmware 1.3.0
+    (``GlobalEffectableForClip::renderOutput``) : volume, filtres,
+    égaliseur, écho, envoi vers la réverbération, pompe, place, compresseur.
+    Aucun kit de la carte de l'utilisateur ne s'en sert au-delà du volume :
+    il repose sur le code de la machine
+    (``.superpowers/sdd/…-4c…/fiche_etage_kit.md``)."""
+
+    VOLUME = 0x3504F334
+
+    @staticmethod
+    def _cran(cran: int) -> int:
+        return from_display(cran)
+
+    def _kit(self, **reglages) -> Kit:
+        from delugeapp.core.model import KitRow
+
+        son = SynthPreset.new("RANGEE").sound
+        kit = Kit(name="ETAGE", rows=[KitRow(name="RANGEE", sound=son)])
+        kit.params = {"volume": self.VOLUME}
+        kit.params.update(reglages)
+        return kit
+
+    def _rangees(self, kit: Kit, envoi: int = 0, note: int = 36):
+        """Le sec et l'envoi des rangées : une note tenue une seconde."""
+        from delugeapp.core.accomp import NoteEvent
+
+        son = kit.rows[0].sound
+        if envoi:
+            son.set_param("reverbAmount", self._cran(envoi))
+        return render.render_parts(
+            {"r": [NoteEvent(0.0, 8.0, note, 100)]}, {"r": son}, bpm=120.0,
+            sr=44100, normalize=False, output=False, tail=0.2, split=True)
+
+    @staticmethod
+    def _niveau(audio, debut: float, fin: float, voie: int = 0) -> float:
+        morceau = audio[voie, int(debut * 44100):int(fin * 44100)]
+        return float(np.sqrt(np.mean(morceau ** 2)))
+
+    def test_les_parties_se_rendent_avant_la_reverberation(self):
+        """``split`` : le sec et l'envoi, à l'échelle entière, avant toute
+        réverbération — additionnés et réverbérés, c'est le rendu d'avant."""
+        from delugeapp.core import dsp
+
+        kit = self._kit()
+        sec, envoi, images = self._rangees(kit, envoi=25)
+        self.assertEqual(sec.shape[0], 2)
+        self.assertEqual(envoi.shape, (sec.shape[1],))
+        self.assertEqual(images, sec.shape[1])
+        self.assertGreater(float(np.max(np.abs(envoi))), 0.0)
+        from delugeapp.core.accomp import NoteEvent
+
+        entier = render.render_parts(
+            {"r": [NoteEvent(0.0, 8.0, 36, 100)]}, {"r": kit.rows[0].sound},
+            bpm=120.0, sr=44100, normalize=False, output=False, tail=0.2)
+        refait = sec + dsp.reverb(envoi, render.PREVIEW_REVERB)
+        np.testing.assert_allclose(refait.T, entier, rtol=1e-9, atol=1e-6)
+
+    def test_au_neutre_c_est_le_gain_d_avant(self):
+        kit = self._kit()
+        sec, envoi, _n = self._rangees(kit)
+        self.assertEqual(float(np.max(np.abs(envoi))), 0.0)
+        sortie = render.kit_stage(kit, sec, envoi, 120.0)
+        np.testing.assert_allclose(sortie, sec * render.kit_gain(kit),
+                                   rtol=1e-6, atol=1e-3)
+
+    def test_la_reverberation_des_rangees_suit_le_volume_du_kit(self):
+        """Les envois des rangées vont droit à la réverbération du morceau,
+        au seul facteur du volume du kit (f²/2) : ni le quart en plus de
+        l'étage, ni ses filtres."""
+        from delugeapp.core import dsp
+
+        kit = self._kit()
+        sec, envoi, _n = self._rangees(kit, envoi=25)
+        sortie = render.kit_stage(kit, sec, envoi, 120.0)
+        attendu = sec * render.kit_gain(kit) \
+            + dsp.reverb(envoi * 1.0, render.PREVIEW_REVERB)
+        np.testing.assert_allclose(sortie, attendu, rtol=1e-6, atol=1e-2)
+        # À volume du kit plus bas, la réverbération des rangées baisse
+        # d'autant.
+        bas = self._kit(volume=0)
+        moitie = render.kit_stage(bas, sec, envoi, 120.0)
+        np.testing.assert_allclose(
+            moitie, sec * render.kit_gain(bas)
+            + dsp.reverb(envoi * 0.5, render.PREVIEW_REVERB),
+            rtol=1e-6, atol=1e-2)
+
+    def test_un_kit_sans_volume_prend_celui_du_firmware(self):
+        """Le défaut de la machine est 0 — l'étage à −6 dB —, pas le volume
+        d'un kit neuf de l'application."""
+        kit = self._kit()
+        sec, envoi, _n = self._rangees(kit)
+        del kit.params["volume"]
+        sortie = render.kit_stage(kit, sec, envoi, 120.0)
+        plein = render.kit_stage(self._kit(), sec, envoi, 120.0)
+        rapport = self._niveau(sortie, 0.2, 0.9) / self._niveau(plein, 0.2, 0.9)
+        self.assertAlmostEqual(rapport, 0.5, delta=0.001)
+
+    def test_le_passe_haut_retire_le_grave(self):
+        kit = self._kit()
+        sec, envoi, _n = self._rangees(kit, note=28)
+        ouvert = render.kit_stage(kit, sec, envoi, 120.0)
+        coupe = render.kit_stage(self._kit(hpfFrequency=self._cran(35)), sec,
+                                 envoi, 120.0)
+        self.assertLess(self._niveau(coupe, 0.2, 0.9),
+                        0.5 * self._niveau(ouvert, 0.2, 0.9))
+
+    def test_la_place_penche_sans_toucher_a_l_envoi(self):
+        """La loi de la machine : du côté choisi la voie garde tout, l'autre
+        baisse seule — à mi-course, de moitié. La place vient en fin de
+        chaîne : l'envoi vers la réverbération n'en sait rien."""
+        from delugeapp.core import dsp
+
+        kit = self._kit()
+        sec, envoi, _n = self._rangees(kit)
+        centre = render.kit_stage(kit, sec, envoi, 120.0)
+        droite = render.kit_stage(self._kit(pan=1 << 30), sec, envoi, 120.0)
+        np.testing.assert_allclose(droite[1], centre[1], rtol=1e-9, atol=1e-6)
+        np.testing.assert_allclose(droite[0], centre[0] * 0.5, rtol=1e-9,
+                                   atol=1e-6)
+        # Avec un envoi de l'étage : la réverbération est la même, penché
+        # ou non.
+        mouille = self._kit(reverbAmount=0)
+        penche = self._kit(reverbAmount=0, pan=1 << 30)
+        a = render.kit_stage(mouille, sec, envoi, 120.0)
+        b = render.kit_stage(penche, sec, envoi, 120.0)
+        np.testing.assert_allclose(b[1], a[1], rtol=1e-9, atol=1e-6)
+        retour = a[0] - centre[0]
+        self.assertGreater(float(np.max(np.abs(retour))), 0.0)
+        np.testing.assert_allclose(b[0], centre[0] * 0.5 + retour, rtol=1e-6,
+                                   atol=1e-2)
+        self.assertEqual(dsp.pan_amplitudes(float(1 << 30))[0], 0.0)
+
+    def test_l_envoi_nourrit_la_reverberation(self):
+        kit = self._kit()
+        sec, envoi, _n = self._rangees(kit)
+        sec_seul = render.kit_stage(kit, sec, envoi, 120.0)
+        mouille = render.kit_stage(self._kit(reverbAmount=0), sec, envoi,
+                                   120.0)
+        # Après la note, il ne reste que la queue de la réverbération.
+        fin = sec.shape[1] / 44100.0
+        self.assertGreater(self._niveau(mouille, fin - 0.1, fin),
+                           10.0 * self._niveau(sec_seul, fin - 0.1, fin)
+                           + 1.0)
+
+    def test_la_pompe_baisse_sur_chaque_coup_et_remonte(self):
+        """Le volume de sidechain de l'étage au cran 25 : un coup plein
+        creuse de 12 dB, puis le son revient."""
+        kit = self._kit(sidechainCompressorVolume=0)
+        sec, envoi, _n = self._rangees(kit)
+        coups = [(0.5, 2147483647)]
+        libre = render.kit_stage(self._kit(), sec, envoi, 120.0, hits=coups)
+        pompe = render.kit_stage(kit, sec, envoi, 120.0, hits=coups)
+        avant = self._niveau(pompe, 0.3, 0.45) / self._niveau(libre, 0.3, 0.45)
+        creux = self._niveau(pompe, 0.51, 0.53) / self._niveau(libre, 0.51,
+                                                              0.53)
+        apres = self._niveau(pompe, 0.9, 1.0) / self._niveau(libre, 0.9, 1.0)
+        self.assertAlmostEqual(avant, 1.0, delta=0.001)
+        self.assertLess(creux, 0.45)
+        self.assertGreater(creux, 0.2)
+        self.assertGreater(apres, 0.9)
+        # Sans coup, ou sans pompe, rien ne bouge.
+        calme = render.kit_stage(kit, sec, envoi, 120.0, hits=[])
+        np.testing.assert_array_equal(
+            calme, render.kit_stage(self._kit(), sec, envoi, 120.0))
+
+    def test_le_seuil_comprime(self):
+        from unittest import mock
+
+        from delugeapp.core import dsp
+
+        kit = self._kit(compressorThreshold=1717986900)       # le cran 40
+        kit.compressor = {"ratio": 100 << 24}
+        sec, envoi, _n = self._rangees(kit)
+        vrai = dsp.instrument_compressor
+        appels = []
+
+        def espion(stereo, seuil, post_fx, reglages=None):
+            appels.append((seuil, post_fx, dict(reglages or {})))
+            return vrai(stereo, seuil, post_fx, reglages)
+
+        with mock.patch.object(dsp, "instrument_compressor", espion):
+            serre = render.kit_stage(kit, sec, envoi, 120.0)
+            render.kit_stage(self._kit(), sec, envoi, 120.0)
+        ((seuil, post_fx, reglages),) = appels
+        self.assertEqual(seuil, 1717986900)
+        self.assertEqual(reglages, {"ratio": 100 << 24})
+        # Le volume post-effets de l'étage, corrigé par les filtres ouverts.
+        self.assertAlmostEqual(post_fx / float(1 << 27),
+                               render.kit_gain(kit), places=6)
+        self.assertFalse(np.array_equal(
+            serre, render.kit_stage(self._kit(), sec, envoi, 120.0)))
+
+    def test_l_egaliseur(self):
+        kit = self._kit()
+        sec, envoi, _n = self._rangees(kit, note=28)
+        plat = render.kit_stage(kit, sec, envoi, 120.0)
+        grave = render.kit_stage(self._kit(bass=1 << 30), sec, envoi, 120.0)
+        self.assertGreater(self._niveau(grave, 0.2, 0.9),
+                           1.2 * self._niveau(plat, 0.2, 0.9))
+
+    def test_l_echo_repete(self):
+        kit = self._kit()
+        sec, envoi, _n = self._rangees(kit)
+        sec_seul = render.kit_stage(kit, sec, envoi, 120.0)
+        echo = render.kit_stage(self._kit(delayFeedback=self._cran(25)), sec,
+                                envoi, 120.0)
+        fin = sec.shape[1] / 44100.0
+        self.assertGreater(self._niveau(echo, fin - 0.1, fin),
+                           10.0 * self._niveau(sec_seul, fin - 0.1, fin)
+                           + 1.0)
+
+    def test_ses_reglages_se_lisent_et_se_recrivent(self):
+        import xml.etree.ElementTree as ET
+
+        texte = (
+            '<kit lpfMode="24dB" modFXType="none" hpfMode="SVF_Band" '
+            'filterRoute="L2H" clippingAmount="2" '
+            'modFXCurrentParam="depth">'
+            '<delay pingPong="0" analog="1" syncLevel="5" />'
+            '<sidechain attack="1000" release="2000" syncLevel="4" />'
+            '<defaultParams volume="0x3504F334" '
+            'sidechainCompressorVolume="0x10000000">'
+            '<equalizer bass="0x20000000" treble="0xE0000000" '
+            'bassFrequency="0x00000000" trebleFrequency="0x08000000" />'
+            '</defaultParams><soundSources /></kit>')
+        el = ET.fromstring(texte)
+        kit = Kit.from_xml(el)
+        self.assertEqual((kit.hpf_mode, kit.filter_route, kit.clipping_amount,
+                          kit.mod_fx_current_param),
+                         ("SVF_Band", "L2H", 2, "depth"))
+        self.assertEqual((kit.delay_ping_pong, kit.delay_analog,
+                          kit.delay_sync_level), (0, 1, 5))
+        self.assertEqual((kit.comp_attack, kit.comp_release,
+                          kit.comp_sync_level), (1000, 2000, 4))
+        self.assertEqual(kit.params["sidechainCompressorVolume"], 0x10000000)
+        self.assertEqual(kit.params["bass"], 0x20000000)
+        self.assertEqual(kit.params["treble"], 0xE0000000 - (1 << 32))
+        self.assertEqual(kit.params["trebleFrequency"], 0x08000000)
+        kit.params["bass"] = 0x30000000
+        kit.params["sidechainCompressorVolume"] = 0
+        kit.to_xml(el)
+        params = el.find("defaultParams")
+        self.assertEqual(params.find("equalizer").get("bass"), "0x30000000")
+        self.assertEqual(params.find("equalizer").get("treble"), "0xE0000000")
+        self.assertEqual(params.get("sidechainCompressorVolume"),
+                         "0x00000000")
+        self.assertEqual(el.find("sidechain").get("attack"), "1000")
+        self.assertEqual(el.get("hpfMode"), "SVF_Band")
+        # Un ancien kit nomme sa pompe <compressor>.
+        ancien = Kit.from_xml(ET.fromstring(
+            '<kit><compressor attack="7" release="8" syncLevel="3" />'
+            '<soundSources /></kit>'))
+        self.assertEqual((ancien.comp_attack, ancien.comp_release,
+                          ancien.comp_sync_level), (7, 8, 3))
+        # Un kit dont le fichier ne dit rien de tout cela n'y gagne rien.
+        nu = ET.fromstring('<kit lpfMode="24dB" modFXType="none">'
+                           '<defaultParams volume="0x3504F334" />'
+                           '<soundSources /></kit>')
+        Kit.from_xml(nu).to_xml(nu)
+        self.assertEqual(sorted(nu.attrib), ["lpfMode", "modFXType"])
+        self.assertEqual([enfant.tag for enfant in nu],
+                         ["defaultParams", "soundSources"])
+        self.assertEqual(sorted(nu.find("defaultParams").attrib), ["volume"])
+        self.assertEqual(list(nu.find("defaultParams")), [])
+
+
+class TestLeCacheADeuxEtages(unittest.TestCase):
+    """Le cache d'une partie a deux étages : ses **voix** additionnées, sous
+    l'empreinte de ce qui les fait, et son **rendu** — voix et effets du son
+    entier. Un réglage d'effets (ceux de la tranche, sauf le passe-haut, qui
+    est dans la voix) ne refait pas les voix."""
+
+    def setUp(self):
+        from unittest import mock
+
+        self.rendues = 0
+        vraie = render._render_voice
+
+        def comptee(*args, **kwargs):
+            self.rendues += 1
+            return vraie(*args, **kwargs)
+
+        patch = mock.patch.object(render, "_render_voice", comptee)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    @staticmethod
+    def _partie():
+        from delugeapp.core.accomp import NoteEvent
+
+        return [NoteEvent(i * 4, 3, 45 + 3 * i, 100) for i in range(4)]
+
+    def _rendre(self, son, cache):
+        return render.render_parts({"basse#1": self._partie()},
+                                   {"basse#1": son}, bpm=120.0, cache=cache,
+                                   normalize=False, output=False)
+
+    def test_un_envoi_ne_recalcule_pas_les_voix(self):
+        son = SynthPreset.new("ETAGES").sound
+        cache: dict = {}
+        self._rendre(son, cache)
+        self.assertEqual(self.rendues, 4)
+        son.set_param("reverbAmount", from_display(30))
+        self._rendre(son, cache)
+        self.assertEqual(self.rendues, 4, "les voix sont reprises")
+
+    def test_les_reglages_d_effets_de_la_tranche_ne_refont_pas_les_voix(self):
+        from delugeapp.core import mixer, strip
+
+        son = SynthPreset.new("ETAGES").sound
+        cache: dict = {}
+        self._rendre(son, cache)
+        self.assertEqual(self.rendues, 4)
+        for cle, cran in (("bass", 10), ("treble", -8), ("comp", 30),
+                          ("duck", 25), ("reverb", 20), ("echo", 15),
+                          ("comp_ratio", 100), ("comp_attack", 40),
+                          ("comp_release", 60), ("echo_time", 5),
+                          ("bass_freq", 10), ("treble_freq", -10)):
+            regle = strip.applied(son, mixer.DelugeStrip(**{cle: cran}))
+            self.assertNotEqual(regle, son, cle)
+            self._rendre(regle, cache)
+            self.assertEqual(self.rendues, 4, cle)
+
+    def test_un_passe_haut_les_recalcule(self):
+        son = SynthPreset.new("ETAGES").sound
+        cache: dict = {}
+        self._rendre(son, cache)
+        son.set_param("hpfFrequency", from_display(30))
+        self._rendre(son, cache)
+        self.assertEqual(self.rendues, 8)
+
+    def test_un_cable_de_voix_les_recalcule(self):
+        from delugeapp.core.model import PatchCable
+
+        son = SynthPreset.new("ETAGES").sound
+        cache: dict = {}
+        self._rendre(son, cache)
+        son.patch_cables.append(PatchCable(
+            "lfo1", "lpfFrequency", PatchCable.amount_from_display(20)))
+        self._rendre(son, cache)
+        self.assertEqual(self.rendues, 8)
+
+    def test_le_son_est_le_meme_avec_ou_sans_cache(self):
+        son = SynthPreset.new("ETAGES").sound
+        cache: dict = {}
+        self._rendre(son, cache)
+        son.set_param("reverbAmount", from_display(30))
+        son.set_param("delayFeedback", from_display(20))
+        son.eq["bass"] = from_display(8, bipolar=True)
+        repris = self._rendre(son, cache)
+        entier = self._rendre(son, None)
+        self.assertTrue(np.array_equal(repris, entier))
+        self.assertGreater(float(np.max(np.abs(entier))), 0.01)
+
+    def test_un_morceau_entier_ne_garde_pas_ses_voix(self):
+        from delugeapp.core import atelier
+
+        son = SynthPreset.new("ETAGES").sound
+        cache = atelier._TrackCache()
+        self._rendre(son, cache)
+        son.set_param("reverbAmount", from_display(30))
+        self._rendre(son, cache)
+        self.assertEqual(self.rendues, 8)
+        self.assertEqual(list(cache), [])

@@ -57,6 +57,7 @@ import threading
 import zlib
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor, wait
+from dataclasses import dataclass
 from functools import lru_cache
 
 import numpy as np
@@ -1277,15 +1278,131 @@ def _sidechain_source(sound: Sound, hits, bpm: float) -> np.ndarray | None:
     if not any(c.source in SIDECHAIN_SOURCES for c in sound.patch_cables) \
             or not any(hits):
         return None
-    shape = sound.param("compressorShape",
-                        sound.param("sidechainCompressorShape",
-                                    SIDECHAIN_SHAPE))
     level = int(getattr(sound, "comp_sync_level", 0) or 0)
     values = dsp.sidechain_blocks(
         hits, dsp.sidechain_rate(sound.comp_attack, level, bpm),
-        dsp.sidechain_rate(sound.comp_release, level, bpm), shape,
+        dsp.sidechain_rate(sound.comp_release, level, bpm),
+        _sound_shape(sound),
         instant=int(sound.comp_attack) == dsp.SIDECHAIN_INSTANT_ATTACK)
     return values / dsp.Q31
+
+
+#: La forme de la pompe d'un son chargé dont le fichier ne dit rien
+#: (``Sound::createParamManagerForLoading``, sound.cpp l.3299 en 1.3.0) —
+#: et non celle d'un kit (:data:`SIDECHAIN_SHAPE`).
+LOADED_SIDECHAIN_SHAPE = 2147483647
+
+
+def _sound_shape(sound: Sound) -> int:
+    """La forme de la pompe d'un son (``compressorShape``)."""
+    return int(sound.param("compressorShape",
+                           sound.param("sidechainCompressorShape",
+                                       LOADED_SIDECHAIN_SHAPE)))
+
+
+# --------------------------------------------------------------------------- #
+# La pompe de la réverbération du morceau
+# --------------------------------------------------------------------------- #
+
+@dataclass(frozen=True)
+class ReverbPump:
+    """La pompe de la réverbération du morceau (``updateReverbParams``) :
+    la profondeur (``reverbSidechainVolumeInEffect``), la forme, l'attaque,
+    la relâche et le calage de l'élément élu — ou ceux que le morceau règle
+    à la main."""
+
+    depth: int
+    shape: int
+    attack: int
+    release: int
+    sync_level: int
+
+
+#: « Elle suit la pompe de la piste » : chaque rendu choisit parmi ses
+#: propres sons (l'aperçu d'un preset, la page Morceaux).
+_OWN = object()
+
+
+def _reverb_amount(thing) -> int:
+    """Le réglage brut d'envoi vers la réverbération d'un son ou de l'étage
+    d'un kit — ni câbles, ni volume (sound.cpp l.2247-2263)."""
+    if isinstance(thing, Kit):
+        return int((thing.params or {}).get("reverbAmount", INT32_MIN))
+    return int(thing.param("reverbAmount", INT32_MIN))
+
+
+def reverb_pump(things, manual=None, floor: int = INT32_MIN
+                ) -> ReverbPump | None:
+    """La pompe de la réverbération du morceau (audio_engine.cpp
+    l.1477-1546) ; ``None`` : elle ne pompe pas.
+
+    :param things: dans l'ordre des pistes, chaque son (synthé, rangée de
+        kit) et chaque kit (son étage) qui jouent ; un son dont l'envoi est
+        automatisé n'y est pas.
+    :param manual: les attributs du ``<compressor>`` de ``<reverb>`` ; un
+        ``volume`` positif ou nul est un réglage à la main (0 : coupée).
+    :param floor: l'envoi du morceau : il faut l'emporter sur lui.
+
+    En automatique, l'élu est le plus réverbéré (le premier, à égalité) ;
+    sa profondeur est la force de son câble sidechain → volume post-envoi,
+    ou, pour l'étage d'un kit, ``(sidechainCompressorVolume >> 2) + 2²⁹``.
+    """
+    if manual:
+        volume = _int_attr(manual.get("volume"), -1)
+        if volume >= 0:
+            if volume == 0:
+                return None
+            return ReverbPump(volume,
+                              _int_attr(manual.get("shape"), SIDECHAIN_SHAPE),
+                              _int_attr(manual.get("attack"), 0),
+                              _int_attr(manual.get("release"), 0),
+                              _int_attr(manual.get("syncLevel"), 0))
+    best, top = None, int(floor)
+    for thing in things:
+        amount = _reverb_amount(thing)
+        if amount != INT32_MIN and amount > top:
+            best, top = thing, amount
+    if best is None:
+        return None
+    if isinstance(best, Kit):
+        params = best.params or {}
+        depth = (int(params.get("sidechainCompressorVolume", INT32_MIN)) >> 2) \
+            + (1 << 29)
+        shape = int(params.get("sidechainCompressorShape", SIDECHAIN_SHAPE))
+    else:
+        depth = _sidechain_cable(best)
+        shape = _sound_shape(best)
+    if not depth:
+        return None
+    return ReverbPump(int(depth), shape, int(best.comp_attack),
+                      int(best.comp_release),
+                      int(getattr(best, "comp_sync_level", 0) or 0))
+
+
+def _int_attr(text, default: int) -> int:
+    try:
+        value = int(str(text).strip(), 0)
+    except (TypeError, ValueError):
+        return int(default)
+    return value - (1 << 32) if value >= 1 << 31 else value
+
+
+def _pump_gain(pump: ReverbPump | None, hits, bpm: float, n: int
+               ) -> np.ndarray | None:
+    """Le gain de la sortie de la réverbération, échantillon par
+    échantillon : ``pv = mul(source, profondeur) + 2²⁹``,
+    ``(pv >> 15)·(pv >> 14)`` sur 2²⁹ (audio_engine.cpp l.1042-1044) ;
+    ``None`` sans pompe ni coup."""
+    if pump is None or not any(hits):
+        return None
+    side = dsp.sidechain_blocks(
+        hits, dsp.sidechain_rate(pump.attack, pump.sync_level, bpm),
+        dsp.sidechain_rate(pump.release, pump.sync_level, bpm), pump.shape,
+        instant=pump.attack == dsp.SIDECHAIN_INSTANT_ATTACK)
+    p = np.floor(np.asarray(side, dtype=np.float64) * float(pump.depth)
+                 / dsp.Q32) + float(1 << 29)
+    gain = np.floor(p / 32768.0) * np.floor(p / 16384.0) / float(1 << 29)
+    return np.repeat(gain, dsp.BLOCK)[:n]
 
 
 def _sound_chain(sound: Sound, stereo: np.ndarray, bpm: float,
@@ -1385,6 +1502,12 @@ def _sound_chain(sound: Sound, stereo: np.ndarray, bpm: float,
         gain = _ramp(ratio, n, float(ratio[0]))
         dry = dry * gain[None, :]
         send = send * gain
+    # ``Sound::render`` finit par le compresseur du son, s'il est en
+    # service : après l'envoi vers la réverbération, sur le son sec.
+    threshold = _raw(sound, "compressorThreshold", 0)
+    if threshold > 0:
+        dry = dsp.instrument_compressor(
+            dry, threshold, post_fx, getattr(sound, "compressor", None))
     return dry, send
 
 
@@ -1709,6 +1832,60 @@ _VOICE_AUTO = ("lpfFrequency", "lpfResonance", "pan")
 _CACHED = object()
 
 
+class _Held:
+    """Une partie dont les voix additionnées sont reprises du cache : seuls
+    les effets du son se refont (:func:`render_parts`)."""
+
+    __slots__ = ("mixed",)
+
+    def __init__(self, mixed: np.ndarray) -> None:
+        self.mixed = mixed
+
+
+#: Ce que lisent les effets du son entier (:func:`_sound_chain`), et que
+#: la voix ne lit jamais (:func:`_render_voice`) : réglages — le
+#: ``volume`` d'un preset est son volume post-effets —, destinations de
+#: câble, champs du son. Le passe-haut, le passe-bas, la place, la
+#: saturation sont dans la voix.
+_EFFECT_PARAMS = frozenset({
+    "volume", "volumePostReverbSend", "reverbAmount", "delayFeedback",
+    "delayRate", "compressorThreshold", "modFXRate", "modFXDepth",
+    "modFXOffset", "modFXFeedback", "bitCrush", "sampleRateReduction",
+    "compressorShape", "sidechainCompressorShape"})
+_EFFECT_DESTINATIONS = frozenset({
+    "volumePostFX", "volumePostReverbSend", "reverbAmount", "delayFeedback",
+    "delayRate", "modFXRate", "modFXDepth"})
+_EFFECT_FIELDS = ("eq", "compressor", "mod_fx_type", "delay_sync_level",
+                  "delay_ping_pong", "delay_analog", "comp_attack",
+                  "comp_release", "comp_sync_level", "side_chain_send")
+
+
+def _voice_view(sound: Sound) -> Sound:
+    """Le son tel que ses voix le voient : sans ce que seuls ses effets
+    lisent. Deux sons qui ne diffèrent que par leurs effets y sont égaux."""
+    view = copy.copy(sound)
+    view.params = {key: value for key, value in (sound.params or {}).items()
+                   if key not in _EFFECT_PARAMS}
+    view.patch_cables = [
+        cable for cable in sound.patch_cables
+        if param_of_destination(cable.destination) not in _EFFECT_DESTINATIONS]
+    for name in _EFFECT_FIELDS:
+        if hasattr(view, name):
+            setattr(view, name, None)
+    return view
+
+
+def _voices_fingerprint(name: str, events, sound, curves, tempo: float,
+                        n: int, tail: float) -> str:
+    """L'empreinte de ce qui fait les voix d'une partie : ses notes, son
+    son vu par ses voices (:func:`_voice_view`), ses courbes de voix, le
+    tempo, la longueur, la queue."""
+    voice_curves = {key: value for key, value in (curves or {}).items()
+                    if key in _VOICE_AUTO}
+    return _part_fingerprint("voix#" + name, events, _voice_view(sound),
+                             voice_curves, tempo, n, tail, None)
+
+
 def _part_fingerprint(name: str, events, sound, curves, tempo: float, n: int,
                       tail: float, hits) -> str:
     """L'empreinte de tout ce qui fait le rendu d'une partie : ses notes,
@@ -1768,27 +1945,11 @@ def _sidechain_hits(parts: dict, sounds: dict, n: int, step_s: float,
 
 
 def _reverb_ducking(plans, hits, bpm: float, n: int) -> np.ndarray | None:
-    """Le pompage de la réverbération (``renderReverb``), réglage « auto » :
-    elle suit le câble sidechain du son le plus réverbéré
-    (``updateReverbParams``) ; ``None`` si ce son n'en a pas."""
-    plus = None
-    for _name, sound, placed in plans:
-        quantite = int(sound.param("reverbAmount", INT32_MIN))
-        if placed and quantite > INT32_MIN and (
-                plus is None or quantite > int(plus.param("reverbAmount",
-                                                           INT32_MIN))):
-            plus = sound
-    if plus is None:
-        return None
-    force = _sidechain_cable(plus)
-    side = _sidechain_source(plus, hits, bpm) if force else None
-    if side is None:
-        return None
-    # ``positivePatchedValue = (s·V >> 32) + 2²⁹`` ; le volume de sortie,
-    # ``(p >> 15)·(p >> 14)``, vaut 2²⁹ au repos.
-    p = side * dsp.Q31 * float(force) / dsp.Q32 + float(1 << 29)
-    gain = np.floor(p / 32768.0) * np.floor(p / 16384.0) / float(1 << 29)
-    return np.repeat(gain, dsp.BLOCK)[:n]
+    """Le pompage de la réverbération quand un rendu choisit parmi ses
+    propres sons joués (:data:`_OWN`) : la loi de :func:`reverb_pump`, sur
+    eux seuls ; ``None`` si l'élu n'a pas de câble."""
+    return _pump_gain(reverb_pump([sound for _name, sound, placed in plans
+                                   if placed]), hits, bpm, n)
 
 
 def render_parts(parts: dict, sounds: dict, bpm: float = 120.0,
@@ -1799,7 +1960,8 @@ def render_parts(parts: dict, sounds: dict, bpm: float = 120.0,
                  automation: dict | None = None,
                  cache: dict | None = None,
                  output: bool = True,
-                 song_key=None) -> np.ndarray | None:
+                 song_key=None, split: bool = False, reverb=None,
+                 pump=_OWN):
     """Rend des parties d'accompagnement, chacune avec son son.
 
     ``automation`` : ``{partie: {nom de preset: [(pas, entier du
@@ -1842,6 +2004,18 @@ def render_parts(parts: dict, sounds: dict, bpm: float = 120.0,
     des clips qu'on additionne passent ensuite ensemble par
     :func:`.dsp.output_stage`, comme sur la machine.
 
+    ``reverb`` : la réverbération du morceau (:class:`.dsp.ReverbSettings`,
+    :func:`.songmaster.reverb_settings`) ; sans elle, celle d'un morceau
+    neuf. ``pump`` : sa pompe, choisie sur le morceau entier
+    (:func:`reverb_pump`) — ``None`` : elle ne pompe pas ; par défaut, le
+    rendu la choisit parmi ses propres sons.
+
+    ``split=True`` rend ``(sec (2, n), envoi (n,), images)`` — le son sec
+    et la somme des envois vers la réverbération, à l'échelle entière et à
+    la fréquence du moteur, avant toute réverbération : ce que l'étage d'un
+    kit reçoit de ses rangées (:func:`kit_stage`) ; ``images`` est la
+    longueur du rendu à la fréquence demandée.
+
     **Le sidechain** : chaque note d'un son qui en envoie
     (``sideChainSend``) est un coup ; les sons câblés depuis la source
     *sidechain* baissent leur volume d'après l'envoi, et la réverbération
@@ -1876,6 +2050,7 @@ def render_parts(parts: dict, sounds: dict, bpm: float = 120.0,
     step_samples = step_s * rate
     hits = _sidechain_hits(parts, sounds, n, step_s, sidechain_hits)
     fingerprints: dict[str, str] = {}
+    voice_prints: dict[str, str] = {}
     for name, events in (parts or {}).items():
         sound = (sounds or {}).get(name)
         if sound is None:
@@ -1890,6 +2065,15 @@ def render_parts(parts: dict, sounds: dict, bpm: float = 120.0,
                     and known[2]:
                 # Rien n'a changé dans cette partie : son rendu sert encore.
                 plans.append((name, sound, _CACHED))
+                continue
+            voice_prints[name] = _voices_fingerprint(
+                name, events, sound, (automation or {}).get(name), tempo, n,
+                tails.get(name, float(tail)))
+            held = cache.get("voix#" + name)
+            if held is not None and held[0] == voice_prints[name] \
+                    and held[2]:
+                # Seuls ses effets ont changé : ses voix servent encore.
+                plans.append((name, sound, _Held(held[1])))
                 continue
         curves = {k: v for k, v in ((automation or {}).get(name) or {})
                   .items() if k in _VOICE_AUTO and v}
@@ -1964,16 +2148,23 @@ def render_parts(parts: dict, sounds: dict, bpm: float = 120.0,
 
     # -- chaque son entier dans ses effets ------------------------------ #
     def chain(name, sound, placed):
+        """Rend ``(effets, voix additionnées)`` — les voix ``None`` quand
+        elles viennent du cache."""
         def task():
             if placed is _CACHED:
-                return cache[name][1]
-            mixed = np.zeros((2, n))
-            for voice_key, start, end in placed:
-                voice = voices[voice_key]
-                chunk = voice[:, :end - start].copy()
-                if end - start < voice.shape[1] and chunk.shape[1] > fade:
-                    chunk[:, -fade:] *= np.linspace(1.0, 0.0, fade)[None, :]
-                mixed[:, start:end] += chunk
+                return cache[name][1], None
+            if isinstance(placed, _Held):
+                mixed, built = placed.mixed, None
+            else:
+                mixed = np.zeros((2, n))
+                for voice_key, start, end in placed:
+                    voice = voices[voice_key]
+                    chunk = voice[:, :end - start].copy()
+                    if end - start < voice.shape[1] and chunk.shape[1] > fade:
+                        chunk[:, -fade:] *= np.linspace(1.0, 0.0,
+                                                        fade)[None, :]
+                    mixed[:, start:end] += chunk
+                built = mixed
             volume = ((automation or {}).get(name) or {}).get("volume")
             if volume:
                 volume = _auto_blocks(volume, 0, -(-n // dsp.BLOCK),
@@ -1982,28 +2173,42 @@ def render_parts(parts: dict, sounds: dict, bpm: float = 120.0,
                 return _sound_chain(sound, mixed, tempo, False,
                                     _sidechain_source(sound, hits, tempo),
                                     volume=volume if volume is not None
-                                    and len(volume) else None)
+                                    and len(volume) else None), built
             except Exception as exc:  # noqa: BLE001
                 log.exception("effets impossibles pour %s : %s", name, exc)
-                return None
+                return None, None
         return task
 
-    chained = _run_all([chain(*plan) for plan in plans], should_stop)
-    if chained is None:
+    done = _run_all([chain(*plan) for plan in plans], should_stop)
+    if done is None:
         return None
+    chained = [pair[0] for pair in done]
     if cache is not None:
-        for (name, _sound, placed), result in zip(plans, chained):
+        for (name, _sound, placed), (result, built) in zip(plans, done):
             if placed is not _CACHED and result is not None \
                     and name in fingerprints:
                 cache[name] = (fingerprints[name], result, bool(placed))
+            if built is not None and name in voice_prints:
+                # Les voix, gardées pour qu'un réglage d'effets ne les
+                # refasse pas : en lecture seule, elles sont partagées.
+                built.flags.writeable = False
+                cache["voix#" + name] = (voice_prints[name], built,
+                                         bool(placed))
     dry_total = np.zeros((2, n))
     send_total = np.zeros(n)
     for result in chained:
         if result is not None:
             dry_total += result[0]
             send_total += result[1]
-    reverberation = dsp.reverb(send_total, PREVIEW_REVERB)
-    ducking = _reverb_ducking(plans, hits, tempo, n)
+    if split:
+        # Les rangées d'un kit : leur son sec et leurs envois, avant toute
+        # réverbération et à la fréquence du moteur — l'étage du kit
+        # (:func:`kit_stage`) vient après, et c'est lui qui réverbère.
+        return dry_total, send_total, frames
+    reverberation = dsp.reverb(send_total, reverb if reverb is not None
+                               else PREVIEW_REVERB)
+    ducking = _reverb_ducking(plans, hits, tempo, n) if pump is _OWN \
+        else _pump_gain(pump, hits, tempo, n)
     if ducking is not None:
         reverberation = reverberation * ducking[None, :]
     mixed = dry_total + reverberation
@@ -2014,6 +2219,238 @@ def render_parts(parts: dict, sounds: dict, bpm: float = 120.0,
     if normalize and peak > 0.98:
         out *= 0.98 / peak
     return out
+
+
+# --------------------------------------------------------------------------- #
+# L'étage d'un kit
+# --------------------------------------------------------------------------- #
+
+#: Le volume de l'étage d'un kit dont le fichier ne dit rien : 0, soit
+#: −6 dB (``GlobalEffectable::initParams``) — et non celui d'un kit neuf de
+#: l'application.
+KIT_STAGE_VOLUME = 0
+
+
+def kit_stage(kit, dry: np.ndarray, send: np.ndarray, bpm: float,
+              hits=None, reverb=None,
+              limit_feedback: bool = False, pump=_OWN) -> np.ndarray:
+    """L'étage d'un kit (``GlobalEffectableForClip::renderOutput``, firmware
+    1.3.0) : ce que le kit entier fait au son de ses rangées.
+
+    :param dry: ``(2, n)`` — les rangées additionnées, à l'échelle entière
+        (:func:`render_parts` avec ``split=True``).
+    :param send: ``(n,)`` — la somme de leurs envois vers la réverbération.
+    :param hits: les coups de sidechain du passage, ``[(secondes, force)]``.
+    :param reverb: la réverbération du morceau (:class:`.dsp.ReverbSettings`).
+    :param pump: la pompe de la réverbération du morceau
+        (:func:`reverb_pump`) ; ``None`` : elle ne pompe pas ; par défaut,
+        celle que le kit élit parmi son étage et ses rangées.
+    :param limit_feedback: la rétroaction de l'écho bornée, hors lecture
+        d'un clip.
+
+    Rend ``(2, n)`` à l'échelle entière : l'étage, et la réverbération.
+
+    Dans l'ordre de la machine : la saturation, les filtres, la réduction,
+    le mod FX, l'égaliseur, l'écho ; puis l'envoi vers la réverbération,
+    pris **avant** le volume, la pompe et la place ; puis le compresseur.
+    Les envois des rangées, eux, vont droit à la réverbération, au seul
+    facteur du volume du kit : ni ses filtres ni sa place ne les touchent.
+
+    Laissés de côté, faute de servir sur une carte connue : la hauteur de
+    l'étage (``pitchAdjust``), le stutter, le grain, le calage en triolets
+    (``syncType``), l'automation de l'étage ; les filtres, la réduction et
+    le mod FX tournent ici jusqu'au bout, alors que la machine les arrête
+    après la dernière rangée (la queue de l'écho y sort non filtrée). La
+    pompe glisse dans le bloc comme celle d'un son (:func:`_ramp`) ; le
+    pompage de la réverbération est celui de **ce** kit, alors que la
+    machine le règle sur le morceau entier.
+    """
+    params = getattr(kit, "params", None) or {}
+
+    def raw(key: str, default: int) -> int:
+        try:
+            return int(params.get(key, default))
+        except (TypeError, ValueError):
+            return int(default)
+
+    def unit(key: str, default: int) -> float:
+        return float(laws.raw_unit(raw(key, default)))
+
+    # Les lois d'un réglage de kit (``UnpatchedParamSet``, ``v >> 2``) : le
+    # volume au carré, le linéaire, et l'exponentielle sur ± 8 octaves —
+    # pas les étendues d'un son.
+    def vol(neutral: float, x: float) -> float:
+        return min(neutral * (1.0 + x) ** 2, dsp.Q31 - 1.0)
+
+    def lin(neutral: float, x: float) -> float:
+        return min(neutral * (1.0 + x), dsp.Q31 - 1.0)
+
+    def exp(neutral: float, x: float) -> float:
+        return float(dsp.get_exp(neutral, 8.0 * x))
+
+    out = np.array(dry, dtype=np.float64)
+    n = out.shape[1]
+    nb = -(-n // dsp.BLOCK)
+    tempo = float(bpm) if bpm and bpm > 0 else 120.0
+
+    # -- les volumes de départ ------------------------------------------- #
+    vol_adj = NEUTRAL["volumePostFX"] * _volume_factor(
+        raw("volume", KIT_STAGE_VOLUME)) / 2.0
+    post_fx = vol_adj * 1.25
+    row_factor = vol_adj / float(1 << 27)
+
+    # -- la configuration des filtres corrige le volume ------------------ #
+    lpf_mode = _LPF_MODES.get(str(getattr(kit, "lpf_mode", "") or "24dB")
+                              .lower(), "24dB")
+    hpf_mode = _HPF_MODES.get(str(getattr(kit, "hpf_mode", "")
+                                  or "HPLadder").lower(), "HPLadder")
+    route = {"l2h": "L2H", "para": "PARA"}.get(
+        str(getattr(kit, "filter_route", "") or "").lower(), "H2L")
+    do_lpf = (lpf_mode == "24dBDrive"
+              or raw("lpfFrequency", 0x7FFFFFFF) < 0x7FFFFFD2
+              or raw("lpfMorph", INT32_MIN) > INT32_MIN)
+    do_hpf = (raw("hpfFrequency", INT32_MIN) > INT32_MIN
+              or raw("hpfMorph", INT32_MIN) > INT32_MIN)
+
+    def full(value: float) -> np.ndarray:
+        return np.full(nb, float(value))
+
+    lpf = hpf = None
+    if do_lpf:
+        lpf = (dsp.svf_config if lpf_mode in _SVF else dsp.lpf_config)(
+            lpf_mode,
+            full(exp(NEUTRAL["lpfFrequency"], unit("lpfFrequency",
+                                                    0x7FFFFFFF))),
+            full(lin(NEUTRAL["lpfResonance"], unit("lpfResonance",
+                                                    INT32_MIN))),
+            full(lin(NEUTRAL["lpfMorph"], unit("lpfMorph", INT32_MIN))))
+        post_fx *= float(np.atleast_1d(lpf.gain)[0])
+    # ``FilterSet::setConfig`` : toujours, filtres ouverts ou non.
+    post_fx = math.floor(post_fx * 1720000000.0 / dsp.Q32) * 2.0
+    if do_hpf:
+        hfreq = full(exp(NEUTRAL["hpfFrequency"], unit("hpfFrequency",
+                                                        INT32_MIN)))
+        hres = lin(NEUTRAL["hpfResonance"], unit("hpfResonance", INT32_MIN))
+        if hpf_mode in _SVF:
+            hpf = dsp.svf_config(
+                hpf_mode, hfreq,
+                full(math.floor(hres / float(1 << 21)) * float(1 << 21)),
+                full(float((1 << 29) - 1)
+                     - lin(NEUTRAL["hpfMorph"], unit("hpfMorph", INT32_MIN))))
+        else:
+            hpf = dsp.hpf_config(hfreq, full(hres))
+            post_fx *= float(np.atleast_1d(hpf.gain)[0])
+
+    # -- la saturation : celle d'un kit, pas celle d'un son -------------- #
+    clipping = int(getattr(kit, "clipping_amount", 0) or 0)
+    if clipping > 0:
+        for channel in (0, 1):
+            shaped, _last = dsp.tanh_antialiased(out[channel], 3 + clipping)
+            out[channel] = shaped * float(1 << (clipping - 3)) \
+                if clipping >= 3 else shaped
+
+    # -- les filtres, un canal après l'autre ------------------------------ #
+    if lpf is not None or hpf is not None:
+        rng = np.random.default_rng(_graine("etage " + str(getattr(
+            kit, "name", ""))))
+        for channel in (0, 1):
+            jitter = dsp.ladder_jitter(n, rng)[0] if lpf is not None \
+                else np.ones(n)
+            out[channel] = _filtered(out[channel], route, lpf, hpf, jitter)
+
+    # -- la réduction, le mod FX, l'égaliseur, l'écho --------------------- #
+    out, post_fx = dsp.bitcrush_srr(
+        out, float(raw("bitCrush", INT32_MIN)),
+        float(raw("sampleRateReduction", INT32_MIN)), post_fx)
+    kind = getattr(kit, "mod_fx_type", "none")
+    # Le mod FX d'un kit ne tourne que si le réglage que la machine montre
+    # (``modFXCurrentParam``) n'est pas au minimum.
+    watched = {"depth": "modFXDepth", "feedback": "modFXFeedback"}.get(
+        str(getattr(kit, "mod_fx_current_param", "feedback") or "feedback"),
+        "modFXOffset")
+    if raw(watched, INT32_MIN if watched == "modFXFeedback" else 0) \
+            == INT32_MIN:
+        kind = "none"
+    out, post_fx = dsp.mod_fx(
+        out, kind, exp(NEUTRAL["modFXRate"], unit("modFXRate", -536870912)),
+        vol(NEUTRAL["modFXDepth"], unit("modFXDepth", 0)),
+        float(raw("modFXOffset", 0)), float(raw("modFXFeedback", INT32_MIN)),
+        post_fx)
+    out = dsp.equalizer(out, float(raw("bass", 0)), float(raw("treble", 0)),
+                        float(raw("bassFrequency", 0)),
+                        float(raw("trebleFrequency", 0)))
+    feedback = lin(NEUTRAL["delayFeedback"], unit("delayFeedback", INT32_MIN))
+    if limit_feedback:
+        feedback = min(feedback, float((1 << 30) - (1 << 26)))
+    if feedback >= 256:
+        delay_rate = exp(NEUTRAL["delayRate"], unit("delayRate", 0))
+        level = int(getattr(kit, "delay_sync_level", 7) or 0)
+        if level > 0:
+            hz = synced_hz(level, tempo)
+            seconds = 1.0 / hz if hz > 0 else 0.25
+            length = min(max(seconds * ENGINE_RATE * float(1 << 24)
+                             / max(delay_rate, 1.0), 1.0), 88200.0)
+        else:
+            length = float(dsp.delay_samples(delay_rate))
+        out = dsp.delay(out, length, feedback,
+                        bool(getattr(kit, "delay_ping_pong", 1)),
+                        bool(getattr(kit, "delay_analog", 0)))
+
+    # -- l'envoi de l'étage : avant le volume, la pompe et la place ------- #
+    send_amount = vol(SONG_REVERB_ADJUST, unit("reverbAmount", INT32_MIN))
+    stage_send = (out[0] + out[1]) \
+        * (post_fx * send_amount / float(1 << 27)) * 2.0 / dsp.Q32 \
+        if send_amount > 0 else np.zeros(n)
+
+    # -- la pompe : le volume de sidechain de l'étage ---------------------- #
+    post_reverb = float(1 << 27)
+    side = None
+    depth = raw("sidechainCompressorVolume", INT32_MIN)
+    blocks = _sidechain_hits({}, {}, n, 0.0, external=hits) if hits else None
+    if blocks and any(blocks):
+        attack = int(getattr(kit, "comp_attack", 327244))
+        level = int(getattr(kit, "comp_sync_level", 6) or 0)
+        side = dsp.sidechain_blocks(
+            blocks, dsp.sidechain_rate(attack, level, tempo),
+            dsp.sidechain_rate(int(getattr(kit, "comp_release", 936)),
+                               level, tempo),
+            raw("sidechainCompressorShape", SIDECHAIN_SHAPE),
+            instant=attack == dsp.SIDECHAIN_INSTANT_ATTACK)
+    # Au minimum du réglage, la force est nulle : la pompe est éteinte.
+    force = float((depth >> 2) + (1 << 29))
+    if force and side is not None:
+        p = np.floor(np.asarray(side, dtype=np.float64) * force / dsp.Q32) \
+            + float(1 << 29)
+        per_block = np.floor(p / 32768.0) * np.floor(p / 65536.0)
+        post_reverb = _ramp(per_block, n, float(1 << 27))
+
+    # -- le volume, puis la place, en fin de chaîne ------------------------ #
+    gain = post_reverb * post_fx / float(1 << 54)
+    left, right = dsp.pan_amplitudes(
+        laws.raw_unit(raw("pan", 0)) * float(1 << 30))
+    wet = np.array([out[0] * gain * float(left), out[1] * gain * float(right)])
+
+    # -- le compresseur de l'étage ----------------------------------------- #
+    threshold = raw("compressorThreshold", 0)
+    if threshold > 0:
+        wet = dsp.instrument_compressor(wet, threshold, post_fx,
+                                        getattr(kit, "compressor", None))
+
+    # -- la réverbération : les envois des rangées et celui de l'étage ----- #
+    total = np.asarray(send, dtype=np.float64) * row_factor + stage_send
+    reverberation = dsp.reverb(total, reverb if reverb is not None
+                               else PREVIEW_REVERB)
+    # ``updateReverbParams`` : la réverbération suit la pompe de l'élu — du
+    # morceau entier quand on la donne, sinon du kit, son étage ou une de
+    # ses rangées.
+    if pump is _OWN:
+        pump = reverb_pump([kit] + [row.sound for row in kit.rows
+                                    if getattr(row, "sound", None)
+                                    is not None])
+    duck = _pump_gain(pump, blocks or [], tempo, n)
+    if duck is not None:
+        reverberation = reverberation * duck[None, :]
+    return wet + reverberation
 
 
 def render_kit(kit: Kit, pattern=None, bpm: float = 128, sr: int = 44100,

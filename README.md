@@ -72,6 +72,9 @@ picks up a loop you recorded on the machine — or a song composed by genre —
 and takes it with you to a **finished track** in six steps: idea, develop,
 structure, mix, master, release. A **guide** reads the song at every step,
 measures the mix and suggests a move; you listen before you keep anything.
+Mastering comes in two: what the Deluge carries with the song, and a
+six-module chain for the exported file, which an assistant suggests from the
+song's measurement and you compare before and after at matched level.
 It also generates synth presets and drum kits by genre, manages the SD card
 (samples, presets, kits, songs), repairs broken references, and bridges the
 Deluge with your DAW. Its **MIDI hub** puts your computer at the centre: your
@@ -423,8 +426,8 @@ branchements, et les rend à l'arrêt.
 | **Accueil** `Ctrl+1` | **Accueil** | `Alt+1` | par où commencer — votre morceau et ses six étapes, un nouveau morceau, un son, explorer — et l'état de la carte et de la machine |
 | | **Mémo** | `Alt+2` | gammes et accords, calculatrice de tempo et de mémoire, mixage harmonique, aide-mémoire du Deluge |
 | **Atelier** `Ctrl+2` | **Atelier** | | le morceau, de l'idée au fichier fini, en six étapes — idée, développer, structurer, mixer, masteriser, sortir — avec le guide ; une boucle du Deluge menée au bout, ou un morceau composé selon un genre |
-| **Sons** `Ctrl+3` | **Presets** | `Alt+1` | inspecter les presets de synthé : oscillateurs, filtre, enveloppes, modulations, échantillons employés ; les utiliser dans l'atelier |
-| | **Kits** | `Alt+2` | voir les kits pad par pad, repérer les pads muets ou cassés ; les utiliser dans l'atelier |
+| **Sons** `Ctrl+3` | **Presets** | `Alt+1` | inspecter les presets de synthé : oscillateurs, filtre, enveloppes, modulations, échantillons employés ; les utiliser dans l'atelier ; régler leur **volume par lots** — toute une catégorie d'un coup, les écarts gardés |
+| | **Kits** | `Alt+2` | voir les kits pad par pad, repérer les pads muets ou cassés ; les utiliser dans l'atelier ; régler leur volume par lots |
 | | **Échantillons** | `Alt+3` | parcourir, écouter, filtrer les 1700+ échantillons ; tempo, tonalité et catégorie détectés ; étiquettes et notes ; **traitement par lot** (mono, normalisation, rééchantillonnage, fondus) |
 | | **Générateur** | `Alt+4`, `Ctrl+G` | créer des presets de synthé et des kits : par **genre musical** ou au hasard, avec écoute avant d'écrire, et les essayer aussitôt dans le morceau |
 | **Deluge** `Ctrl+4` | **Morceaux** | `Alt+1` | tempo, gamme, pistes et instruments de chaque morceau (**lecture seule**) ; l'écouter, clip par clip ou en entier ; l'ouvrir dans l'atelier ; export MIDI et rassemblement des dépendances |
@@ -449,7 +452,11 @@ lui demande explicitement.**
 * Tout rangement, toute réparation, toute suppression est d'abord **simulé**.
   Le plan s'affiche opération par opération ; rien n'est touché avant un clic
   de confirmation (`apply=False` par défaut dans tout le cœur du programme).
-* Chaque fichier XML réécrit laisse un **`.bak` horodaté** à côté de lui.
+* Chaque fichier XML réécrit laisse un **`.bak` horodaté** à côté de lui. Un
+  **lot de volume** — des centaines de presets d'un coup — fait autrement :
+  il ne change que le volume, dans le texte du fichier, après la preuve à
+  l'octet que rien d'autre ne diffère ; chaque original est gardé hors de la
+  carte, et *Annuler le dernier lot* les remet.
 * Un doublon n'est **jamais** proposé à la suppression sur la foi d'une
   empreinte partielle : les candidats sont confirmés octet par octet avant
   d'apparaître.
@@ -642,7 +649,10 @@ l'étape ; et, à droite, **le guide**.
    **variations** — rythme décalé, autres notes, réponse, octave, fin de
    phrase ; pour la batterie, ornements, roulement, cassure, montée —,
    toujours dans la gamme, toujours parentes de l'original. La batterie **se
-   dessine au clic**, les notes d'un synthé aussi ; les notes portent les
+   dessine au clic**, les notes d'un synthé aussi : une note **se tire** pour
+   la déplacer, par son bord pour la rallonger, et **[Agrandir]** ouvre le
+   rouleau dans une fenêtre à part, qui défile et se grossit sur tout le
+   clavier. Les notes portent les
    conditions de la machine, un clip son automation. Son **son** : un autre
    son, **huit variantes dans le style**, des retouches d'un pad (plus sombre,
    plus sale…), et l'éditeur complet — chaque réglage au cran de la machine et,
@@ -650,19 +660,27 @@ l'étape ; et, à droite, **le guide**.
 3. **Structurer** — la grille pistes × sections ; la structure du genre en un
    clic ; des sections qu'on ajoute, duplique, retire.
 4. **Mixer** — une console qui répond pendant l'écoute : par piste, le
-   niveau, la place, un égaliseur et son passe-haut, la compression et la
-   pompe, les envois vers la réverbération et l'écho ; et le spectre de ce que
-   chaque piste occupe. Le guide **mesure** le mélange et le tient en **cinq
-   points** : niveaux, place, grave, espace, marge.
-5. **Masteriser** — la destination (écoute en ligne à −14 LUFS, club,
-   dynamique), la mesure du morceau entier — niveau, crête vraie, plage —, la
-   couleur de la sortie (celle du Deluge, ou nette), le ton, la colle, la
-   largeur, un limiteur à crête vraie, un morceau de référence. Le guide tient
-   **trois points** : couleur, niveau, crêtes.
+   niveau et la place, puis **les réglages de l'instrument sur le Deluge**,
+   au cran de la machine — passe-haut, égaliseur, compression, pompe, envoi
+   vers la réverbération, écho —, rendus par le calcul du firmware ; et le
+   spectre de ce que chaque piste occupe. Le guide **mesure** le mélange et
+   le tient en **cinq points** : niveaux, place, grave, espace, marge.
+5. **Masteriser** — deux masterings, et ce qu'on entend suit celui qu'on
+   regarde. **Sur le Deluge**, ce qui part avec le morceau : le compresseur
+   maître et la réverbération, au cran de la machine. **Fichier audio**, ce
+   qui n'est que dans l'export : une chaîne de six modules — nettoyer,
+   égaliser, la dynamique en trois bandes, la chaleur, la largeur, un
+   limiteur à crête vraie — que l'**assistant** propose d'après la mesure du
+   morceau, à trois forces, et qu'on écoute avant et après **à niveau égal** ;
+   la destination (écoute en ligne à −14 LUFS, club, dynamique), le niveau de
+   chaque section, un morceau de référence. Le guide tient **sept points** :
+   la sortie du Deluge, puis le grave, la couleur, la dynamique, la largeur,
+   le niveau et les crêtes du fichier.
 6. **Sortir** — *Exporter le morceau fini…* écrit le fichier audio (WAV 24 ou
    16 bits), son plan mesuré avant d'écrire ; *Écrire le morceau* le pose sur
    la carte, sections et arrangement compris, le mixage reporté sur la
-   machine ; exports MIDI.
+   machine — volumes, places, chaque réglage des tranches, le master du
+   morceau : ce qu'on entend ici, le Deluge le joue ; exports MIDI.
 
 **Le guide.** À chaque étape, il lit le morceau et relève ce qui accroche :
 une note hors du ton, une basse contre l'accord, un double déclenchement, une
@@ -756,11 +774,14 @@ delugeapp/
     atelier.py           le projet de l'atelier : style, pistes, clips, sections
     guide/               le guide : ce qu'il lit, ses constats, ses propositions
     mixer.py mixdsp.py   la console et le mastering : le moteur, les traitements
+    strip.py songmaster.py   les réglages du Deluge que règle la console :
+                         ceux d'une tranche, ceux du morceau entier
     loudness.py          le niveau d'un morceau : LUFS, crête vraie, plage
     mixanalysis.py       ce que le guide mesure du mélange
     songpatch.py         retoucher un morceau de la carte dans une copie
     atelierstore.py      ses brouillons : les morceaux gardés sur l'ordinateur
     songinsert.py        compléter un morceau sans le réécrire, preuve à l'appui
+    batch.py             les lots : le volume de presets ou de kits, d'un coup
     midiport.py          MIDI et SysEx par winmm, sans dépendance
     midifollow.py        les 52 contrôleurs du mode MIDI Follow, ses canaux
     midihub.py           le hub MIDI : claviers, Deluge et DAW reliés
@@ -786,6 +807,8 @@ delugeapp/
     songexport.py        parcours commun des boutons « en morceau »
     report.py            signaler un problème : un rapport à relire
     draftsdialog.py      la liste des brouillons de l'atelier
+    clipeditor.py        l'éditeur de clip : le rouleau en grand, à part
+    batchdialog.py batchrun.py        « Volume par lots » : le plan montré, le parcours
     firmwaredialog.py    Outils ▸ Firmware du Deluge…
     livewindow.py        « Deluge en direct » : écran, tempo, son sélectionné
     cardwork.py          la copie de travail tenue à l'image de la carte
@@ -807,9 +830,12 @@ tests/
   test_ui.py             tests d'interface, dont ceux du manuel
   test_i18n.py           la traduction, et les messages qui comptent
   test_atelier.py        l'atelier, les variations, l'insertion, l'éditeur de son
+  test_lots.py           les lots de volume : relever, prévoir, écrire, revenir
   test_guide.py test_retouche.py     le guide du studio, la retouche d'un morceau
   test_mixer.py test_mixdsp.py test_loudness.py test_mixguide.py
                          la console, ses traitements, la mesure, les points du guide
+  test_tranche.py test_maitre.py   la tranche et le master du Deluge : l'écoute,
+                         l'écriture, les brouillons d'avant
   test_hub.py            le hub MIDI
   deluge_simule.py       un Deluge simulé, qui répond comme la vraie machine
   ports_simules.py       des claviers et des sorties simulés, pour le hub
@@ -828,7 +854,7 @@ long part dans un fil séparé pour que la fenêtre reste vivante.
 python -m unittest discover -s tests
 ```
 
-2 597 tests, exécutés sur une vraie carte montée en lecture, et sur des copies
+2 796 tests, exécutés sur une vraie carte montée en lecture, et sur des copies
 jetables pour tout ce qui écrit. **Ils n'écrivent jamais dans vos réglages** :
 chaque module de test déplace la configuration dans un dossier temporaire
 avant d'importer quoi que ce soit, et un test vérifie que ce déplacement a

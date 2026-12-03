@@ -93,4 +93,12 @@ TEXTS = {
     "%d presets affichés": "%d presets shown",
     "%d kit affiché": "%d kit shown",
     "%d kits affichés": "%d kits shown",
+    # Chantier 4 : le volume par lots
+    "Volume par lots…": "Batch volume…",
+    "Écrit sur la carte, après un aperçu : règle d'un coup le volume des "
+    "presets que la liste montre — ou des lignes choisies — du même écart, "
+    "ou au même cran":
+        "Writes to the card, after a preview: sets at once the volume of the "
+        "presets the list shows — or of the selected rows — by the same "
+        "amount, or to the same level",
 }

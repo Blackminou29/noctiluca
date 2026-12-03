@@ -97,6 +97,16 @@ class SansNumba:
 FREQUENCES = (50.0, 100.0, 1000.0, 8000.0, 15000.0)
 
 
+def cascade(coupe=90.0, grave=4.0, medium=-3.0, ou=1800.0,
+            aigu=5.0) -> np.ndarray:
+    """Quatre biquads en cascade, ``(4, 5)`` : passe-haut, plateau
+    grave à 100 Hz, cloche, plateau aigu à 8 kHz."""
+    return np.array([mixdsp.low_cut(coupe),
+                     mixdsp.low_shelf(100.0, grave),
+                     mixdsp.bell(ou, medium),
+                     mixdsp.high_shelf(8000.0, aigu)], dtype=np.float64)
+
+
 class TestLEgaliseur(SansNumba, unittest.TestCase):
     """Des biquads en cascade : ce qu'ils font se calcule, et se mesure."""
 
@@ -107,7 +117,7 @@ class TestLEgaliseur(SansNumba, unittest.TestCase):
         "plateau aigu +4 dB": lambda: [mixdsp.high_shelf(8000.0, 4.0)],
         "cloche -6 dB a 1 kHz": lambda: [mixdsp.bell(1000.0, -6.0)],
         "cloche +8 dB a 3 kHz": lambda: [mixdsp.bell(3000.0, 8.0, 2.0)],
-        "tranche": lambda: mixdsp.strip_eq(80.0, 3.0, -4.0, 2500.0, 2.0),
+        "cascade": lambda: cascade(80.0, 3.0, -4.0, 2500.0, 2.0),
         "bascule": lambda: mixdsp.tilt(1.0),
     }
 
@@ -162,7 +172,7 @@ class TestLEgaliseur(SansNumba, unittest.TestCase):
 
     def test_au_neutre_le_signal_ressort_a_l_identique(self):
         signal = bruit()
-        neutre = mixdsp.strip_eq(0.0, 0.0, 0.0, 1000.0, 0.0)
+        neutre = cascade(0.0, 0.0, 0.0, 1000.0, 0.0)
         self.assertEqual(neutre.shape, (4, 5))
         self.assertEqual(neutre.tolist(), [list(mixdsp.IDENTITY)] * 4)
         sortie = self._passe(neutre, signal)
@@ -170,15 +180,6 @@ class TestLEgaliseur(SansNumba, unittest.TestCase):
         # Un passe-haut éteint (0 Hz, ou moins) est neutre lui aussi.
         self.assertEqual(mixdsp.low_cut(0.0), mixdsp.IDENTITY)
         self.assertEqual(mixdsp.low_cut(-5.0), mixdsp.IDENTITY)
-
-    def test_la_tranche_a_ses_quatre_bandes_a_leur_place(self):
-        """Passe-haut, grave à 100 Hz, médium où l'on veut, aigu à 8 kHz —
-        dans cet ordre."""
-        tranche = mixdsp.strip_eq(80.0, 3.0, -4.0, 2500.0, 2.0)
-        self.assertEqual(tranche.tolist(), [
-            list(mixdsp.low_cut(80.0)), list(mixdsp.low_shelf(100.0, 3.0)),
-            list(mixdsp.bell(2500.0, -4.0)),
-            list(mixdsp.high_shelf(8000.0, 2.0))])
 
     def test_dans_le_silence_la_memoire_s_eteint(self):
         """Sans cela elle décroît jusqu'aux nombres sous-normaux, que le
@@ -193,7 +194,7 @@ class TestLEgaliseur(SansNumba, unittest.TestCase):
 
     def test_par_blocs_ou_d_un_seul_tenant_le_meme_son(self):
         signal = bruit(0.5)
-        coefs = mixdsp.strip_eq(90.0, 4.0, -3.0, 1800.0, 5.0)
+        coefs = cascade()
         entier = self._passe(coefs, signal)
         for taille in (64, 1024, 5000):
             etat = mixdsp.new_state(coefs.shape[0])
@@ -215,7 +216,7 @@ class TestLEgaliseur(SansNumba, unittest.TestCase):
 
     def test_la_boucle_en_python_rend_le_meme_son(self):
         signal = bruit(0.05)
-        coefs = mixdsp.strip_eq(90.0, 4.0, -3.0, 1800.0, 5.0)
+        coefs = cascade()
 
         def calcul():
             # En deux blocs : la mémoire doit passer de l'un à l'autre dans
@@ -316,25 +317,10 @@ class TestLeCompresseur(SansNumba, unittest.TestCase):
                                          relache=120.0)
         self.assertAlmostEqual(relache, 120.0, delta=12.0)
 
-    def test_un_seul_bouton_regle_le_seuil_le_taux_et_le_rattrapage(self):
-        self.assertEqual(mixdsp.comp_settings(0.0, -12.0), (-18.0, 1.0, 0.0))
-        seuil, taux, rattrapage = mixdsp.comp_settings(1.0, -12.0)
-        self.assertAlmostEqual(seuil, -36.0)
-        self.assertAlmostEqual(taux, 4.0)
-        self.assertAlmostEqual(rattrapage, 24.0 * 0.75 / 2.0)
-        # Le niveau de référence de la piste déplace le seuil avec lui : le
-        # bouton fait la même chose à une piste forte et à une piste faible.
-        self.assertAlmostEqual(mixdsp.comp_settings(0.5, -30.0)[0],
-                               mixdsp.comp_settings(0.5, -12.0)[0] - 18.0)
-        # Hors de sa course, le bouton reste dans ses butées.
-        self.assertEqual(mixdsp.comp_settings(-1.0, -12.0),
-                         mixdsp.comp_settings(0.0, -12.0))
-        self.assertEqual(mixdsp.comp_settings(3.0, -12.0),
-                         mixdsp.comp_settings(1.0, -12.0))
-
-    def test_le_bouton_a_zero_ne_touche_a_rien(self):
+    def test_un_taux_de_un_ne_touche_a_rien(self):
+        """La colle à zéro : un taux de 1, rien ne bouge."""
         signal = bruit(0.3, 0.9)
-        seuil, taux, rattrapage = mixdsp.comp_settings(0.0, -3.0)
+        seuil, taux, rattrapage = mixdsp.glue_settings(0.0, -3.0)
         sortie, reduction = mixdsp.compress_block(
             signal, signal, seuil, taux, rattrapage, 10.0, 120.0,
             np.zeros(1))
@@ -397,365 +383,6 @@ class TestLeCompresseur(SansNumba, unittest.TestCase):
         compile_, python = self.sans_numba(calcul)
         self.assertLess(float(np.max(np.abs(compile_ - python))), 1e-12)
 
-
-class TestLaPompe(SansNumba, unittest.TestCase):
-    """Le grave de la batterie baisse une piste un instant à chaque coup :
-    la « pompe » de la house."""
-
-    BPM = 120.0
-
-    def _coups(self, secondes: float = 3.0) -> np.ndarray:
-        """Une grosse caisse de synthèse à chaque noire : 60 Hz qui
-        s'éteint en 80 ms, à pleine échelle."""
-        n = int(secondes * SR)
-        voie = np.zeros(n)
-        pas = int(60.0 / self.BPM * SR)
-        t = np.arange(pas) / SR
-        coup = np.sin(2 * math.pi * 60.0 * t + math.pi / 2) \
-            * np.exp(-t / 0.08)
-        for debut in range(0, n - pas + 1, pas):
-            voie[debut:debut + pas] = coup
-        return np.vstack([voie, voie])
-
-    def _pompe(self, piste, cle, profondeur=6.0, etat=None):
-        etat = np.zeros(1) if etat is None else etat
-        return mixdsp.duck_block(piste, cle, profondeur, -18.0, 125.0, etat)
-
-    def test_la_piste_baisse_a_chaque_coup_et_revient(self):
-        cle = self._coups()
-        piste = constant(1.0, 3.0)
-        gain = 20.0 * np.log10(self._pompe(piste, cle)[0])
-        pas = int(60.0 / self.BPM * SR)
-        for coup in range(1, 5):
-            temps = gain[coup * pas:(coup + 1) * pas]
-            self.assertAlmostEqual(float(temps.min()), -6.0, delta=1.0,
-                                   msg="coup %d" % coup)
-            self.assertGreater(float(temps[-1]), -1.0, "avant le coup suivant")
-        # Plus profonde quand on le demande.
-        creuse = 20.0 * np.log10(self._pompe(piste, cle, 12.0)[0])
-        self.assertAlmostEqual(float(creuse[pas:2 * pas].min()), -12.0,
-                               delta=1.5)
-        # Une clé deux fois plus forte ne creuse pas davantage : la
-        # profondeur demandée est un plafond.
-        forte = 20.0 * np.log10(self._pompe(piste, cle * 2.0)[0])
-        self.assertAlmostEqual(float(forte[pas:2 * pas].min()), -6.0,
-                               delta=1.0)
-
-    def test_la_pompe_suit_la_force_du_coup(self):
-        """Entière quand la clé est 18 dB au-dessus de son plancher ; à
-        mi-chemin, la moitié ; sous le plancher, rien."""
-        piste = constant(1.0, 1.0)
-        for au_dessus, attendu in ((18.0, -6.0), (9.0, -3.0), (0.0, 0.0),
-                                   (-6.0, 0.0)):
-            cle = constant(10.0 ** ((-18.0 + au_dessus) / 20.0), 1.0)
-            gain = 20.0 * np.log10(self._pompe(piste, cle)[0])
-            self.assertAlmostEqual(float(gain[-1]), attendu, delta=0.05,
-                                   msg="%g dB au-dessus" % au_dessus)
-
-    def test_la_pompe_ne_bat_pas_a_la_frequence_du_grave(self):
-        """Un 50 Hz repasse par zéro toutes les 10 ms : la relâche tient
-        la réduction d'une crête à la suivante, sinon la piste tremblerait
-        cent fois par seconde."""
-        cle = sinus(50.0, 1.0, 1.0)
-        gain = 20.0 * np.log10(self._pompe(constant(1.0, 1.0), cle)[0])
-        etabli = gain[SR // 2:]
-        self.assertAlmostEqual(float(etabli.min()), -6.0, delta=0.5)
-        self.assertLess(float(etabli.max() - etabli.min()), 0.6)
-
-    def test_sans_coup_la_piste_ressort_intacte(self):
-        piste = bruit(0.5)
-        sortie = self._pompe(piste, np.zeros_like(piste))
-        self.assertTrue(np.array_equal(sortie, piste))
-        # Une pompe de profondeur nulle non plus ne touche à rien.
-        sortie = self._pompe(piste, self._coups(0.5), 0.0)
-        self.assertTrue(np.array_equal(sortie, piste))
-
-    def test_la_cle_est_le_grave_de_la_batterie(self):
-        """Un charleston ne fait pas pomper : la clé ne garde que ce qui
-        sonne sous 150 Hz."""
-        grave = mixdsp.low_key(sinus(60.0), mixdsp.new_state(2))
-        aigu = mixdsp.low_key(sinus(8000.0), mixdsp.new_state(2))
-        medium = mixdsp.low_key(sinus(600.0), mixdsp.new_state(2))
-        moitie = SR // 2
-        self.assertGreater(niveau_db(grave[:, moitie:]),
-                           niveau_db(sinus(60.0)[:, moitie:]) - 1.0)
-        self.assertLess(niveau_db(medium[:, moitie:]),
-                        niveau_db(sinus(600.0)[:, moitie:]) - 40.0)
-        self.assertLess(niveau_db(aigu[:, moitie:]), -100.0)
-
-    def test_par_blocs_et_en_python_le_meme_son(self):
-        cle = self._coups(1.0)
-        piste = bruit(1.0)
-        entier = self._pompe(piste, cle)
-        for taille in (64, 1024):
-            etat = np.zeros(1)
-            morcele = np.concatenate([
-                self._pompe(piste[:, d:d + taille], cle[:, d:d + taille],
-                            etat=etat)
-                for d in range(0, piste.shape[1], taille)], axis=1)
-            self.assertTrue(np.array_equal(morcele, entier),
-                            "blocs de %d" % taille)
-        def calcul():
-            # En deux blocs : la réduction en cours passe de l'un à l'autre
-            # dans les deux façons de calculer.
-            etat = np.zeros(1)
-            return np.concatenate([
-                self._pompe(piste[:, d:d + 1500], cle[:, d:d + 1500],
-                            etat=etat) for d in (0, 1500)], axis=1)
-
-        compile_, python = self.sans_numba(calcul)
-        self.assertLess(float(np.max(np.abs(compile_ - python))), 1e-12)
-        self.assertTrue(np.array_equal(compile_, entier[:, :3000]))
-
-
-# --------------------------------------------------------------------------- #
-# La réverbération, l'écho
-# --------------------------------------------------------------------------- #
-
-def impulsion(secondes: float) -> np.ndarray:
-    """Un clic à pleine échelle sur les deux voies, puis du silence."""
-    signal = np.zeros((2, int(secondes * SR)))
-    signal[:, 0] = 1.0
-    return signal
-
-
-def bande(signal: np.ndarray, bas: float, haut: float) -> np.ndarray:
-    """Ce que le signal porte entre ``bas`` et ``haut`` Hz : 24 dB par
-    octave de chaque côté. Des filtres qui s'éteignent en quelques
-    millisecondes — une coupure nette par transformée sonnerait plus
-    longtemps que la réverbération qu'on mesure."""
-    coefs = np.array([mixdsp.low_cut(bas), mixdsp.low_cut(bas),
-                      mixdsp._low_pass(haut, 0.7071),
-                      mixdsp._low_pass(haut, 0.7071)])
-    return mixdsp.filter_block(signal, coefs, mixdsp.new_state(4))
-
-
-def resonance(reponse: np.ndarray) -> float:
-    """La durée de résonance (les 60 dB) d'une réponse à un clic, lue sur sa
-    pente entre −5 et −35 dB — l'intégration à rebours de Schroeder."""
-    energie = np.cumsum(np.sum(np.square(reponse), axis=0)[::-1])[::-1]
-    courbe = 10.0 * np.log10(np.maximum(energie / energie[0], 1e-30))
-    debut = int(np.argmax(courbe <= -5.0))
-    fin = int(np.argmax(courbe <= -35.0))
-    return 2.0 * (fin - debut) / SR
-
-
-class TestLaReverberation(SansNumba, unittest.TestCase):
-    """Huit lignes à retard bouclées : la résonance dure ce que dit la
-    taille, s'assombrit avec le ton, et s'éteint."""
-
-    def test_la_taille_fait_la_duree(self):
-        self.assertAlmostEqual(mixdsp.Reverb(0.0).rt60(), 0.3)
-        self.assertAlmostEqual(mixdsp.Reverb(1.0).rt60(), 6.0)
-        self.assertAlmostEqual(mixdsp.Reverb(0.5).rt60(),
-                               0.3 * math.sqrt(20.0))
-        # Hors de sa course, le bouton reste dans ses butées.
-        self.assertAlmostEqual(mixdsp.Reverb(7.0).rt60(), 6.0)
-        self.assertAlmostEqual(mixdsp.Reverb(-1.0).rt60(), 0.3)
-        salle = mixdsp.Reverb(0.2)
-        salle.set(0.9, 0.5)
-        self.assertAlmostEqual(salle.rt60(), 0.3 * 20.0 ** 0.9)
-        # La durée que la console annonce est celle que fait la salle.
-        for taille in (0.0, 0.35, 0.5, 1.0, 7.0, -1.0):
-            self.assertAlmostEqual(mixdsp.reverb_seconds(taille),
-                                   mixdsp.Reverb(taille).rt60())
-
-    def test_la_resonance_dure_ce_que_dit_la_taille(self):
-        """Mesurée sur le grave et le médium (sous 1 kHz), que le ton
-        n'assombrit pas."""
-        for taille in (0.2, 0.5, 0.9):
-            salle = mixdsp.Reverb(taille, 1.0)
-            reponse = salle.process(impulsion(2.0 * salle.rt60()))
-            mesuree = resonance(bande(reponse, 60.0, 1000.0))
-            self.assertAlmostEqual(mesuree / salle.rt60(), 1.0, delta=0.2,
-                                   msg="taille %g : %.2f s pour %.2f s" % (
-                                       taille, mesuree, salle.rt60()))
-
-    def test_le_ton_eteint_l_aigu_plus_vite(self):
-        def aigu(ton):
-            salle = mixdsp.Reverb(0.5, ton)
-            reponse = salle.process(impulsion(2.0 * salle.rt60()))
-            return (resonance(bande(reponse, 4000.0, 8000.0)),
-                    resonance(bande(reponse, 60.0, 1000.0)))
-
-        sombre_aigu, sombre_grave = aigu(0.0)
-        claire_aigu, claire_grave = aigu(1.0)
-        self.assertLess(sombre_aigu, 0.5 * sombre_grave)
-        self.assertGreater(claire_aigu, 1.5 * sombre_aigu)
-        self.assertAlmostEqual(sombre_grave / claire_grave, 1.0, delta=0.15)
-
-    def test_rien_avant_le_premier_retour_puis_deux_voies_differentes(self):
-        salle = mixdsp.Reverb(0.5, 0.5)
-        reponse = salle.process(impulsion(1.0))
-        premier = int(np.argmax(np.any(reponse != 0.0, axis=0)))
-        # La plus courte des huit lignes : 1 009 échantillons, 23 ms.
-        self.assertEqual(premier, 1009)
-        gauche, droite = reponse[0, 2000:], reponse[1, 2000:]
-        correlation = float(np.corrcoef(gauche, droite)[0, 1])
-        self.assertLess(abs(correlation), 0.4)
-        self.assertGreater(niveau_db(reponse[:, 2000:20000]), -60.0)
-
-    def test_le_debut_de_la_resonance_est_dense(self):
-        """Deux passe-tout étalent le son avant les lignes : après un clic,
-        les cent premières millisecondes sont pleines (2 400 échantillons
-        au-dessus du centième de la crête, mesuré) — sans eux, 650 : huit
-        échos qu'on compterait."""
-        reponse = mixdsp.Reverb(0.5, 0.5).process(impulsion(0.25))
-        debut = np.abs(reponse[0, 1009:1009 + SR // 10])
-        self.assertGreater(int(np.sum(debut > 0.01 * debut.max())), 1800)
-
-    def test_le_retour_a_un_niveau_qu_on_entend(self):
-        """Envoi à fond, retour à 0 dB : un bruit tenu ressort 6 dB sous
-        lui-même pour une résonance moyenne — mesuré d'abord à 18 dB, où
-        la réverbération n'aurait presque rien donné."""
-        entree = bruit(6.0, 0.1, graine=4)
-        sortie = mixdsp.Reverb(0.5, 0.5).process(entree)
-        ecart = niveau_db(entree[:, 3 * SR:]) - niveau_db(sortie[:, 3 * SR:])
-        self.assertAlmostEqual(ecart, 6.0, delta=1.5)
-
-    def test_elle_reste_bornee_et_s_eteint(self):
-        salle = mixdsp.Reverb(1.0, 1.0)
-        entree = bruit(10.0, 0.1, graine=3)
-        sortie = salle.process(entree)
-        self.assertTrue(np.all(np.isfinite(sortie)))
-        self.assertLess(float(np.max(np.abs(sortie))), 4.0)
-        # Une petite salle, après son clic : le silence, pour de bon.
-        petite = mixdsp.Reverb(0.2, 0.5)
-        petite.process(impulsion(0.1))
-        queue = petite.process(np.zeros((2, 3 * SR)))
-        self.assertLess(float(np.max(np.abs(queue[:, -SR:]))), 1e-6)
-        fin = petite.process(np.zeros((2, 12 * SR)))
-        self.assertTrue(np.all(fin[:, -SR:] == 0.0))
-
-    def test_le_meme_son_deux_fois_par_blocs_et_en_python(self):
-        entree = bruit(0.5, 0.2, graine=5)
-        entier = mixdsp.Reverb(0.6, 0.4).process(entree)
-        self.assertTrue(np.array_equal(
-            mixdsp.Reverb(0.6, 0.4).process(entree), entier))
-        for taille in (64, 1024, 5000):
-            salle = mixdsp.Reverb(0.6, 0.4)
-            self.assertTrue(np.array_equal(
-                par_blocs(salle.process, entree, taille), entier),
-                "blocs de %d" % taille)
-        court = entree[:, :3000]
-
-        def calcul():
-            salle = mixdsp.Reverb(0.6, 0.4)
-            return par_blocs(salle.process, court, 1501)
-
-        compile_, python = self.sans_numba(calcul)
-        self.assertLess(float(np.max(np.abs(compile_ - python))), 1e-12)
-        self.assertTrue(np.array_equal(compile_, entier[:, :3000]))
-
-    def test_sans_numba_les_lignes_restent_des_listes(self):
-        """Douze mille nombres à convertir à chaque bloc coûteraient plus
-        que le calcul : l'état garde la forme que la boucle demande, et la
-        reprend si numba revient — sans rien perdre du son."""
-        if not dsp.compiled():
-            self.skipTest("numba n'est pas installé")
-        self.addCleanup(setattr, dsp, "_compiled", True)
-        entree = bruit(0.1, 0.2, graine=9)
-        entier = mixdsp.Reverb(0.4, 0.5).process(entree)
-        salle = mixdsp.Reverb(0.4, 0.5)
-        debut = salle.process(entree[:, :1000])
-        self.assertIsInstance(salle._buf, np.ndarray)
-        dsp._compiled = False
-        milieu = salle.process(entree[:, 1000:2000])
-        self.assertIsInstance(salle._buf, list)
-        self.assertIsInstance(salle._mem, list)
-        dsp._compiled = True
-        fin = salle.process(entree[:, 2000:])
-        self.assertIsInstance(salle._buf, np.ndarray)
-        self.assertLess(float(np.max(np.abs(
-            np.concatenate([debut, milieu, fin], axis=1) - entier))), 1e-12)
-
-
-class TestLEcho(SansNumba, unittest.TestCase):
-    """Un retard calé sur le tempo, qui passe d'une voie à l'autre."""
-
-    def test_les_divisions_suivent_le_tempo(self):
-        self.assertAlmostEqual(mixdsp.echo_seconds("1/8.", 120.0), 0.375)
-        self.assertAlmostEqual(mixdsp.echo_seconds("1/4", 120.0), 0.5)
-        self.assertAlmostEqual(mixdsp.echo_seconds("1/8", 100.0), 0.3)
-        self.assertAlmostEqual(mixdsp.echo_seconds("1/8T", 90.0),
-                               60.0 / 90.0 / 3.0)
-        self.assertAlmostEqual(mixdsp.echo_seconds("1/16", 120.0), 0.125)
-        # Une division inconnue, un tempo absent : la croche pointée, à 120.
-        self.assertAlmostEqual(mixdsp.echo_seconds("?", 0.0), 0.375)
-        self.assertEqual(list(mixdsp.ECHO_TIMES),
-                         ["1/4", "1/8.", "1/8", "1/8T", "1/16"])
-
-    def _retours(self, retard=0.1, repetition=0.5, ton=1.0):
-        echo = mixdsp.Echo(retard, repetition, ton)
-        sortie = echo.process(impulsion(0.5))
-        pas = int(round(retard * SR))
-
-        def energie(voie: int, rang: int) -> float:
-            """L'énergie d'un retour, autour de son instant, en dB."""
-            morceau = sortie[voie, rang * pas - 5:rang * pas + 200]
-            return 10.0 * math.log10(max(float(np.sum(np.square(morceau))),
-                                         1e-30))
-
-        return [[energie(voie, rang) for voie in (0, 1)]
-                for rang in range(1, 5)], sortie, pas
-
-    def test_l_echo_passe_d_une_voie_a_l_autre_en_s_eteignant(self):
-        retours, sortie, pas = self._retours()
-        # Rien avant le premier retour.
-        self.assertTrue(np.all(sortie[:, :pas] == 0.0))
-        # Gauche, droite, gauche, droite : l'autre voie se tait.
-        for rang, (gauche, droite) in enumerate(retours):
-            fort, faible = (gauche, droite) if rang % 2 == 0 \
-                else (droite, gauche)
-            self.assertGreater(fort, faible + 40.0, "retour %d" % (rang + 1))
-        # Chaque retour vaut le précédent fois la répétition (0,5 : −6 dB).
-        forts = [max(paire) for paire in retours]
-        for avant, apres in zip(forts, forts[1:]):
-            self.assertAlmostEqual(apres - avant, -6.02, delta=1.0)
-        # Le premier revient au niveau de l'envoi.
-        self.assertAlmostEqual(forts[0], 0.0, delta=1.0)
-
-    def test_le_ton_assombrit_chaque_retour(self):
-        clairs, _sortie, _pas = self._retours(ton=1.0)
-        sombres, _sortie, _pas = self._retours(ton=0.0)
-        self.assertLess(max(sombres[2]), max(clairs[2]) - 6.0)
-
-    def test_la_repetition_reste_sous_l_emballement(self):
-        echo = mixdsp.Echo(0.05, 5.0, 1.0)
-        sortie = echo.process(bruit(8.0, 0.1, graine=2))
-        self.assertTrue(np.all(np.isfinite(sortie)))
-        self.assertLess(float(np.max(np.abs(sortie))), 10.0)
-
-    def test_regler_le_retard_deplace_les_retours(self):
-        echo = mixdsp.Echo(0.1, 0.0, 1.0)
-        echo.set(0.2, 0.0, 1.0)
-        sortie = echo.process(impulsion(0.5))
-        premier = int(np.argmax(np.any(sortie != 0.0, axis=0)))
-        self.assertEqual(premier, int(round(0.2 * SR)))
-        # Sans répétition, un seul retour.
-        self.assertTrue(np.all(sortie[:, premier + 300:] == 0.0))
-
-    def test_le_meme_son_par_blocs_et_en_python(self):
-        entree = bruit(0.5, 0.2, graine=7)
-        entier = mixdsp.Echo(0.11, 0.6, 0.3).process(entree)
-        for taille in (64, 1024, 5000):
-            echo = mixdsp.Echo(0.11, 0.6, 0.3)
-            self.assertTrue(np.array_equal(
-                par_blocs(echo.process, entree, taille), entier),
-                "blocs de %d" % taille)
-        court = entree[:, :6000]
-
-        def calcul():
-            echo = mixdsp.Echo(0.05, 0.6, 0.3)
-            return par_blocs(echo.process, court, 3001)
-
-        compile_, python = self.sans_numba(calcul)
-        self.assertLess(float(np.max(np.abs(compile_ - python))), 1e-12)
-
-
-# --------------------------------------------------------------------------- #
-# La sortie : le Deluge par tranches, la colle, la largeur, le limiteur
-# --------------------------------------------------------------------------- #
 
 class TestLaSortieDuDeluge(SansNumba, unittest.TestCase):
     """La sortie de la machine (compresseur maître, saturation adoucie),
@@ -822,10 +449,9 @@ class TestLaColle(unittest.TestCase):
         self.assertAlmostEqual(rattrapage, 10.0 * (1.0 - 1.0 / 2.5) / 2.0)
         self.assertEqual(mixdsp.glue_settings(4.0, -10.0),
                          mixdsp.glue_settings(1.0, -10.0))
-        # Plus lente que le compresseur d'une tranche : elle laisse passer
-        # les attaques.
-        self.assertGreater(mixdsp.GLUE_ATTACK_MS, mixdsp.COMP_ATTACK_MS)
-        self.assertGreater(mixdsp.GLUE_RELEASE_MS, mixdsp.COMP_RELEASE_MS)
+        # Lente : elle laisse passer les attaques du morceau.
+        self.assertEqual((mixdsp.GLUE_ATTACK_MS, mixdsp.GLUE_RELEASE_MS),
+                         (30.0, 200.0))
 
 
 class TestLaLargeur(SansNumba, unittest.TestCase):
@@ -1043,6 +669,223 @@ class TestLeLimiteur(SansNumba, unittest.TestCase):
         compile_, python = self.sans_numba(
             lambda: self._limite(court, taille=1501)[0])
         self.assertLess(float(np.max(np.abs(compile_ - python))), 1e-12)
+
+
+# --------------------------------------------------------------------------- #
+# Le master audio (chantier 4, partie D) : nettoyer, égaliser, trois bandes,
+# chaleur
+# --------------------------------------------------------------------------- #
+
+def raie_db(signal: np.ndarray, frequence: float) -> float:
+    """La force d'une raie dans la voie gauche, en dB sous la plus forte."""
+    voie = signal[0] * np.hanning(signal.shape[1])
+    spectre = np.abs(np.fft.rfft(voie))
+    rang = int(round(frequence * signal.shape[1] / SR))
+    return 20.0 * math.log10(max(float(spectre[rang - 2:rang + 3].max()),
+                                 1e-30) / float(spectre.max()))
+
+
+class TestLeNettoyage(SansNumba, unittest.TestCase):
+    """Le passe-haut du master (24 dB par octave) et le grave mono."""
+
+    def test_le_passe_haut_retire_l_infra_grave_et_le_continu(self):
+        etat = mixdsp.clean_state()
+        signal = sinus(15.0, 2.0)
+        sortie = mixdsp.clean_block(signal, 30.0, etat)
+        # Une octave sous la coupure : 24 dB de moins, à un décibel près.
+        self.assertAlmostEqual(gain_db(signal, sortie), -24.0, delta=1.0)
+        # Deux octaves au-dessus : rien, à un dixième de décibel.
+        haut = sinus(120.0, 1.0)
+        self.assertAlmostEqual(
+            gain_db(haut, mixdsp.clean_block(haut, 30.0,
+                                             mixdsp.clean_state())),
+            0.0, delta=0.1)
+        # Un décalage de 0,2 : parti après une seconde.
+        decale = sinus(440.0, 2.0, 0.3) + 0.2
+        net = mixdsp.clean_block(decale, 30.0, mixdsp.clean_state())
+        self.assertLess(abs(float(net[:, SR:].mean())), 1e-4)
+
+    def test_eteint_il_rend_le_son_a_l_identique(self):
+        signal = bruit(0.2)
+        self.assertIs(mixdsp.clean_block(signal, 0.0, mixdsp.clean_state()),
+                      signal)
+
+    def test_le_grave_mono(self):
+        etat = mixdsp.mono_bass_state()
+        # Deux voies hors phase : sous la coupure, le côté s'en va.
+        grave = sinus(30.0, 2.0) * np.array([[1.0], [-1.0]]) \
+            + sinus(30.0, 2.0)
+        sortie = mixdsp.mono_bass_block(grave, 120.0, etat)
+        moitie = sortie[:, SR:]
+        self.assertLess(float(np.max(np.abs(moitie[0] - moitie[1]))),
+                        0.01 * float(np.max(np.abs(moitie))))
+        # Deux octaves au-dessus, le côté passe à un dixième de décibel — et
+        # reste un côté : la droite, l'opposé de la gauche.
+        large = sinus(480.0, 1.0) * np.array([[1.0], [-1.0]])
+        sortie = mixdsp.mono_bass_block(large, 120.0,
+                                        mixdsp.mono_bass_state())
+        self.assertAlmostEqual(gain_db(large, sortie), 0.0, delta=0.1)
+        self.assertLess(float(np.max(np.abs(sortie[0] + sortie[1]))), 1e-9)
+        # Le milieu ne bouge pas.
+        milieu = sinus(30.0, 1.0)
+        self.assertTrue(np.allclose(
+            mixdsp.mono_bass_block(milieu, 120.0, mixdsp.mono_bass_state()),
+            milieu, atol=1e-12))
+        # Éteint : à l'identique.
+        self.assertIs(mixdsp.mono_bass_block(grave, 0.0,
+                                             mixdsp.mono_bass_state()), grave)
+
+    def test_par_blocs_et_en_python_le_meme_son(self):
+        signal = bruit(0.4, graine=31) + 0.1
+        entier = mixdsp.clean_block(signal, 30.0, mixdsp.clean_state())
+        etat = mixdsp.clean_state()
+        morcele = par_blocs(lambda b: mixdsp.clean_block(b, 30.0, etat),
+                            signal, 777)
+        self.assertTrue(np.array_equal(morcele, entier))
+        mono = mixdsp.mono_bass_block(signal, 120.0, mixdsp.mono_bass_state())
+        etat = mixdsp.mono_bass_state()
+        self.assertTrue(np.array_equal(par_blocs(
+            lambda b: mixdsp.mono_bass_block(b, 120.0, etat), signal, 777),
+            mono))
+        court = signal[:, :3000]
+        compile_, python = self.sans_numba(lambda: mixdsp.mono_bass_block(
+            mixdsp.clean_block(court, 30.0, mixdsp.clean_state()), 120.0,
+            mixdsp.mono_bass_state()))
+        self.assertLess(float(np.max(np.abs(compile_ - python))), 1e-12)
+
+
+class TestLEgaliseurDuMaster(SansNumba, unittest.TestCase):
+    """Quatre bandes : un plateau grave, deux cloches, un plateau aigu."""
+
+    def test_la_reponse_mesuree_est_la_reponse_calculee(self):
+        coefs = mixdsp.eq4(3.0, -2.0, 1.5, -4.0)
+        self.assertEqual(coefs.shape, (4, 5))
+        attendue = mixdsp.response_db(coefs, FREQUENCES)
+        for frequence, calculee in zip(FREQUENCES, attendue):
+            signal = sinus(frequence)
+            sortie = mixdsp.filter_block(signal, coefs, mixdsp.new_state(4))
+            self.assertAlmostEqual(gain_db(signal, sortie), float(calculee),
+                                   delta=0.1, msg="%g Hz" % frequence)
+
+    def test_chaque_bande_a_sa_place(self):
+        reponse = mixdsp.response_db
+        grave = mixdsp.eq4(6.0, 0.0, 0.0, 0.0)
+        self.assertAlmostEqual(float(reponse(grave, [30.0])[0]), 6.0,
+                               delta=0.5)
+        self.assertLess(abs(float(reponse(grave, [5000.0])[0])), 0.2)
+        aigu = mixdsp.eq4(0.0, 0.0, 0.0, -6.0)
+        self.assertAlmostEqual(float(reponse(aigu, [18000.0])[0]), -6.0,
+                               delta=0.5)
+        bas_medium = mixdsp.eq4(0.0, 4.0, 0.0, 0.0)
+        self.assertAlmostEqual(float(reponse(bas_medium, [500.0])[0]), 4.0,
+                               delta=0.05)
+        haut_medium = mixdsp.eq4(0.0, 0.0, -3.0, 0.0, highmid_hz=3000.0)
+        self.assertAlmostEqual(float(reponse(haut_medium, [3000.0])[0]),
+                               -3.0, delta=0.05)
+        # Un plateau donne la moitié de son gain à sa propre fréquence.
+        self.assertAlmostEqual(float(reponse(grave, [200.0])[0]), 3.0,
+                               delta=0.1)
+        self.assertAlmostEqual(float(reponse(aigu, [5000.0])[0]), -3.0,
+                               delta=0.1)
+        decale = mixdsp.eq4(0.0, 0.0, 0.0, -6.0, high_hz=8000.0)
+        self.assertAlmostEqual(float(reponse(decale, [8000.0])[0]), -3.0,
+                               delta=0.1)
+
+    def test_au_neutre_quatre_identites(self):
+        self.assertEqual(mixdsp.eq4(0.0, 0.0, 0.0, 0.0).tolist(),
+                         [list(mixdsp.IDENTITY)] * 4)
+
+
+class TestLesTroisBandes(SansNumba, unittest.TestCase):
+    """Les coupures de Linkwitz-Riley : trois bandes dont la somme a un
+    module plat."""
+
+    def _bandes(self, signal, bas=200.0, haut=2500.0, taille=None):
+        etat = mixdsp.crossover_state()
+        if taille is None:
+            return mixdsp.split3(signal, bas, haut, etat)
+        morceaux = [mixdsp.split3(signal[:, d:d + taille], bas, haut, etat)
+                    for d in range(0, signal.shape[1], taille)]
+        return tuple(np.concatenate([m[i] for m in morceaux], axis=1)
+                     for i in range(3))
+
+    def test_la_somme_a_un_module_plat(self):
+        for frequence in (30.0, 100.0, 200.0, 700.0, 2500.0, 6000.0,
+                          16000.0):
+            signal = sinus(frequence, 1.0)
+            somme = sum(self._bandes(signal))
+            self.assertAlmostEqual(gain_db(signal, somme), 0.0, delta=0.1,
+                                   msg="%g Hz" % frequence)
+        # Deux coupures proches : sans le passe-tout du grave, la somme se
+        # creuserait d'un demi-décibel entre elles.
+        for frequence in (300.0, 600.0, 1200.0):
+            signal = sinus(frequence, 1.0)
+            somme = sum(self._bandes(signal, 300.0, 1200.0))
+            self.assertAlmostEqual(gain_db(signal, somme), 0.0, delta=0.05,
+                                   msg="%g Hz, coupures proches" % frequence)
+
+    def test_chaque_bande_a_moins_six_a_sa_coupure(self):
+        bas = sinus(200.0, 1.0)
+        grave, medium, _aigu = self._bandes(bas)
+        self.assertAlmostEqual(gain_db(bas, grave), -6.02, delta=0.2)
+        self.assertAlmostEqual(gain_db(bas, medium), -6.02, delta=0.3)
+        haut = sinus(2500.0, 1.0)
+        _grave, medium, aigu = self._bandes(haut)
+        self.assertAlmostEqual(gain_db(haut, aigu), -6.02, delta=0.2)
+        self.assertAlmostEqual(gain_db(haut, medium), -6.02, delta=0.3)
+        # Loin des coupures, chaque son est dans sa bande.
+        grave, _m, _a = self._bandes(sinus(40.0, 1.0))
+        self.assertAlmostEqual(gain_db(sinus(40.0, 1.0), grave), 0.0,
+                               delta=0.1)
+
+    def test_par_blocs_et_en_python_le_meme_son(self):
+        signal = bruit(0.3, graine=37)
+        entier = self._bandes(signal)
+        morcele = self._bandes(signal, taille=911)
+        for a, b in zip(entier, morcele):
+            self.assertTrue(np.array_equal(a, b))
+        court = signal[:, :2000]
+        compile_, python = self.sans_numba(
+            lambda: np.vstack(self._bandes(court)))
+        self.assertLess(float(np.max(np.abs(compile_ - python))), 1e-12)
+
+    def test_un_bouton_par_bande(self):
+        self.assertEqual(mixdsp.band_settings(0.0, -12.0), (-15.0, 1.0, 0.0))
+        seuil, taux, rattrapage = mixdsp.band_settings(1.0, -12.0)
+        self.assertAlmostEqual(seuil, -24.0)
+        self.assertAlmostEqual(taux, 3.0)
+        self.assertAlmostEqual(rattrapage, 12.0 * (1.0 - 1.0 / 3.0) / 2.0)
+        self.assertEqual(mixdsp.band_settings(5.0, -12.0),
+                         mixdsp.band_settings(1.0, -12.0))
+
+
+class TestLaChaleur(unittest.TestCase):
+    """Une saturation douce : rien à bas niveau, des harmoniques et des
+    crêtes arrondies quand le son est fort."""
+
+    def test_a_bas_niveau_rien_ne_change(self):
+        doux = sinus(1000.0, 0.5, 10.0 ** (-30.0 / 20.0))
+        self.assertAlmostEqual(gain_db(doux, mixdsp.warmth_block(doux, 1.0)),
+                               0.0, delta=0.1)
+
+    def test_fort_les_cretes_s_arrondissent_et_chantent(self):
+        fort = sinus(1000.0, 0.5, 1.0)
+        chaud = mixdsp.warmth_block(fort, 1.0)
+        self.assertLess(float(np.max(np.abs(chaud))), 0.9)
+        self.assertGreater(raie_db(chaud, 3000.0), -40.0)
+        self.assertLess(raie_db(fort, 3000.0), -80.0)
+        # Plus de chaleur, plus d'harmonique.
+        tiede = mixdsp.warmth_block(fort, 0.25)
+        self.assertLess(raie_db(tiede, 3000.0), raie_db(chaud, 3000.0))
+        # La formule : à 0,25, k = 1,75 — la crête d'un sinus à pleine
+        # échelle tombe à 1 + 0,25·(tanh(1,75)/1,75 − 1).
+        attendu = 1.0 + 0.25 * (math.tanh(1.75) / 1.75 - 1.0)
+        self.assertAlmostEqual(float(np.max(tiede)), attendu, delta=0.002)
+
+    def test_a_zero_l_identite(self):
+        signal = bruit(0.1)
+        self.assertIs(mixdsp.warmth_block(signal, 0.0), signal)
+        self.assertIs(mixdsp.warmth_block(signal, -1.0), signal)
 
 
 if __name__ == "__main__":

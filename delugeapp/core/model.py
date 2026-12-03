@@ -79,6 +79,9 @@ PARAM_KEYS: tuple[str, ...] = (
     "portamento",
     "compressorShape",
     "sidechainCompressorShape",
+    # La pompe de l'étage d'un kit (``UNPATCHED_SIDECHAIN_VOLUME``) : le
+    # firmware ne l'écrit que si elle n'est pas au minimum.
+    "sidechainCompressorVolume",
     "oscAVolume",
     "oscAPulseWidth",
     "oscAWavetablePosition",
@@ -300,6 +303,41 @@ def _drop(el: ET.Element, name: str) -> None:
     """Supprime l'attribut ET le sous-élément de même nom."""
     el.attrib.pop(name, None)
     dxml.remove_child(el, name)
+
+
+#: Ce que porte l'``<audioCompressor>`` d'un son ou d'un kit, dans l'ordre
+#: où le firmware l'écrit (``ModControllableAudio::writeTagsToFile``) : des
+#: positions de bouton, de 0 à 2³¹. Le seuil qui compte au rendu est le
+#: réglage ``compressorThreshold`` ; ``thresh`` n'en est que la copie.
+COMPRESSOR_KEYS: tuple[str, ...] = ("attack", "release", "thresh", "ratio",
+                                    "compHPF", "compBlend")
+#: Les valeurs de la classe (``RMSFeedbackCompressor``), pour un instrument
+#: dont le fichier ne dit rien.
+COMPRESSOR_DEFAULTS: dict[str, int] = {
+    "attack": 5 << 24, "release": 5 << 24, "thresh": 0, "ratio": 64 << 24,
+    "compHPF": 0, "compBlend": 2147483647}
+
+
+def _read_compressor(el: ET.Element) -> dict[str, int]:
+    """L'``<audioCompressor>`` d'un instrument : ce que le fichier en dit,
+    rien de plus (vide s'il n'en a pas)."""
+    comp = dxml.get_child(el, "audioCompressor")
+    if comp is None:
+        return {}
+    return {key: _int(comp, key, COMPRESSOR_DEFAULTS[key])
+            for key in COMPRESSOR_KEYS if dxml.get(comp, key) is not None}
+
+
+def _write_compressor(el: ET.Element, values: dict[str, int],
+                      dialect: str) -> None:
+    """Écrit l'``<audioCompressor>`` — seulement s'il y a quelque chose à
+    dire : un instrument dont le fichier n'en a pas n'en gagne pas."""
+    if not values:
+        return
+    comp = dxml.ensure_child(el, "audioCompressor")
+    for key in COMPRESSOR_KEYS:
+        if key in values:
+            _set(comp, key, int(values[key]), dialect)
 
 
 def _params_element(el: ET.Element) -> ET.Element | None:
@@ -968,6 +1006,9 @@ class Sound:
     #: Force du coup que chaque note envoie au sidechain (``sideChainSend``,
     #: 0 : aucun) — la grosse caisse qui fait pomper les autres sons.
     side_chain_send: int = 0
+    #: L'``<audioCompressor>`` du son (:data:`COMPRESSOR_KEYS`) : ce que son
+    #: fichier en dit ; vide : les valeurs de la classe.
+    compressor: dict[str, int] = field(default_factory=dict)
     firmware: str = ""
 
     # -- accès aux paramètres -------------------------------------------
@@ -1042,6 +1083,7 @@ class Sound:
             snd.comp_sync_level = _int(comp, "syncLevel", 6)
             snd.comp_attack = _int(comp, "attack", 327244)
             snd.comp_release = _int(comp, "release", 936)
+        snd.compressor = _read_compressor(el)
 
         arp = dxml.get_child(el, "arpeggiator")
         if arp is not None:
@@ -1137,6 +1179,7 @@ class Sound:
         _set(comp, "syncLevel", self.comp_sync_level, dialect)
         _set(comp, "attack", self.comp_attack, dialect)
         _set(comp, "release", self.comp_release, dialect)
+        _write_compressor(el, self.compressor, dialect)
 
         self.write_param_element(_ensure_params_element(el), dialect)
         self.arp.to_xml(dxml.ensure_child(el, "arpeggiator"), dialect)
@@ -1593,6 +1636,25 @@ class Kit:
     params: dict[str, int] = field(default_factory=dict)
     lpf_mode: str = "24dB"
     mod_fx_type: str = "none"
+    #: L'``<audioCompressor>`` de l'étage du kit, comme :attr:`Sound.compressor`.
+    compressor: dict[str, int] = field(default_factory=dict)
+    #: Les modes de l'étage du kit (``GlobalEffectableForClip``), que le
+    #: calcul de l'écoute lit (:func:`.render.kit_stage`) : filtre
+    #: passe-haut, routage, saturation, et le réglage du mod FX que la
+    #: machine regarde pour savoir s'il tourne. Valeurs du firmware quand
+    #: le fichier n'en dit rien.
+    hpf_mode: str = ""
+    filter_route: str = ""
+    clipping_amount: int = 0
+    mod_fx_current_param: str = "feedback"
+    #: L'écho de l'étage (``<delay>``) et sa pompe (``<sidechain>``,
+    #: « compressor » avant le firmware communautaire) : hors paramètres.
+    delay_ping_pong: int = 1
+    delay_analog: int = 0
+    delay_sync_level: int = 7
+    comp_attack: int = 327244
+    comp_release: int = 936
+    comp_sync_level: int = 6
     doc: DelugeDoc | None = None
     #: Comme :attr:`SynthPreset.origin`.
     origin: str = ""
@@ -1605,6 +1667,31 @@ class Kit:
         kit.lpf_mode = _txt(el, "lpfMode", "24dB") or "24dB"
         kit.mod_fx_type = _txt(el, "modFXType", "none") or "none"
         kit.params = read_params(_params_element(el))
+        # L'égaliseur de l'étage, à plat dans les réglages du kit.
+        eq = dxml.get_child(_params_element(el), "equalizer") \
+            if _params_element(el) is not None else None
+        for key in EQ_KEYS if eq is not None else ():
+            raw = dxml.get(eq, key)
+            if raw is not None:
+                kit.params[key] = parse_fixed(raw)
+        kit.compressor = _read_compressor(el)
+        kit.hpf_mode = _txt(el, "hpfMode", "")
+        kit.filter_route = _txt(el, "filterRoute", "")
+        kit.clipping_amount = _int(el, "clippingAmount", 0)
+        kit.mod_fx_current_param = _txt(el, "modFXCurrentParam",
+                                        "feedback") or "feedback"
+        dly = dxml.get_child(el, "delay")
+        if dly is not None:
+            kit.delay_ping_pong = _int(dly, "pingPong", 1)
+            kit.delay_analog = _int(dly, "analog", 0)
+            kit.delay_sync_level = _int(dly, "syncLevel", 7)
+        pump = dxml.get_child(el, "sidechain")
+        if pump is None:
+            pump = dxml.get_child(el, "compressor")
+        if pump is not None:
+            kit.comp_attack = _int(pump, "attack", 327244)
+            kit.comp_release = _int(pump, "release", 936)
+            kit.comp_sync_level = _int(pump, "syncLevel", 6)
         sources = dxml.get_child(el, "soundSources")
         if sources is not None:
             for sub in dxml.iter_children(sources, "sound"):
@@ -1618,6 +1705,38 @@ class Kit:
         _set(el, "modFXType", self.mod_fx_type, dialect)
         if self.params:
             write_params(_ensure_params_element(el), self.params, dialect, nested=True)
+            if any(key in self.params for key in EQ_KEYS):
+                eq = dxml.ensure_child(_ensure_params_element(el), "equalizer")
+                for key in EQ_KEYS:
+                    if key in self.params:
+                        _set(eq, key, format_fixed(self.params[key]), dialect)
+        _write_compressor(el, self.compressor, dialect)
+        # Les modes de l'étage : ce que le fichier ne disait pas n'y entre
+        # que si on l'a changé.
+        for name, value, default in (
+                ("hpfMode", self.hpf_mode, ""),
+                ("filterRoute", self.filter_route, ""),
+                ("clippingAmount", self.clipping_amount, 0),
+                ("modFXCurrentParam", self.mod_fx_current_param, "feedback")):
+            if value != default or _has(el, name):
+                _set(el, name, value, dialect)
+        dly = dxml.get_child(el, "delay")
+        if dly is None and (self.delay_ping_pong, self.delay_analog,
+                            self.delay_sync_level) != (1, 0, 7):
+            # Un kit sans document dont l'écho a été réglé : sans l'élément,
+            # le morceau écrit porterait le calage d'usine.
+            dly = dxml.ensure_child(el, "delay")
+        if dly is not None:
+            _set(dly, "pingPong", self.delay_ping_pong, dialect)
+            _set(dly, "analog", self.delay_analog, dialect)
+            _set(dly, "syncLevel", self.delay_sync_level, dialect)
+        pump = dxml.get_child(el, "sidechain")
+        if pump is None:
+            pump = dxml.get_child(el, "compressor")
+        if pump is not None:
+            _set(pump, "attack", self.comp_attack, dialect)
+            _set(pump, "release", self.comp_release, dialect)
+            _set(pump, "syncLevel", self.comp_sync_level, dialect)
         sources = dxml.ensure_child(el, "soundSources")
         existing = list(dxml.iter_children(sources, "sound"))
         for i, row in enumerate(self.rows):

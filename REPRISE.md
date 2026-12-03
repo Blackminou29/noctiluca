@@ -1,6 +1,6 @@
 # Point d'étape — Noctiluca
 
-**Dernière mise à jour :** 28 novembre 2026 (le studio accompagné, chantier 3 : cinq espaces, la façade, les messages comptés, le manuel par espaces, §3 trisexagies — **non commité** ; les chantiers 1 et 2 sont commités, `01d158d`, envoi à faire par lui)
+**Dernière mise à jour :** 3 décembre 2026 (les lots de volume touchent aussi les morceaux, **en place**, comme il l'a choisi, §3 octosexagies ; chantier 4, « finir des deux côtés », **fini** : partie D, deux masterings — « Sur le Deluge » et le fichier audio, une chaîne de six modules, un assistant qui mesure et propose, l'écoute qui dit toujours laquelle on entend, avant et après à niveau égal, §3 septsexagies ; avant elle, parties A, B et C : le grand rouleau, §3 quatersexagies — les lots de volume, §3 quinsexagies — le mixage est celui du Deluge, §3 sexsexagies — **rien du chantier 4 n'est commité** ; les trois chantiers de la refonte sont commités, `01d158d` et `33802ac`, envoi à faire par lui)
 **Nom :** l'application s'appelait **Deluge Companion** jusqu'au 5 novembre 2026. Les
 paragraphes datés d'avant gardent l'ancien nom et ses chemins (`%APPDATA%/DelugeCompanion`,
 `.deluge-companion`, `DELUGE_COMPANION_CONFIG`) : c'est ce qui existait alors.
@@ -43,7 +43,11 @@ morceau d'un clic — et a **deux niveaux**, simple et avancé — voir §3 quad
 **L'atelier et le générateur vont plus loin** : un son se retouche d'un pad (plus sombre, plus sale…) et garde ce qu'on aime quand on en tire un autre ; les notes portent les conditions de la machine (probabilité, « 1 sur 2 », remplissage), entendues sur le PC selon le firmware ; un kit se compose rangée par rangée, son échantillon choisi à l'oreille ; un fichier MIDI devient un clip ; le morceau sort en WAV, mélange et pistes — voir §3 quinquinquagies.
 **Le relevé se vide** : l'automation d'un clip s'écrit et s'entend, un morceau entier joue pendant que la suite se calcule, les MP3 et FLAC arrivent sur la carte en WAV, et l'écoute porte le filtre SVF, le compresseur maître, le « tape warble » et l'arpégiateur du firmware — voir §3 sexquinquagies.
 **L'atelier devient le studio accompagné** — un écran, trois zones (le morceau toujours en vue, le plan de travail, le guide), six étapes de l'idée à la sortie ; un morceau du Deluge garde ses sons et s'écrit de la façon la plus fidèle (retouché, complété ou rebâti) ; le guide lit le morceau, relève ce qui accroche sans prendre un choix pour une faute, fait entendre ses corrections sur une copie et propose la suite. Premier de trois chantiers — voir §3 unsexagies ; le deuxième, mixer, masteriser, sortir, est en §3 duosexagies ; les deux sont commités (`01d158d`, 27 novembre).
-**L'application a cinq espaces au lieu de douze pages alignées** — Accueil, Atelier, Sons, Deluge, Réglages ; une barre du haut qui porte le lecteur de la page, le niveau de sortie et la pastille du Deluge ; des surfaces sans cadres ; l'accueil autour du parcours ; des messages qui s'accordent ; un manuel rangé par espaces. Troisième chantier, non commité — voir §3 trisexagies.
+**L'application a cinq espaces au lieu de douze pages alignées** — Accueil, Atelier, Sons, Deluge, Réglages ; une barre du haut qui porte le lecteur de la page, le niveau de sortie et la pastille du Deluge ; des surfaces sans cadres ; l'accueil autour du parcours ; des messages qui s'accordent ; un manuel rangé par espaces. Troisième chantier, commité (`33802ac`, 28 novembre) — voir §3 trisexagies.
+**Le rouleau de piano se travaille en grand** — [Agrandir] ouvre l'éditeur de clip, une fenêtre qui défile et se grossit ; une note se déplace et se rallonge en la tirant, dans les deux rouleaux. Première des quatre parties du chantier 4, « finir des deux côtés » (viennent : les lots de volume, le mixage gardé sur le Deluge, le master audio) — voir §3 quatersexagies.
+**Le mixage est celui du Deluge** — chaque bouton de la console est un réglage de l'instrument sur la machine, au cran que montre son écran ; l'écoute le rend par le calcul du firmware, [Reporter le mixage sur le Deluge] l'écrit ; « Sur le Deluge » règle le compresseur maître et la réverbération du morceau. Troisième partie du chantier 4 — voir §3 sexsexagies.
+**Le volume se règle par lots** — [Volume par lots…] décale d'un coup le volume des presets ou des kits que la liste montre, leurs écarts gardés ; le plan est montré avant, seul le volume change dans le fichier, et [Annuler le dernier lot] remet tout. Deuxième partie du chantier 4 — voir §3 quinsexagies. Depuis le 3 décembre, les **morceaux** aussi, **en place**, comme il l'a choisi : la page Morceaux a son [Volume par lots…] (pistes de synthé, pistes de kit), la seule commande qui réécrit un morceau — voir §3 octosexagies.
+**Deux masterings : le Deluge et le fichier audio** — à l'étape Masteriser, « Sur le Deluge » règle ce que la machine porte, « Fichier audio » une chaîne de six modules (nettoyer, égaliser, la dynamique à trois bandes et la colle, la chaleur, la largeur, le niveau) qui n'existe que dans le fichier exporté ; un assistant mesure l'entrée de la chaîne et propose chaque module, ou toute la chaîne à trois forces ; [Avec] et [Tel quel] se comparent à niveau égal ; « À l'écoute : Deluge | Fichier » dit toujours laquelle on entend ; le guide a sept points. Quatrième et dernière partie du chantier 4 — voir §3 septsexagies.
 **Objet :** ce qui a été construit, ce qui a été mesuré, et ce qu'il faut savoir avant
 de modifier quoi que ce soit.
 
@@ -336,6 +340,564 @@ signaux, et `Page.run()` pour les travaux longs.
 > `TypeError` au moment de sauvegarder — il était présent dans trois pages à la fois.
 
 ---
+
+## 3 octosexagies. Les lots de volume touchent aussi les morceaux, en place (3 décembre 2026)
+
+**Le but** : la question laissée par la partie B (§3 quinsexagies) — régler les pistes des
+morceaux en place, ou en versions neuves numérotées à côté. Sa réponse, le 3 décembre :
+« je choisis la méthode En place ». Plan :
+`docs/superpowers/plans/2026-12-03-lots-morceaux-en-place.md` ; registre : celui de la partie
+B, lignes « Suite (3 décembre) ». **Rien n'est commité.**
+
+### Ce qui a changé pour lui
+
+La page Morceaux a, au niveau avancé, [Volume par lots…] : la même fenêtre que pour les presets,
+avec deux réglages — les pistes de synthé, les pistes de kit —, sur les morceaux que la liste
+montre ou les lignes choisies. Le morceau est récrit **en place** : seuls ses volumes de piste
+changent, dans chaque clip qui joue l'instrument (`soundParams`, `kitParams`) ; le volume du
+morceau entier, celui des rangées d'un kit et un volume automatisé ne bougent pas.
+[Annuler le dernier lot] le remet à l'octet.
+
+### Pourquoi l'exception tient
+
+**C'est la seule réécriture d'un morceau que fait l'application.** La règle (« un morceau n'est
+jamais réécrit ») vient de ce qu'un aller-retour lecture/écriture par le modèle n'est pas prouvé
+stable à l'octet. Le lot n'en fait pas : dix caractères pour dix dans le texte, la preuve
+qu'aucun autre octet ne change et que le texte récrit se relève pareil (`batch.verify`),
+l'original gardé hors de la carte. Écrit dans `core/batch.py`, la page, la SPEC (§4.62, §5.44)
+et les deux manuels.
+
+### Ce que les mesures ont montré
+
+Sur une vraie copie de ses 56 morceaux (`c4b_verifie_carte.py`, jamais dans la copie
+fantôme) : −3 dB, +12 dB (49 morceaux butent au maximum, 5 y sont déjà), cran 25 — chaque
+morceau récrit en 1,2 à 1,4 s pour les 56, **seules les places des volumes changent**, le
+modèle (`Song.load` et le lecteur XML) relit chacun aux valeurs voulues, et chaque annulation
+rend l'empreinte d'origine des 56. Copie fantôme intacte, aucune faute. Ses 56 morceaux n'ont
+ni attribut `volume` en double ni forme d'avant le firmware 2.0 (`<tracks>`) — deux cas que le
+relecteur n'avait pas pu trancher.
+
+### Ce que la relecture a trouvé
+
+Le relecteur neuf (lecture seule, comparé au code du firmware) : **le cœur tient** — le relevé
+d'un morceau suit le firmware (`instrument_clip.cpp`, `note_row.cpp`, `kit.cpp`), la preuve ne
+laisse rien passer. Les défauts étaient autour, tous corrigés avec un essai vu rouge :
+
+* **Après un lot, rien ne partait vers le Deluge** — la fenêtre n'était pas prévenue (pour les
+  presets et les kits non plus, depuis la partie B) : la page émet maintenant `cardModified`.
+* **Un lot ou une annulation pendant une synchronisation** pouvait laisser la carte et la copie
+  de travail différentes sans le dire : ils attendent qu'elle ait fini.
+* **« Donner le même cran » réglait toujours les deux natures de piste** : « tel quel » au bas
+  du champ, le départ des deux réglages d'un morceau.
+* **Un seul morceau choisi n'est pas un choix** (la règle de la partie B), et le lot partait sur
+  toute la liste sans rien demander : récrire des morceaux pose une question, « non » par
+  défaut, qui dit combien.
+* Et deux mineurs, l'effet le valant : le ménage garde dix lots **de chaque nature** (des lots
+  de presets chassaient l'original d'un morceau) ; la question d'annulation dit ce qu'elle
+  remet.
+
+Mutations : `mutations_c4b_t8.py`, 12, toutes tuées. Laissé (`ameliorations.md`) : un clip au
+volume automatisé laissé dans une piste réglée, un brouillon ouvert avant le lot.
+
+### Deux améliorations à la suite (« Continuer les améliorations »)
+
+* **Le champ des décibels d'un lot dit son signe** (« +2,0 dB ») — laissé par la partie B.
+* **Le plan de l'export dit qu'une proposition de l'assistant en attente n'est pas dans le
+  fichier** — [Garder] la pose d'abord ; laissé par la partie D.
+
+Chacune avec son essai vu rouge et sa mutation tuée.
+
+### Ce qui reste
+
+* **Sur la machine** : un morceau réglé, chargé sur le Deluge — `ameliorations.md` §5 dit
+  comment, et de commencer par un morceau dont il a une sauvegarde.
+* Les autres points laissés par la partie B (`ameliorations.md` §3.6) attendent son avis.
+
+---
+
+## 3 septsexagies. Finir des deux côtés, partie D : deux masterings, le Deluge et le fichier audio (28 novembre – 2 décembre 2026)
+
+**Le but** : sa demande du 28 novembre — « améliorer la partie mastering pour mieux aider et
+guider l'utilisateur avec un outil puissant » —, précisée le même jour : « séparer ce qui va
+rester sur le morceau dans le Deluge et le mastering de la piste audio avant export […] peut-être
+faire deux types de mastering différents (un très puissant pour l'export audio et un autre plus
+limité pour le Deluge) ». Quatrième et dernière partie du chantier 4 (§3 quatersexagies pour le
+cadre). Conception : `docs/superpowers/specs/2026-11-28-chantier-4-finir-des-deux-cotes-design.md`,
+§8 ; plan : `docs/superpowers/plans/2026-11-28-chantier-4d-master-audio.md` (onze tâches) ;
+registre : `.superpowers/sdd/2026-11-28-chantier-4d-master-audio/progress.md` ; décisions :
+`docs/superpowers/decisions/2026-11-28-chantier-4-decisions.md`. **Rien n'est commité.**
+
+### Ce qui a changé pour lui
+
+L'étape Masteriser a **deux volets**. **Sur le Deluge** : ce que la machine porte — la colle et la
+réverbération du morceau (partie C) —, la crête de sa sortie sur le morceau entier, l'équilibre ;
+ces réglages partent avec le morceau. **Fichier audio** : une chaîne de six modules qui n'existe
+que dans le fichier exporté — nettoyer (passe-haut, grave mono), égaliser (deux plateaux, deux
+cloches), la dynamique (trois bandes et la colle), la chaleur, la largeur, le niveau (le
+limiteur et son plafond). Chaque module a sa marque d'état, la ligne de l'assistant (ce qu'il
+mesure, ce qu'il propose, pourquoi), [Écouter] et [Garder]. [Proposer un mastering] remplit toute
+la chaîne à trois forces ; [Avec] et [Tel quel] se comparent **à niveau égal**. « À l'écoute :
+Deluge | Fichier » dit toujours laquelle on entend, aux étapes Mixer, Masteriser et Sortir ; en
+avancé, [Mono] et [Petit haut-parleur] pour l'oreille seule. Le guide a sept points (la sortie du
+Deluge, puis six pour le fichier). Le plan du morceau écrit dit qu'il ne contient pas le master
+audio ; celui du fichier, ce qu'il contient. Un brouillon d'avant garde son son : son ton, sa
+colle, sa largeur, son niveau poussé et son plafond passent dans la chaîne.
+
+### Ce que les mesures ont montré
+
+* **La part du continu** se mesure en énergie : Parseval corrigé, son brouillon donne 12,7 % de
+  continu, la mesure 13,0 %. Les parts sous une fréquence se lisent par des Butterworth d'ordre 8
+  complémentaires en puissance (à l'ordre 4, une basse à 80 Hz laissait 4 % au-dessus de 120 Hz).
+* **La cloche du bas-médium**, large (Q 0,7), retire moins que son gain : l'égaliseur restait « à
+  voir » après sa propre proposition sur 30 compositions — il est réglé quand il tient la bosse
+  au moins comme la proposition.
+* **Le banc** (66 compositions, ses 11 morceaux de plus de 30 s) : aucun morceau dégradé par
+  « équilibré » ; le grave rentre dans sa tolérance 49 fois sur 49 et 6 sur 6, le niveau 59 sur
+  59 et 11 sur 11, la couleur 13 sur 19 et 3 sur 4 (les genres sombres ou brillants de nature
+  restent rapprochés, pas ramenés). Son brouillon, du neutre (−20,9 LUFS, −2,3 dBTP), finit à
+  −18,1 LUFS pour −18, −1,1 dBTP, les sept points réglés.
+* **Le temps réel** : la chaîne, tous modules ouverts, 0,94 ms par tranche de 46 ms (médiane,
+  le 2 décembre) ; après la relecture, mesurée en alternance avec l'ancien code, rien ne change
+  sauf l'écoute « deluge », où la chaîne tourne aussi (0,7 → 2,8 ms un jour de machine chargée).
+  La mesure d'un morceau passe de 3,0 à 5,2 s avec l'entrée ; l'export de son brouillon de
+  176 s, 23 à 27 s (l'export ne mesure plus l'entrée : deux secondes de moins).
+
+### Ce qui a été construit
+
+Le contrat est en SPEC §4.64 (le cœur) et §5.46 (l'interface) : `AudioMaster` dans `Master`, la
+chaîne dans le moteur (`_chain`, `_run_chain`, `_ChainState`), les blocs de `mixdsp` (nettoyer,
+grave mono, égaliseur à quatre bandes, coupure en trois bandes, chaleur, petit haut-parleur),
+`InputMeasure` et `_InputMeter`, `Integrator.section_levels`, l'assistant
+(`core/mastering.py`, neuf), les sept points du guide, `atelier.file_contents`, les vues neuves
+(`ui/widgets/mastering.py` : `AudioMasterPane`, `LevelTimeline`, `GainReduction`,
+`CorrelationMeter`), l'étape récrite ; l'ancien volet de la sortie (`MasterPane`) est retiré.
+
+### Ce que la relecture a trouvé
+
+Le relecteur neuf (lecture seule, sur toute la partie) a trouvé que **le cœur tenait** — la
+conversion des brouillons, le temps réel, l'assistant devant l'inattendu — mais **pas la
+comparaison** : un critique et huit importants, tous corrigés avec un essai vu rouge.
+
+* **Le rattrapage du niveau égal restait appliqué partout** : à l'écoute « Deluge » (+6,9 dB sur
+  la sortie de la machine, écrêtée), aux autres étapes, sous une carte du guide, sur un autre
+  morceau. Il ne vaut plus que dans la comparaison, et **le plus fort des deux est baissé** —
+  monté, « tel quel » sortait à +4,6 dBFS, aucun limiteur ne suivant.
+* **Le niveau de la proposition n'était jamais remesuré** ; la barre disait [Avec] après l'arrêt ;
+  une proposition survivait à un autre morceau ; [Garder] d'un module reposait toute la chaîne
+  d'avant ; changer de force ne changeait que le nom ; les écoutes de contrôle restaient actives
+  hors de l'étape, sans rien qui le dise ; une autre destination gardait le niveau à pousser de
+  l'ancienne.
+* **Une section à l'écoute réglait sa colle et sa dynamique contre elle-même**, l'export contre
+  le morceau entier : le moteur reçoit maintenant le niveau fort de chaque piste sur le morceau
+  entier, de la mesure.
+* **Les bascules claquaient** : un niveau poussé, un passe-haut, une colle qui changeaient d'un
+  coup, un plafond neuf qui rendait 5 ms de silence. Toute la chaîne fond maintenant d'un
+  réglage à l'autre à l'heure du limiteur ; l'écoute « Deluge » est retardée comme lui ; la
+  sortie du Deluge et la chaîne tournent toujours.
+* Et des mineurs, corrigés quand l'effet le valait : les réglages de l'écoute sous un seul
+  verrou, les plateaux de la proposition cherchés sans le haut-médium qu'elle remet à zéro,
+  l'export qui ne mesure plus l'entrée (deux secondes), « tel que vous l'entendez ici » devenu
+  « tel que l'écoute « Fichier » le fait entendre ».
+* **Les mutations** : les 30 de la relecture, toutes tuées (une passait d'abord : un essai neuf
+  l'a tuée) ; les huit campagnes de la partie D rejouées, 164 sur 165 — la survivante protégeait
+  du code mort (`AudioMaster.tone`), retiré. Les campagnes d'avant que la partie D a périmées :
+  136 mutations, triées par trois agents `mutations` (Sonnet, lecture seule) — 42 retirées, 94
+  remises dans `mutations_c4d_remises.py`, toutes tuées ; 27 sélecteurs morts (des essais
+  renommés) remis sur leurs successeurs, et leurs campagnes rejouées : cinq survivantes, d'avant
+  la partie D — deux équivalentes retirées (le moteur ne lit plus `source`), trois tuées par des
+  essais resserrés.
+* **Les essais à la clôture** (3 décembre) : pytest cœur 1 762 réussis, 1 sauté ; interface
+  1 200 réussis ; unittest 2 963, OK, 1 sauté.
+
+### Ce qui reste
+
+* **L'oreille** : rien de cette partie n'a été entendu par lui. `ameliorations.md` §5 dit quoi
+  écouter.
+* `ameliorations.md` §3.6 : la chaleur sans suréchantillonnage, les couleurs que « équilibré »
+  rapproche sans ramener, le niveau d'une proposition estimé avant le calcul, l'export pendant
+  [Avec].
+* Le chantier 4 est fini : à lui de le regarder, de dire s'il le veut commité, et d'envoyer.
+
+## 3 sexsexagies. Finir des deux côtés, partie C : le mixage est celui du Deluge (28 novembre – 2 décembre 2026)
+
+**Le but** : sa demande du 28 novembre — « lorsqu'on réexporte le morceau dans le Deluge après
+le traitement de mixage et mastering, ces traitements [doivent être] retenus sur le Deluge » —,
+précisée le même jour : « séparer ce qui va rester sur le morceau dans le Deluge et le mastering
+de la piste audio ». Troisième des quatre parties du chantier 4 (§3 quatersexagies pour le
+cadre). Conception : `docs/superpowers/specs/2026-11-28-chantier-4-finir-des-deux-cotes-design.md`,
+§7 ; plan : `docs/superpowers/plans/2026-11-28-chantier-4c-mixage-du-deluge.md` (treize tâches) ;
+registre : `.superpowers/sdd/2026-11-28-chantier-4c-mixage-du-deluge/progress.md` ; décisions :
+`docs/superpowers/decisions/2026-11-28-chantier-4-decisions.md`. **Rien n'est commité.**
+
+### Ce qui a changé pour lui
+
+La console ne règle plus un studio de l'ordinateur posé sur des pistes déjà calculées : **chaque
+bouton est un réglage de l'instrument sur la machine**, au cran que montre l'écran du Deluge —
+passe-haut, grave et aigu, compression, pompe, envoi vers la réverbération, écho ; en avancé les
+fréquences de l'égaliseur, le taux, l'attaque et la relâche, le temps de l'écho. L'écoute les
+rend par le calcul du firmware ; [Reporter le mixage sur le Deluge] les écrit dans le morceau.
+À l'étape Masteriser, « Sur le Deluge » règle le compresseur maître (la colle) et la
+réverbération du morceau. Ce qui reste sur l'ordinateur — la couleur, le ton, la colle, la
+largeur, le niveau et le limiteur de la sortie — est le **master audio**, la partie D.
+
+### Ce que sa carte, le firmware et les mesures ont montré
+
+* **Rien sur sa carte ne règle le compresseur d'un son ni l'étage d'un kit** (copie fantôme,
+  `c4c_mesure_etage_kit.py`) : `compressorThreshold` toujours à 0 ; ses 44 kits et les 79
+  `kitParams` de ses morceaux au neutre sauf le volume. Ces deux étages sont portés d'après le
+  firmware `v1.3.0` (lu par `git show`, contre-lu par trois lecteurs indépendants), sans mesure
+  possible — à entendre sur la machine (`ameliorations.md` §5).
+* **40 de ses 56 morceaux n'ont pas d'attribut `model`** : la machine les joue en Freeverb.
+  L'écoute les jouait en Mutable ; elle suit maintenant le firmware, et un morceau écrit porte
+  `model="0"`.
+* **La réverbération du morceau pompe avec le son qui lui envoie le plus**
+  (`updateReverbParams`) : régler un envoi ou une pompe change le retour de toutes les pistes.
+* **Un envoi de réverbération** recalcule sa boucle de 8 mesures en 0,17 s : le cache garde les
+  voix (second étage) et ne refait que les effets ; sans lui, 0,24 s. Le premier rendu prend
+  2,8 s.
+* **Au morceau entier, un envoi refait toutes les pistes** (Cool1 4 : 4,6 s, plus que le
+  premier rendu, 3,7 s) : il change l'élection de la pompe de la réverbération, et le morceau
+  entier ne garde pas les voix. Un passe-haut : 1,15 s. L'attente est dite.
+* **La pompe du Deluge creuse fort mais brièvement** : sur la basse du projet d'essai, la pompe
+  à 45 retire 0,12 dB au niveau lu (2 % du niveau sur le coup, revenu en 250 ms). Le guide lit
+  quand même le niveau d'une piste **avant** sa pompe (décision 107 du chantier 2), en la
+  rendant une seconde fois sans elle.
+* **Le guide proposait des pompes qui ne faisaient rien** quand la batterie n'avait pas de kit
+  (142 sur le banc sans carte) : il n'en propose plus là. Avec ses kits, 22 propositions ne
+  rangent pas leur constat du premier coup (la pompe sature : `ameliorations.md`).
+* **L'écoute d'une note** arrondit maintenant son départ et sa longueur au tic du morceau écrit
+  (1,1 dB d'écart sinon : la longueur entre dans la graine du hasard d'une voix) ; ses 56
+  morceaux sont en magnitude 1 ou 2, où cet arrondi est exact.
+
+### Ce qui a été construit
+
+Le contrat est en SPEC §4.63 (le cœur) et §5.45 (l'interface) : `core/strip.py`,
+`core/songmaster.py` (neufs) ; le compresseur d'un instrument (`dsp`), l'étage d'un kit, la
+pompe de la réverbération et le cache à deux étages (`render`) ; la console du moteur réduite au
+niveau, à la place et à la sortie (`mixer`) ; le studio d'avant retiré de `mixdsp` ; le guide en
+crans de la machine ; l'écriture qui reporte tout ; la conversion des brouillons d'avant ;
+`CacheView`, `unpumped_tracks`, `measure_mix`.
+
+### Ce que la relecture et le nettoyage ont trouvé
+
+* **Les classes de réglages acceptaient n'importe quel attribut** : vingt-trois essais réglaient
+  encore des champs du studio disparu (`.reverb = 0,3`, `.low_cut`…) et passaient sans rien
+  vérifier. Elles refusent maintenant tout ce qui n'est pas un de leurs champs ; les brouillons
+  d'avant se relisent toujours (pickle passe par `__dict__`).
+* **Le relecteur neuf** (lecture seule, sur tout le diff de la partie) a trouvé trois défauts
+  importants, tous corrigés avec un essai vu rouge : au morceau entier, un réglage de la machine
+  ne s'entendait pas et rien ne le disait ; une pompe que le son porte armait une grosse caisse
+  que la machine n'arme jamais (un morceau de la carte non touché sonnait autrement) ; la mesure
+  du guide et la boucle se chassaient du cache, et chaque bouton refaisait toutes les voix des
+  deux. Et des mineurs, corrigés quand l'effet le valait : une piste MIDI entendait les réglages
+  d'un brouillon converti, le temps d'écho d'un kit neuf ne s'écrivait pas, un synthé sans preset
+  s'écrivait avec une autre graine que celle de l'écoute (défaut plus ancien que la partie).
+* **Les mutations** : 19 pour la relecture et le nettoyage, toutes tuées ; les mutations des
+  campagnes d'avant que le nettoyage a périmées ont été triées — retirées avec leur essai quand
+  le comportement est parti, remises sur le code d'aujourd'hui sinon.
+
+### Ce qui reste
+
+* **L'oreille, et la machine** : rien de cette partie n'a été entendu par lui. `ameliorations.md`
+  §5 dit quoi écouter, et comment le comparer au Deluge.
+* La partie D, le master audio, suit.
+
+## 3 quinsexagies. Finir des deux côtés, partie B : les lots de volume (28 novembre 2026)
+
+**Le but** : la demande d'un utilisateur, transmise par lui le 28 novembre — « une fonction
+permettant d'effectuer des opérations par lots, par exemple pour ajuster le volume des synthés
+et des kits sur tous les programmes (via un filtre ou autre) […] on règle le volume une bonne
+fois pour toutes, et comme tout le reste suit proportionnellement, on évite d'avoir à tout
+modifier manuellement ». Deuxième des quatre parties du chantier 4 (§3 quatersexagies pour le
+cadre). Plan : `docs/superpowers/plans/2026-11-28-chantier-4b-lots.md` (six tâches) ;
+registre : `.superpowers/sdd/2026-11-28-chantier-4b-lots/progress.md` ; décisions :
+`docs/superpowers/decisions/2026-11-28-chantier-4-decisions.md`. **Rien n'est commité.**
+
+### Ce que la carte, le firmware et les essais ont montré
+
+* **Le niveau suit le carré du cran** (firmware de sa machine, `getFinalParameterValueVolume`,
+  la même loi pour un son, un kit et le morceau) : décaler de *d* décibels, c'est multiplier
+  le cran par 10^(*d*/40). −6 dB ramènent un cran 40 à 28 ; −12 dB le divisent par deux.
+* **Mes premiers chiffres étaient faux.** Tirés d'une recherche dans le texte, ils comptaient
+  les rangées des kits : « 117 presets et 21 kits au cran 50 ». Le relevé du cœur, recoupé par
+  le lecteur de l'application sur ses 1 012 fichiers : **103 presets au cran 50, aucun kit** ;
+  crans 13,3 à 50 pour les presets, 22,7 à 43,4 pour les kits. Monter toute la bibliothèque
+  écrase donc les écarts de 103 sons — l'aperçu le dit (« butent au maximum »), le manuel
+  conseille de baisser plutôt que de monter.
+* **Le volume s'écrit de deux façons** : en attribut (741 presets) ou en élément (171, écrits
+  avant la 3.0) ; toujours `0x` + 8 chiffres hexadécimaux. Quatre fichiers de sa carte ne
+  sont pas de l'UTF-8 valide : le lot travaille sur les **octets**.
+* **La conception contredisait une règle de l'application.** Elle mettait les morceaux dans
+  le lot ; « un morceau n'est jamais réécrit » (SPEC §0, manuel) l'interdit. Vu en écrivant
+  le manuel, une fois le code fait : les morceaux sont retirés de l'écriture, et la question
+  lui est posée (`ameliorations.md` §3.6).
+* **Ce qu'une coupure en plein lot aurait laissé** (relecture) : la ligne de journal
+  s'écrivait *après* le fichier — un fichier récrit sans ligne n'avait plus de retour — et le
+  journal se récrivait en place — coupé au milieu, il devenait illisible et tout le lot
+  perdait son retour. La ligne précède maintenant l'écriture, et le journal s'écrit à côté
+  puis remplace l'ancien.
+* **Une annulation arrêtée marquait le lot « annulé »** dès le premier fichier remis : le
+  reste ne pouvait plus revenir par l'application. Elle se reprend maintenant.
+* **Ma relecture n'avait pas tout vu** : trois relecteurs indépendants, chacun contredit par
+  un autre (le soir du 28, quand il a activé le travail à plusieurs agents), ont trouvé neuf
+  défauts réels de plus — une remise qui échoue marquait quand même le lot « annulé » ; un
+  dernier lot dont plus rien ne peut revenir cachait pour toujours ceux d'avant ; annuler
+  sur une autre carte refermait le lot sans rien remettre ; **une horloge qui recule faisait
+  effacer par le ménage le lot qu'on venait d'écrire** ; un morceau relevé comme un preset
+  donnait un volume ; Entrée dans un champ cliquait [Annuler le dernier lot] ; une erreur en
+  plein lot ne disait rien. Tous corrigés, essai rouge d'abord (SPEC §4.62, « Quand un lot
+  se referme » et suivants).
+* **Un fichier récrit qu'on ne pouvait pas relire** passait pour une écriture ratée : sa copie
+  gardée était effacée, alors qu'il avait changé. L'original est remis.
+* **L'aperçu de toute sa bibliothèque mettait 34 secondes à se refaire** après un seul cran
+  du réglage (mesure de clôture, `c4b_mesures.py`) : les colonnes « à la largeur du
+  contenu » se remesuraient à chaque case écrite. Mes essais, à trois lignes, ne pouvaient
+  pas le voir. Largeur fixe, mesurée une fois le tableau rempli : 30 ms.
+* **L'écoute d'un kit entier ramène sa crête sous la saturation** (`render.render_kit`) : un
+  écart de volume ne s'y entend pas toujours. La vérification se fait sur le gain du kit
+  (`render.kit_gain` : −3,00 dB), et le manuel prévient.
+
+### Ce qui a été construit
+
+Le contrat est en SPEC §4.62 (le cœur) et §5.44 (la fenêtre, le parcours, les pages).
+
+* **[Volume par lots…]**, pages Presets et Kits, au niveau avancé : règle d'un coup le volume
+  de ce que la liste montre sous sa recherche et sa catégorie — ou des lignes choisies.
+  [Décaler le volume] (−12 à +12 dB : les sons gardent leurs écarts) ou [Donner le même
+  cran] (0 à 50).
+* **Le plan est montré avant d'écrire** : fichier par fichier, le cran d'avant et d'après,
+  ce qui bute, ce qui est laissé (volume automatisé, fichier illisible). [Appliquer] ne
+  s'allume que s'il y a quelque chose à écrire.
+* **Seul le volume change** (`core/batch.py`) : les dix caractères de sa valeur sont
+  remplacés dans le texte du fichier, après la preuve à l'octet que rien d'autre ne diffère ;
+  le fichier est relu. L'original de chacun est gardé **hors de la carte**
+  (`<configuration>/lots/<date>/fichiers/`), dix lots durant. Pas de `.bak`.
+* **[Annuler le dernier lot]** remet les originaux — octets et date — sauf les fichiers
+  changés depuis. L'écriture et l'annulation ont une barre de progression et son [Annuler].
+* **Les morceaux** : relevés, prévus, montrés (essayé sur ses 56 morceaux) — jamais écrits.
+* Le manuel (deux langues) : « Le volume par lots », « Le volume des kits, par lots », « Ce
+  qui écrit sur la carte », le dossier `lots`.
+
+### Ce qu'il faut savoir avant d'y toucher
+
+* **Trois temps séparés** : `survey` (lire, à l'octet), `plan` (pur calcul — c'est lui que la
+  fenêtre refait à chaque réglage), `apply` (écrire). Un réglage par lots de plus (un
+  panoramique, un envoi) = un porteur de plus dans `_holder`, une loi de plus à côté de
+  `_shift` ; le reste ne change pas.
+* **L'ordre d'une écriture ne se change pas** : relire et comparer à l'aperçu → prouver →
+  garder l'original, relu → **la ligne de journal** → écrire à côté et remplacer → relire.
+  Chaque étape qui échoue défait les précédentes ; un original qu'on n'a pas pu remettre va
+  dans `lots/a-remettre/`, que rien n'efface.
+* **`undo` passe sans un mot un fichier déjà tel qu'avant le lot** : c'est ce qui rend sans
+  danger une ligne de journal en trop (coupure, écriture ratée) et une annulation reprise.
+* **`apply` refuse un morceau** (`PermissionError`). L'ouvrir est une décision à lui, pas un
+  correctif : l'instantané `c4b-avec-morceaux` tient la version qui les écrivait.
+* **Le dossier des lots se lit à l'appel** (`batchrun.store()`), jamais à l'import : la
+  configuration est détournée sous les essais.
+* **Mes essais d'écriture se font sur une vraie copie** (`c4b_verifie_carte.py` :
+  `shutil.copyfile` dans le scratchpad). La copie fantôme (`ombre`) est faite de liens
+  physiques vers ses fichiers : y écrire, c'est écrire chez lui.
+* **L'essai d'un arrêt en chemin** (`_arret_au_premier_fichier`) fait attendre le travail de
+  fond après son premier fichier, le temps de cliquer le [Annuler] de la boîte de
+  progression : c'est le seul doublage, et il ne remplace que l'attente.
+* **Une fenêtre qui liste des fichiers se mesure sur sa carte**, pas sur trois lignes :
+  `c4b_mesures.py` (relevé, plan, fenêtre bâtie, aperçu refait) ; un essai tient l'aperçu de
+  900 presets sous deux secondes.
+* **Une colonne de tableau « à la largeur du contenu » se remesure à chaque case écrite** :
+  dans un tableau qu'on remplit en boucle, lui donner une largeur fixe et la mesurer à la
+  fin.
+* **Le firmware de sa machine se lit en `v1.3.0`** (`git -C C:/Users/sebas/dfw/DelugeFirmware
+  show v1.3.0:src/deluge/…`) : l'arbre de travail de ce dossier est sur la branche de la
+  proposition #5276, basée sur `main`. La loi du volume, lue d'abord dans l'arbre de travail,
+  est revérifiée en `v1.3.0` : identique.
+
+### Vérifié
+
+* Suite entière, dans l'arbre réel, après la relecture : **2 795 réussis, 1 ignoré** sous
+  pytest (14 min 07 s) ; **2 796 lancés, OK (1 ignoré)** sous unittest (16 min 28 s). Le test
+  ignoré est celui du port MIDI réel, comme avant.
+* **261 mutations** en cinq fichiers (`.superpowers/outils/mutations_c4b_t*.py` : la loi et le
+  relevé 40, le plan et l'écriture 73, la fenêtre 66, le parcours et les pages 59, la
+  relecture 23), campagne entière rejouée à la clôture : toutes font échouer leur essai. La
+  restructuration de l'écriture en avait périmé 17 du fichier de la tâche 2 : neuf remises
+  sur le code d'aujourd'hui, huit remplacées par celles de la relecture.
+* **Sur une vraie copie de ses 912 presets et de ses 44 kits** (`c4b_verifie_carte.py`,
+  refait après la relecture) : −3 dB, +12 dB et le cran 25, écrits puis annulés — aucun octet
+  changé hors des places des volumes, le modèle relit les valeurs voulues, le rendu baisse
+  de 3,00 dB (2,99 pour un son), l'annulation rend chaque fichier octet pour octet ; ses
+  56 morceaux sont refusés ; la copie fantôme est intacte. Écrire 912 presets : 7 à 9 s.
+* **Mesuré** (`c4b_mesures.py`, ses fichiers lus seulement, au meilleur) : relevé de
+  912 presets 0,35 s ; plan 1 ms ; fenêtre bâtie et montrée sur 912 lignes 38 ms ; aperçu
+  refait après un réglage 30 ms (34 s avant le correctif) ; changement de façon 57 ms.
+* **Les écrans** : douze configurations, les douze pages et les six étapes, rendues avec
+  `33802ac` exporté puis avec la copie de travail : aucun constat nouveau ni disparu ; les
+  pages Presets et Kits changent au niveau avancé (le bouton), et rien d'autre — deux écrans
+  du niveau simple ne diffèrent que par le texte qui défile, une barre de progression et
+  l'espace libre du disque. La fenêtre rendue à part (820 et 620 px ; un écart, un cran, des
+  lignes choisies ; deux langues), regardée.
+
+### Ce qui attend la machine, ou lui
+
+* **Les morceaux** : les écrire en place avec la même preuve, ou en versions neuves
+  numérotées — sa décision (`ameliorations.md` §3.6).
+* **Essayer sur sa copie de travail** : un lot de −6 dB sur quelques presets, la
+  synchronisation, le cran lu sur la machine, puis [Annuler le dernier lot]
+  (`ameliorations.md` §5). Mes essais n'ont rien écrit chez lui.
+* **Une relecture par un regard neuf**, s'il la veut avant de commiter : celle de cette
+  partie est de moi (pas de sous-agent sans sa demande).
+* **Laissé** : le signe + dans le champ des décibels ; l'écoute d'un kit qui masque un écart
+  de volume ; d'autres réglages par lots que le volume.
+* **Les parties C et D** du chantier.
+
+## 3 quatersexagies. Finir des deux côtés, partie A : le grand rouleau (28 novembre 2026)
+
+**Le but** : sa demande du 28 novembre, en quatre points — « en mode édition avancée, la vue
+piano roll est trop petite pour être exploitable » (il propose « un pop-up […] scrollable ») ;
+que le mixage et le mastering faits dans l'atelier **restent** dans le morceau réexporté sur
+le Deluge ; un mastering qui guide mieux, avec un outil puissant ; et, demande d'un
+utilisateur, des **opérations par lots** sur le volume des presets et des kits. Sa précision :
+séparer ce qui reste sur le Deluge du mastering du fichier audio — deux masterings. Il a dit
+« commit avant de répondre à ma nouvelle demande puis commence le nouveau chantier » : le
+chantier 3 est commité (`33802ac`, envoi à faire par lui, comme `01d158d`) ; le mandat de la
+refonte tient — décider à sa place, ne pas s'arrêter, **commits à sa demande**.
+
+Conception : `docs/superpowers/specs/2026-11-28-chantier-4-finir-des-deux-cotes-design.md`
+(quatorze décisions prises pour lui, §12). **Quatre parties**, un plan et un registre
+chacune, dans l'ordre : **A** le grand rouleau (ce paragraphe), **B** les lots, **C** le
+mixage est celui du Deluge, **D** le master audio. Plan de la partie A :
+`docs/superpowers/plans/2026-11-28-chantier-4a-grand-rouleau.md` (sept tâches) ; registre :
+`.superpowers/sdd/2026-11-28-chantier-4a-grand-rouleau/progress.md` ; les décisions, pour
+qu'il les lise : `docs/superpowers/decisions/2026-11-28-chantier-4-decisions.md`. **Rien
+n'est commité.** Je ne peux ni voir l'écran ni écouter : les écrans sont regardés en image,
+les gestes éprouvés par des essais qui cliquent.
+
+### Ce que l'écran, le code et les essais ont montré
+
+* **Sur sa capture** (niveau avancé) : le rouleau loge ses hauteurs dans la hauteur du
+  panneau — 8 à 10 px par note —, sans défilement ni grossissement, et une note ne se
+  déplaçait pas : il fallait la retirer et la reposer.
+* **Un bord de six pixels prenait la note par le milieu** : à 9 px le pas (quatre mesures
+  dans une fenêtre de 1 000 px), tirer une croche par son second pas la rallongeait au lieu
+  de la déplacer — vu par l'essai de la page. Le bord fait un tiers de case au plus.
+* **Compter les gestes en cases ne suffit pas** (relecture) : au bord d'une case, deux pixels
+  de tremblement en changeaient — la note cliquée avançait d'un pas au lieu de se retirer,
+  la note posée durait deux pas (c'était déjà vrai avant ce chantier), une barre de force
+  effleurée changeait de valeur. Tant que la souris n'a pas parcouru quatre pixels, c'est un
+  clic. Et un clic un peu long sur une note proche du bord de l'éditeur faisait défiler la
+  vue, la note partant avec.
+* **Dans l'éditeur, Espace actionnait le bouton qu'on venait de cliquer** (relecture) : un
+  bouton cliqué garde le clavier ; après [En boucle], Espace éteignait la boucle au lieu
+  d'écouter, après le pinceau il ouvrait sa liste. L'essai envoyait la touche à la fenêtre,
+  pas à la pièce qui tenait le clavier : il passait. Espace est maintenant un raccourci de la
+  fenêtre.
+* **En anglais, « VELOCITY » perdait sa première lettre** dans la colonne du clavier — depuis
+  le chantier 1, dans le rouleau de l'atelier aussi : vu en image. Le mot se resserre puis
+  rapetisse jusqu'à tenir (`fit_font`).
+* **L'essai des explications ne visitait que les douze pages** : les treize explications de
+  l'éditeur de clip passaient pour des fantômes. Il visite aussi les fenêtres à part, et
+  refuse un bloc d'explications qu'il ne visite pas.
+* **Une comparaison d'écrans ne vaut que sur une machine au repos** : la première revue,
+  lancée pendant que des essais tournaient, a saisi des écrans où une tâche de fond traînait
+  encore (une barre de progression dans la barre d'état, un autre texte à l'écran du haut) —
+  31 écrans « changés ». Refaite au repos, les deux codes l'un après l'autre
+  (`c4_revue_deux_codes.py`) : deux écrans, et rien du chantier dedans.
+* **Mon outil de mutations comptait « aucun essai lancé » pour un essai qui échoue** : quand
+  le nom donné à pytest ne désigne plus rien (l'essai a changé de classe ou de nom), pytest
+  sort sans rien lancer, et `mutation.py` y voyait un échec — donc un correctif prouvé. Vu
+  en rejouant une mutation du chantier 1. Cinq mutations étaient dans ce cas depuis le
+  chantier 2 (`mutations_t13` n° 27 et 28, `mutations_t15` n° 14, 15 et 17) : **le bilan du
+  chantier 3 — « 1 639 font échouer leur essai » — en comptait cinq à tort.** L'outil dit
+  maintenant « AUCUN ESSAI LANCÉ » et le compte à reprendre ; `mutations_selecteurs.py`
+  cherche les sélecteurs morts sans rien lancer (2 196 mutations en place, 5 morts, aucun
+  dans cette partie) ; les cinq sont remises sur leurs essais et les font échouer.
+
+### Ce qui a été construit
+
+Le contrat est en SPEC §4.61 (le cœur) et §5.43 (les gestes, le mode défilant, l'éditeur).
+
+* **Une note se tire** — dans le rouleau de l'atelier comme dans l'éditeur : tenue par son
+  corps, elle se déplace (en temps et en hauteur, calée sur la double croche, une note hors
+  grille gardant son écart) ; par son bord droit, elle se rallonge ; une barre de la bande
+  des forces se tire jusqu'à la force exacte. Un clic la retire toujours. Les règles de la
+  machine tiennent (`core/atelier.py` : `move_note`, `resize_note`, `set_note_velocity`) :
+  deux notes de même hauteur ne se chevauchent pas, une piste à une voix n'en garde qu'une.
+* **Une touche du clavier, le nom d'une rangée** font entendre la note ou le coup, seul.
+* **L'éditeur de clip** (`ui/clipeditor.py`) : **[Agrandir]** au volet Notes, ou **F11**,
+  ouvre une fenêtre à part, non modale, qui garde sa place. Elle montre le clip choisi dans
+  l'atelier et le suit ; ce qu'on y dessine est dans le morceau, [Défaire] vaut pour les
+  deux. Tout le clavier (do −2 à sol 8), 18 px par note (10 à 36), le temps jusqu'à 64 px le
+  pas ; la molette, Maj, Ctrl, Ctrl+Maj ; deux barres ; [Tout voir] ; sous la souris, le nom
+  de la note et sa place (« Mi3 — mesure 2, temps 3 ») ; Échap, Espace, Ctrl+Z, Ctrl+Y.
+* **Le rouleau qui défile** est le même `ClipView`, par une grille **virtuelle** : la
+  géométrie rend la grille entière, décalée du défilement, et le tracé est rogné à la vue.
+  Sans ce mode, rien ne change : le rouleau de l'atelier est le même **au pixel**.
+* Le manuel (deux langues) : les gestes, « Le rouleau en grand », F11 au tableau des
+  raccourcis.
+
+### Ce qu'il faut savoir avant d'y toucher
+
+* **Toute place se calcule sur `_virtual_grid()`**, jamais sur `self.rect()` ; ce qu'on voit
+  est `_view_grid()`. Un tracé ajouté au rouleau se rogne par `_clip` à l'une des bandes de
+  `_bands`.
+* **Un geste commence après quatre pixels** (`DRAG_MIN`), et suit alors la souris ; le
+  défilement au bord attend qu'il ait commencé.
+* **(hauteur, case)** désigne la note **présente** dans la case — celle qui y part, sinon
+  celle qui y sonne encore (`atelier._note_in_cell`, `ClipView._event_in_cell` : la même
+  règle des deux côtés).
+* **L'éditeur ne sait rien du morceau** : c'est la page qui lui donne le clip
+  (`_show_in_editor`) et branche ses commandes sur ses propres gestes. Une commande ajoutée
+  au volet Notes qui doit s'y retrouver se branche dans `_open_clip_editor`.
+* **Une touche que les boutons prennent pour eux** (Espace, Entrée) doit être un
+  `QShortcut`, pas un `keyPressEvent` ; et un essai de clavier envoie la touche à **la pièce
+  qui tient le clavier** (`fenetre.focusWidget()`), après un vrai clic de souris.
+* **Une fenêtre qui s'explique comme une page** s'ajoute à
+  `TestChaqueCommandeSExplique._fenetres_a_part`.
+* **Comparer deux codes à l'écran** : `c4_revue_deux_codes.py COMMIT BAC NOM`, machine au
+  repos, rien d'autre en marche.
+* **Après avoir déplacé ou renommé un essai** : `mutations_selecteurs.py` sur les fichiers
+  de mutations — un sélecteur mort ne prouve rien.
+
+### Vérifié
+
+* Suite entière, dans l'arbre réel, après la relecture : **2 690 réussis, 1 ignoré** sous
+  pytest (13 min 21 s) ; **2 691 lancés, OK (1 ignoré)** sous unittest (12 min 19 s). Le
+  test ignoré est celui du port MIDI réel, comme avant. Aucun dossier de pistes laissé dans
+  le dossier temporaire.
+* **188 mutations** en six fichiers (`.superpowers/outils/mutations_c4a_t*.py`), campagne
+  entière rejouée à la tâche 7 : 181 faisaient échouer leur essai, sept étaient à
+  reprendre — cinq de la tâche 3 visaient les branchements du rouleau que la tâche 5 a mis
+  en table et n'avaient pas été rejouées alors, une de la tâche 4 le texte que la relecture
+  a déplacé, une de la tâche 5 désignait un essai qui ne regarde pas le niveau simple.
+  Remises sur le code d'aujourd'hui, toutes font échouer leur essai.
+* **Les 2 037 mutations des chantiers 1 à 3** (`mutations_etat.py --depuis 33802ac`) : une
+  seule périmée par cette partie, remise ; plus les cinq sélecteurs morts ci-dessus.
+* **Les écrans** : douze configurations (980 × 640, 1 440 × 900, 1 920 × 1 080 ; simple et
+  avancé ; français et anglais), les douze pages et les six étapes, rendues avec `33802ac`
+  exporté puis avec la copie de travail, sur la copie fantôme de sa carte : aucun constat
+  nouveau ni disparu ; deux écrans changés de plus de 0,5 % (Presets et Kits à 980 px : le
+  texte qui défile à l'écran du haut, une barre de progression, l'espace libre du disque) ;
+  à l'étape Développer, [Agrandir] et la phrase sous le rouleau (0,1 à 0,3 %). L'éditeur
+  rendu à part (synthé et batterie, deux tailles, deux langues), regardé. **À sa taille de
+  fenêtre** (1 022 × 1 201, niveau avancé) : [Agrandir] tient dans la rangée d'écoute, juste
+  au-dessus du rouleau. Ses réglages et sa carte : empreintes inchangées à chaque passe.
+* **Le rouleau de l'atelier au pixel** : 35 images contre celles de `33802ac`
+  (`c4a_pixels.py`), aucune différente — refait après les correctifs de la relecture.
+* **Mesuré** (`c4a_mesures.py`, plateforme d'essai, au meilleur) : le tracé d'un clip de
+  16 mesures et 384 notes — 13,3 ms dans le rouleau de l'atelier (1 200 × 300), 22,7 ms dans
+  le rouleau défilant (1 600 × 900), 19,4 ms grossi au plus ; un aller-retour de molette,
+  47,6 ms pour deux tracés. Une note tirée d'un pas et ramenée, de bout en bout : 20,4 ms
+  l'éditeur fermé, 30,8 ms ouvert (la page nourrit alors deux vues).
+
+### Ce qui attend la machine, ou lui
+
+* **Regarder et essayer** : l'éditeur de clip et les gestes n'ont été vus qu'en image et
+  éprouvés par des essais ; la sensation d'un geste — le bord d'une note, la molette, le
+  défilement au bord — attend sa main.
+* **Laissé pour plus tard** (non-buts de la conception) : choisir plusieurs notes, copier et
+  coller, une grille plus fine que la double croche, un repli sur la gamme ; une figure de
+  l'éditeur dans le manuel.
+* **À 980 px de large**, [Agrandir] passe sur une seconde ligne dans la rangée d'écoute.
+* **Les parties B, C et D** du chantier.
 
 ## 3 trisexagies. Le studio accompagné, chantier 3 : cinq espaces, la façade, les messages comptés (27–28 novembre 2026)
 

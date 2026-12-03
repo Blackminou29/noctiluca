@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Le guide au mixage et au mastering : cinq points, puis trois — de la
+"""Le guide au mixage et au mastering : cinq points, puis sept — de la
 mesure à la proposition.
 
 Composer, le guide sait l'entendre dans les notes. Mixer, il le **mesure**
@@ -15,13 +15,25 @@ mélange se fait (:func:`mix_points`) :
 4. **l'espace** — tout est sec, ou tout baigne ;
 5. **la marge** — le mélange sature la sortie, ou reste très bas.
 
-Puis, sur le **morceau entier** passé par la sortie
-(:func:`..mixer.measure_song`), trois points (:func:`master_points`) :
+Puis, sur le **morceau entier** (:func:`..mixer.measure_song`), sept points
+(:func:`master_points`) — un pour le Deluge, six pour le fichier :
 
-1. **la couleur** — son spectre penche trop, vers le sourd ou le brillant,
-   à côté d'un morceau équilibré ou de la référence choisie ;
-2. **le niveau** — loin de ce que vise sa destination ;
-3. **les crêtes** — le limiteur retient trop : le morceau s'écrase.
+1. **la sortie** — la sortie du Deluge sature, ou reste très basse : la
+   marge, qui part avec le morceau ;
+2. **le grave** — du continu, de l'infra-grave, un grave en stéréo ;
+3. **la couleur** — son spectre penche trop, vers le sourd ou le brillant,
+   à côté d'un morceau équilibré ou de la référence choisie ; ou son
+   bas-médium s'épaissit ;
+4. **la dynamique** — une bande varie bien plus que les autres ;
+5. **la largeur** — presque mono, ou une gauche et une droite sans rien de
+   commun ;
+6. **le niveau** — loin de ce que vise sa destination ;
+7. **les crêtes** — le limiteur retient trop : le morceau s'écrase.
+
+Les points du fichier sont ceux de l'assistant (:mod:`..mastering`) : même
+mesure — l'entrée de la chaîne —, même proposition, dans le master du
+fichier ; le guide y ajoute ses preuves et ses mots. Le niveau et les
+crêtes se lisent à la sortie.
 
 Chaque point est réglé, à voir, ou pas encore mesuré (:class:`Point`).
 « À voir », il porte un constat — un :class:`~.findings.Finding` comme ceux
@@ -48,7 +60,9 @@ from typing import Callable
 import numpy as np
 
 from ...i18n import N_, decimal, plural, tr
-from .. import mixanalysis, mixdsp, mixer
+from .. import mastering, mixanalysis, mixdsp, mixer
+from .. import paramlaws as laws
+from .. import strip as strip_
 from .findings import Finding, _ident, _label, _make
 from .fixes import Fix
 from .verdict import ERROR, LISTEN, Evidence
@@ -58,19 +72,22 @@ __all__ = ["MIX_POINTS", "MASTER_POINTS", "LEVEL_WINDOWS", "LEVEL_SLACK",
            "WAITING", "Point", "mix_points", "master_points", "sound_wets",
            "spectrum_slope"]
 
-#: Les cinq points du mixage, puis les trois du mastering, dans l'ordre où
-#: le guide les montre.
+#: Les cinq points du mixage, puis les sept du mastering — la sortie du
+#: Deluge, puis le fichier —, dans l'ordre où le guide les montre.
 MIX_POINTS: tuple[str, ...] = ("niveaux", "place", "grave", "espace",
                                "marge")
-MASTER_POINTS: tuple[str, ...] = ("couleur", "niveau", "cretes")
+MASTER_POINTS: tuple[str, ...] = ("sortie", "grave", "couleur", "dynamique",
+                                  "largeur", "niveau", "cretes")
 
 #: L'état d'un point : réglé (ou déclaré voulu), à voir, pas encore mesuré.
 OK, SEE, WAITING = "ok", "voir", "attente"
 
 _TITLES = {"niveaux": N_("Les niveaux"), "place": N_("La place"),
            "grave": N_("Le grave"), "espace": N_("L'espace"),
-           "marge": N_("La marge"), "couleur": N_("La couleur"),
-           "niveau": N_("Le niveau"), "cretes": N_("Les crêtes")}
+           "marge": N_("La marge"), "sortie": N_("La sortie"),
+           "couleur": N_("La couleur"), "dynamique": N_("La dynamique"),
+           "largeur": N_("La largeur"), "niveau": N_("Le niveau"),
+           "cretes": N_("Les crêtes")}
 
 #: La fenêtre de chaque rôle : son niveau quand il joue, en dB contre la
 #: batterie — ``(le plus bas, le plus haut)``. Une piste ne se relève qu'à
@@ -112,12 +129,16 @@ LOW_SHARE = 0.25
 _LOW_MATTERS_DB = 12.0
 #: Ce que vise le passe-haut proposé : cette part, au plus.
 _LOW_SHARE_AIM = 0.15
-#: Les passe-haut proposés, en hertz ; le dernier est la butée du bouton.
+#: Les coupures que le guide essaie, en hertz — chacune au premier cran du
+#: passe-haut du Deluge qui coupe au moins là (:func:`_hpf_level`) ; la
+#: dernière est la butée de l'ancien bouton du studio.
 _LOW_CUTS = (60, 80, 100, 120, 150, 180, 220, 270, 330, 400)
-#: La pompe proposée : ce qu'il faut retirer, plus tant de dB de sûreté —
-#: elle se relâche entre deux coups ; déjà posée, un cran de plus.
+#: La pompe proposée, au cran du Deluge : ce qu'il faut retirer, plus tant
+#: de dB de sûreté — elle se relâche entre deux coups ; déjà posée, tant de
+#: crans de plus. Sur la machine, un coup plein à la profondeur k retire
+#: ``−40·log10(1 − k/50)`` dB (``(pv >> 15)·(pv >> 14)``).
 _PUMP_SAFETY_DB = 3.0
-_PUMP_STEP = 0.25
+_PUMP_STEP = 12
 #: Le passe-haut qui lève un recouvrement retire un décibel de plus qu'il
 #: ne faut.
 _CUT_SAFETY_DB = 1.0
@@ -125,15 +146,14 @@ _CUT_SAFETY_DB = 1.0
 #: « Sec » : aucun envoi, et moins que cela de réverbération dans chaque
 #: son — le cran 7 du Deluge, 28 dB sous le son direct.
 DRY_WET = 0.02
-#: « Tout baigne » : tant de pistes envoient plus que cela à la
-#: réverbération — à 0,6, le retour dépasse le son direct (mesuré).
-WASHED_SEND = 0.6
+#: « Tout baigne » : tant de pistes envoient plus que ce cran à la
+#: réverbération du Deluge.
+WASHED_SEND = 30
 WASHED_TRACKS = 3
-#: Ce que le guide propose d'envoyer : une réverbération une quinzaine de
-#: décibels sous la piste (mesuré : −11 à −17 dB selon le son), un écho à
-#: −15 dB.
-_ROOM_SEND = 0.1
-_ECHO_SEND = 0.25
+#: Ce que le guide propose, aux crans du Deluge : un envoi de réverbération
+#: à 8, un écho à 12 sur ce qui chante.
+_ROOM_SEND = 8
+_ECHO_SEND = 12
 
 #: La crête du mélange, en dBFS : au-delà de ``PEAK_SATURATED``, la sortie
 #: du Deluge écrête — une erreur probable ; au-delà de ``PEAK_FULL``, le
@@ -152,20 +172,22 @@ _PEAK_ROOMY = -6.0
 #: tiers d'octave, de 50 Hz à 10 kHz — un bruit rose adouci (0 : un bruit
 #: rose). Mesuré : −4,9 en médiane sur les 66 compositions, la moitié entre
 #: −6,5 et −3,1. À plus de ``SLOPE_SLACK`` de la cible — ou de la
-#: référence —, le morceau sonne sourd, ou brillant.
-SLOPE_TARGET = -5.0
-SLOPE_SLACK = 3.0
-SLOPE_BAND = (50.0, 10000.0)
-#: Le niveau intégré se relève à plus d'un LU de la cible de la destination.
-LEVEL_SLACK_LU = 1.0
+#: référence —, le morceau sonne sourd, ou brillant. Elles sont à
+#: l'assistant du master du fichier (:mod:`..mastering`), qui les partage.
+SLOPE_TARGET = mastering.SLOPE_TARGET
+SLOPE_SLACK = mastering.SLOPE_SLACK
+SLOPE_BAND = mastering.SLOPE_BAND
+spectrum_slope = mastering.spectrum_slope
+#: Le niveau intégré se relève à plus d'un LU de la cible de la destination
+#: (la règle de l'assistant).
+LEVEL_SLACK_LU = mastering.LEVEL_SLACK_LU
 #: Ce que le limiteur retient en moyenne, en dB : au-delà de
 #: ``LIMITER_MAX``, le morceau s'écrase — « pousser moins » le ramène vers
-#: ``_LIMITER_AIM``. Dès ``_LIMITER_BUSY``, un morceau sous sa cible ne se
-#: pousse plus : sans cela, le niveau et les crêtes se renverraient la
-#: balle.
+#: ``_LIMITER_AIM``. Dès :data:`..mastering.LIMITER_BUSY`, un morceau sous
+#: sa cible ne se pousse plus : sans cela, le niveau et les crêtes se
+#: renverraient la balle.
 LIMITER_MAX = 4.0
 _LIMITER_AIM = 2.5
-_LIMITER_BUSY = 1.5
 #: Une plage de niveau plus courte que cela, en LU, se dit à côté d'un
 #: limiteur qui écrase ; seule, elle ne dit rien — une boucle garde son
 #: niveau (mesuré : 2,1 LU en médiane sur les 66 compositions).
@@ -252,9 +274,60 @@ def _strips(field: str, values: dict) -> Callable:
     return run
 
 
+def _deluge(field: str, values: dict) -> Callable:
+    """La proposition qui pose ``values`` — piste -> cran — dans le réglage
+    de la machine ``field`` des tranches (:class:`mixer.DelugeStrip`)."""
+    def run(project) -> None:
+        for uid, value in values.items():
+            setattr(project.mix.strip(uid).deluge, field, int(value))
+    return run
+
+
+def _target(seen: "_Mix", uid: int):
+    """Ce que la tranche de la piste règle sur le Deluge, ou ``None``."""
+    from .. import atelier
+
+    return atelier.strip_target(seen.project, uid)
+
+
+def _shown(seen: "_Mix", uid: int, key: str) -> int | None:
+    """Le cran que la tranche de la piste montre pour ``key`` — ce qu'elle
+    veut, sinon ce que le son porte ; ``None`` pour une piste qui ne sonne
+    pas sur le Deluge."""
+    target = _target(seen, uid)
+    if target is None:
+        return None
+    settings = getattr(seen.strip(uid), "deluge", None) or mixer.DelugeStrip()
+    return strip_.shown(target, settings, key)
+
+
+def _hpf_hz(level: int) -> float:
+    """La coupure du passe-haut du Deluge à ce cran, en hertz ; 0 éteint."""
+    if level <= 0:
+        return 0.0
+    return float(laws.hpf_hz(8.0 * (int(level) - 25) / 25.0))
+
+
+def _hpf_level(hz: float) -> int:
+    """Le premier cran du passe-haut du Deluge qui coupe à ``hz`` au
+    moins."""
+    for level in range(1, 51):
+        if _hpf_hz(level) >= hz:
+            return level
+    return 50
+
+
 def _master(field: str, value) -> Callable:
     def run(project) -> None:
         setattr(project.mix.master, field, value)
+    return run
+
+
+def _audio(field: str, value) -> Callable:
+    """Une proposition qui règle le master du fichier
+    (:class:`.mixer.AudioMaster`)."""
+    def run(project) -> None:
+        setattr(project.mix.master.audio, field, value)
     return run
 
 
@@ -500,16 +573,24 @@ def _power(seen: _Mix, uid: int) -> np.ndarray | None:
 
 
 def _cuts(seen: _Mix, uid: int):
-    """Les passe-haut qu'on peut encore proposer à la piste — plus hauts
-    que le sien —, chacun avec ce qu'il laisse passer de chaque tiers
-    d'octave, en puissance, par rapport à ce qui passe aujourd'hui."""
-    current = float(seen.strip(uid).low_cut)
-    now = mixdsp.response_db(mixdsp.low_cut(current), mixanalysis.BANDS)
+    """Les passe-haut du Deluge qu'on peut encore proposer à la piste —
+    plus hauts que le sien —, chacun, en cran, avec ce qu'il laisse passer
+    de chaque tiers d'octave, en puissance, par rapport à ce qui passe
+    aujourd'hui. La pente est celle du passe-haut de la console d'avant, à
+    la coupure du cran : une estimation, que la mesure suivante vérifie."""
+    current = _shown(seen, uid, "hpf")
+    if current is None:
+        return
+    now = mixdsp.response_db(mixdsp.low_cut(_hpf_hz(current)),
+                             mixanalysis.BANDS)
+    tried: set[int] = set()
     for freq in _LOW_CUTS:
-        if freq > current:
-            then = mixdsp.response_db(mixdsp.low_cut(freq),
+        level = _hpf_level(freq)
+        if level > current and level not in tried:
+            tried.add(level)
+            then = mixdsp.response_db(mixdsp.low_cut(_hpf_hz(level)),
                                       mixanalysis.BANDS)
-            yield freq, 10.0 ** ((then - now) / 10.0)
+            yield level, 10.0 ** ((then - now) / 10.0)
 
 
 def _cut_for_share(seen: _Mix, uid: int) -> int | None:
@@ -571,23 +652,45 @@ def _heavy(seen: _Mix) -> list[int]:
     return sorted(found, key=lambda uid: -_low_power(seen, uid))
 
 
-def _pump(seen: _Mix, uid: int, need: float) -> float | None:
-    """La pompe à poser sur la piste pour lui retirer ``need`` dB sous
-    chaque coup ; ``None`` quand la sienne est déjà à fond."""
-    current = float(seen.strip(uid).duck)
-    if current >= 1.0:
+def _pump(seen: _Mix, uid: int, need: float) -> int | None:
+    """La pompe du Deluge à poser sur la piste pour lui retirer ``need`` dB
+    sous chaque coup, au cran ; ``None`` quand la sienne est déjà à fond —
+    ou que la piste ne sonne pas sur le Deluge."""
+    current = _shown(seen, uid, "duck")
+    if current is None or current >= 50:
         return None
-    wanted = min(1.0, math.ceil(round(
-        (need + _PUMP_SAFETY_DB) / mixer.DUCK_DB * 20.0, 6)) / 20.0)
-    if current >= wanted - 1e-9:
-        wanted = min(1.0, current + _PUMP_STEP)
-    return round(wanted, 2)
+    wanted = min(50, int(math.ceil(round(50.0 * (1.0 - 10.0 ** (
+        -(need + _PUMP_SAFETY_DB) / 40.0)), 6))))
+    if current >= wanted:
+        wanted = min(50, current + _PUMP_STEP)
+    return wanted
 
 
 def _cut_fix(seen: _Mix, uid: int, cut: int, why: str) -> Fix:
+    # Le libellé tient dans son bouton (« Passe-haut à 16 sur Mélodie ») ;
+    # la coupure se dit dans la raison.
     return Fix("passe_haut",
-               tr("Passe-haut %d Hz sur %s") % (cut, seen.label(uid)),
-               True, _strips("low_cut", {uid: float(cut)}), why)
+               tr("Passe-haut à %d sur %s") % (cut, seen.label(uid)),
+               True, _deluge("hpf", {uid: cut}),
+               tr("≈ %d Hz : %s") % (round(_hpf_hz(cut)), why))
+
+
+def pump_cut_db(level: int) -> float:
+    """Ce que la pompe du Deluge retire sous un coup plein, à ce cran
+    (``(pv >> 15)·(pv >> 14)``, la profondeur ``k/50 × 2³⁰``)."""
+    rest = 1.0 - min(max(int(level), 0), 50) / 50.0
+    return 120.0 if rest <= 0.0 else -40.0 * math.log10(rest)
+
+
+def hpf_hz(level: int) -> float:
+    """La coupure du passe-haut du Deluge à ce cran (0 : éteint)."""
+    return _hpf_hz(level)
+
+
+def hpf_level(hz: float) -> int:
+    """Le premier cran du passe-haut du Deluge qui coupe à ``hz`` au
+    moins."""
+    return _hpf_level(hz)
 
 
 def _dispute(seen: _Mix, heavy: list[int]) -> Finding | None:
@@ -624,12 +727,15 @@ def _dispute(seen: _Mix, heavy: list[int]) -> Finding | None:
             fixes.append(_cut_fix(seen, second, cut, tr(
                 "%s n'a pas besoin de ce grave : le lui retirer laisse la "
                 "place à %s") % (two, one)))
-    if kicked:
+    # La pompe du Deluge a besoin des coups d'un kit : une batterie
+    # synthétisée à l'écoute, sans kit, n'en envoie aucun — mesuré au banc,
+    # 142 pompes proposées n'y faisaient rien.
+    if kicked and _target(seen, first) is not None:
         duck = _pump(seen, second, need)
         if duck is not None:
             fixes.append(Fix(
-                "pompe", tr("La pompe sur %s") % two, not fixes,
-                _strips("duck", {second: duck}),
+                "pompe", tr("La pompe à %d sur %s") % (duck, two), not fixes,
+                _deluge("duck", {second: duck}),
                 tr("à chaque coup de grosse caisse, %s s'efface un "
                    "instant : les deux ne jouent plus fort ensemble") % two))
     if not fixes:
@@ -691,9 +797,13 @@ def _low_end(seen: _Mix):
 # --------------------------------------------------------------------------- #
 
 def _space(seen: _Mix):
+    # Ce qui sonne sur le Deluge : une piste MIDI ou CV n'y a pas d'envoi.
     spaced = [uid for uid in seen.order
-              if seen.role(uid) not in ("Batterie", "Basse")]
-    dry = all(seen.strip(uid).reverb <= 0.0 and seen.strip(uid).echo <= 0.0
+              if seen.role(uid) not in ("Batterie", "Basse")
+              and _target(seen, uid) is not None]
+    # Sec : ce que chaque son envoie — son envoi, au cran que la tranche
+    # veut (:func:`sound_wets`) — presque rien, et pas d'écho.
+    dry = all(not _shown(seen, uid, "echo")
               and seen.tracks[uid].wet < DRY_WET for uid in seen.order)
     if dry and spaced:
         # L'écho va à ce qui chante : la mélodie, à défaut l'arpège, à
@@ -701,8 +811,8 @@ def _space(seen: _Mix):
         echoed = next((uid for role in ("Mélodie", "Arpège")
                        for uid in spaced if seen.role(uid) == role),
                       spaced[0])
-        room = _strips("reverb", dict.fromkeys(spaced, _ROOM_SEND))
-        echo = _strips("echo", {echoed: _ECHO_SEND})
+        room = _deluge("reverb", dict.fromkeys(spaced, _ROOM_SEND))
+        echo = _deluge("echo", {echoed: _ECHO_SEND})
         evidence = Evidence()
         evidence.blame(_HEARD, tr("aucune piste n'envoie rien à la "
                                   "réverbération ni à l'écho, et les sons "
@@ -728,14 +838,16 @@ def _space(seen: _Mix):
             data={"point": "espace"})
 
     washed = [uid for uid in seen.order
-              if seen.strip(uid).reverb > WASHED_SEND]
+              if (_shown(seen, uid, "reverb") or 0) > WASHED_SEND]
     if len(washed) >= WASHED_TRACKS:
-        halved = {uid: round(seen.strip(uid).reverb / 2.0, 2)
-                  for uid in seen.order if seen.strip(uid).reverb > 0.0}
+        halved = {uid: _shown(seen, uid, "reverb") // 2
+                  for uid in seen.order if _shown(seen, uid, "reverb")}
         evidence = Evidence()
-        evidence.blame(_HEARD, tr("%d pistes envoient plus de 60 %% à la "
-                                  "réverbération : son retour dépasse le "
-                                  "son direct") % len(washed))
+        # Trois pistes au moins (WASHED_TRACKS) : toujours au pluriel.
+        evidence.blame(_HEARD, tr("%d pistes envoient plus de %d à la "
+                                  "réverbération du Deluge : son retour "
+                                  "couvre le son direct")
+                       % (len(washed), WASHED_SEND))
         evidence.excuse(0.0, tr("une nappe, une ambiance peuvent vouloir "
                                 "se noyer"))
         yield seen.make(
@@ -746,7 +858,7 @@ def _space(seen: _Mix):
                     "attaques se noient, et le mélange recule.")
             % len(washed),
             fixes=[Fix("moins", tr("Moitié moins de réverbération"), True,
-                       _strips("reverb", halved),
+                       _deluge("reverb", halved),
                        tr("la pièce reste la même ; les attaques "
                           "reviennent"))],
             data={"point": "espace"})
@@ -867,35 +979,8 @@ def mix_points(project, reading, measure, memory=None) -> list[Point]:
 
 
 # --------------------------------------------------------------------------- #
-# Le mastering : la couleur, le niveau, les crêtes
+# Le mastering : la sortie du Deluge, puis six points du fichier
 # --------------------------------------------------------------------------- #
-
-def spectrum_slope(spectrum) -> float | None:
-    """La pente d'un spectre par tiers d'octave — ``(fréquences, dB)``,
-    celui d'une :class:`..mixer.SongMeasure` —, en dB par décade, de 50 Hz
-    à 10 kHz : 0 pour un bruit rose, négative quand l'aigu descend. ``None``
-    quand il n'y a pas de quoi la lire."""
-    try:
-        freqs = np.asarray(spectrum[0], dtype=float)
-        levels = np.asarray(spectrum[1], dtype=float)
-    except (TypeError, ValueError, IndexError):
-        return None
-    if freqs.shape != levels.shape or freqs.ndim != 1:
-        return None
-    inside = (freqs >= SLOPE_BAND[0]) & (freqs <= SLOPE_BAND[1]) \
-        & (levels > mixer.FLOOR + 1.0)
-    if int(inside.sum()) < 8:
-        return None
-    return float(np.polyfit(np.log10(freqs[inside]), levels[inside], 1)[0])
-
-
-def _tone_slope() -> float:
-    """Ce que le ton de la sortie, à fond, fait pencher : 2,7 dB par
-    décade."""
-    bands = mixanalysis.BANDS
-    return spectrum_slope((bands, mixdsp.response_db(mixdsp.tilt(1.0),
-                                                     bands)))
-
 
 def _habit(memory, kind: str) -> float:
     return float(memory.weight(kind)) if memory is not None else 1.0
@@ -908,31 +993,146 @@ def _fall(slope: float) -> str:
     return tr("monte de %s dB") % decimal(slope, 1)
 
 
-def _colour(project, song, reference, memory):
-    slope = spectrum_slope(song.spectrum)
-    if slope is None:
-        return
-    target = spectrum_slope(reference.spectrum) \
-        if reference is not None else None
-    compared = target is not None
-    if target is None:
-        target = SLOPE_TARGET
-    gap = slope - target
-    if abs(gap) <= SLOPE_SLACK:
-        return
-    dull = gap < 0
-    master = project.mix.master
-    tone = min(1.0, max(-1.0, float(master.tone) - gap / _tone_slope()))
-    tone = round(round(tone * 20.0) / 20.0, 2) + 0.0
-    mine, theirs = _fall(slope), _fall(target)
+def _sentence(text: str) -> str:
+    """Un morceau de phrase de l'assistant, en phrase : la majuscule et le
+    point."""
+    text = text.strip()
+    if not text:
+        return ""
+    return text[:1].upper() + text[1:] + ("" if text.endswith(".") else ".")
+
+
+def _settings(proposal: dict) -> Callable:
+    """Une proposition qui pose les réglages ``proposal`` dans le master du
+    fichier."""
+    return _both(*(_audio(field, float(value))
+                   for field, value in proposal.items()))
+
+
+def _changes(project, proposal: dict) -> bool:
+    """La proposition change-t-elle quelque chose au master du fichier ?"""
+    audio = project.mix.master.audio
+    return any(abs(float(getattr(audio, field)) - float(value)) >= 0.005
+               for field, value in proposal.items())
+
+
+def _output(project, song, memory):
+    """La sortie du Deluge, sur le morceau entier : elle sature, ou reste
+    très basse — la marge, qui part avec le morceau. Elle se juge que le
+    fichier parte d'elle ou du mélange net : c'est la machine qui joue le
+    morceau écrit."""
+    peak = float(song.input.machine_peak)
+    gain = float(project.mix.master.gain)
+    if peak > PEAK_FULL:
+        evidence = Evidence()
+        evidence.blame(_BROKEN, tr(
+            "sur le morceau entier, la crête de la sortie du Deluge est à %s "
+            "dBFS : au-dessus de la pleine échelle, la machine écrête")
+            % _signed(peak))
+        evidence.excuse(0.0, tr("le niveau du fichier se règle dans son "
+                                "master, pas ici"))
+        fixes = []
+        for key, aim in (("marge3", _PEAK_AIM), ("marge6", _PEAK_ROOMY)):
+            less = _half_up(peak - aim)
+            fixes.append(Fix(
+                key, tr("Baisser l'ensemble de %s dB") % decimal(less, 1),
+                key == "marge3",
+                _master("gain", max(mixer.GAIN_FLOOR, round(gain - less, 1))),
+                tr("la marge part avec le morceau : trois décibels sous la "
+                   "pleine échelle, la machine n'écrête plus")
+                if key == "marge3" else ""))
+        yield _make(
+            "master_sortie", evidence, _habit(memory, "master_sortie"),
+            ident=_ident("master_sortie", None, "", "sature"),
+            title=tr("La sortie du Deluge sature"),
+            text=tr("Sur le morceau entier, sa crête monte à %s dBFS : la "
+                    "machine écrête, et le morceau écrit sur la carte se "
+                    "salit.") % _signed(peak),
+            fixes=fixes, data={"point": "sortie"})
+    elif mixer.FLOOR < peak < PEAK_LOW:
+        evidence = Evidence()
+        evidence.blame(_HEARD, tr(
+            "sur le morceau entier, la crête de la sortie du Deluge est à %s "
+            "dBFS") % _signed(peak))
+        evidence.excuse(0.0, tr("un morceau bas sur la machine ne perd "
+                                "rien : il y sonne seulement moins fort"))
+        more = min(_half_down(_PEAK_ROOMY - peak), mixer.GAIN_MAX - gain)
+        fixes = []
+        if more > 0:
+            fixes.append(Fix(
+                "monter", tr("Monter l'ensemble de %s dB") % decimal(more, 1),
+                True, _master("gain", round(gain + more, 1)),
+                tr("six décibels sous la pleine échelle : assez haut pour la "
+                   "machine, assez bas pour que rien n'écrête")))
+        yield _make(
+            "master_sortie", evidence, _habit(memory, "master_sortie"),
+            ident=_ident("master_sortie", None, "", "bas"),
+            title=tr("La sortie du Deluge est très basse"),
+            text=tr("Sur le morceau entier, sa crête n'atteint que %s dBFS : "
+                    "sur la machine, il sonnera bien plus bas que les autres "
+                    "morceaux.") % _signed(peak),
+            fixes=fixes, data={"point": "sortie"})
+
+
+def _file_point(project, advice, memory, kind: str, variant: str, title: str,
+                text: str, fix: tuple[str, str, str], excuse: str = "",
+                stuck: str = "") -> Finding:
+    """Le constat d'un point du fichier, d'après le conseil ``advice`` de
+    l'assistant : ce qu'il mesure, en preuve ; sa proposition à garder —
+    ``fix`` : ``(clé, libellé, pourquoi)`` —, aucune si elle ne change rien
+    au master du fichier, et ``stuck`` le dit."""
     evidence = Evidence()
-    evidence.blame(_HEARD, (
-        tr("par décade, son spectre %s ; celui de votre référence %s")
-        if compared
-        else tr("par décade, son spectre %s ; celui d'un morceau équilibré "
-                "%s")) % (mine, theirs))
-    evidence.excuse(0.0, tr("un genre a sa couleur : le lo-fi est sourd, "
-                            "la trance brillante"))
+    evidence.blame(_HEARD, advice.measured)
+    if excuse:
+        evidence.excuse(0.0, excuse)
+    fixes = []
+    if _changes(project, advice.proposal):
+        key, label, why = fix
+        fixes.append(Fix(key, label, True, _settings(advice.proposal), why))
+    elif stuck:
+        text += " " + stuck
+    return _make(kind, evidence, _habit(memory, kind),
+                 ident=_ident(kind, None, "", variant), title=title,
+                 text=text, fixes=fixes,
+                 data={"point": kind.replace("master_", "")})
+
+
+def _clean(project, advice, memory):
+    if advice.state != SEE:
+        return
+    fields = set(advice.proposal)
+    if fields == {"clean_hpf", "mono_below"}:
+        variant, title = "nettoyer", tr("Le grave est à nettoyer")
+    elif "clean_hpf" in fields:
+        variant, title = "continu", tr("Le morceau porte du continu ou de "
+                                       "l'infra-grave")
+    else:
+        variant, title = "stereo", tr("Le grave est en stéréo")
+    yield _file_point(
+        project, advice, memory, "master_grave", variant, title,
+        _sentence(advice.measured) + " " + _sentence(advice.why),
+        ("nettoyer", tr("Nettoyer le grave"),
+         tr("le passe-haut et le grave en mono sont dans le master du "
+            "fichier : le morceau écrit sur la carte n'en garde rien")))
+
+
+def _colour(project, song, reference, advice, memory):
+    if advice.state != SEE:
+        return
+    proposal = advice.proposal
+    bell = proposal.get("eq_lowmid_hz")
+    if "eq_high" not in proposal:
+        yield _file_point(
+            project, advice, memory, "master_couleur", "epais",
+            tr("Le bas-médium s'épaissit"), _sentence(advice.why),
+            ("ton", tr("Creuser vers %d Hz") % round(bell),
+             tr("la cloche du bas-médium, dans l'égaliseur du fichier, "
+                "retire la moitié de la bosse")))
+        return
+    slope = spectrum_slope(song.input.spectrum)
+    target, compared = mastering.target_slope(reference)
+    dull = slope < target
+    mine, theirs = _fall(slope), _fall(target)
     if dull:
         title = tr("Le morceau sonne sourd")
         text = (tr("À côté de votre référence, l'aigu manque : d'une "
@@ -949,39 +1149,65 @@ def _colour(project, song, reference, memory):
                 else tr("L'aigu domine : d'une fréquence à dix fois plus "
                         "haut, son spectre %s — celui d'un morceau "
                         "équilibré %s.")) % (mine, theirs)
-    fixes = []
-    if abs(tone - float(master.tone)) >= 0.05:
-        fixes.append(Fix(
-            "ton", tr("Un ton plus brillant") if dull
-            else tr("Un ton plus sombre"), True, _master("tone", tone),
-            tr("le ton de la sortie fait pencher tout le morceau d'un seul "
-               "geste, de trois décibels au plus : assez pour une couleur, "
-               "pas pour refaire un mixage")))
-    else:
-        text += " " + tr("Le ton de la sortie est déjà à fond : le reste se "
-                         "règle au mixage, avec l'égaliseur des pistes.")
-    yield _make(
-        "master_couleur", evidence, _habit(memory, "master_couleur"),
-        ident=_ident("master_couleur", None, "",
-                     "sourd" if dull else "brillant"),
-        title=title, text=text, fixes=fixes, data={"point": "couleur"})
+    if bell is not None:
+        text += " " + tr("Vers %d Hz, le bas-médium s'épaissit aussi : la "
+                         "cloche en retire la moitié.") % round(bell)
+    yield _file_point(
+        project, advice, memory, "master_couleur",
+        "sourd" if dull else "brillant", title, text,
+        ("ton", tr("Un ton plus brillant") if dull
+         else tr("Un ton plus sombre"),
+         tr("deux plateaux de l'égaliseur du fichier font pencher tout le "
+            "morceau, de quatre décibels au plus : assez pour une couleur, "
+            "pas pour refaire un mixage")),
+        excuse=tr("un genre a sa couleur : le lo-fi est sourd, la trance "
+                  "brillante"),
+        stuck=tr("L'égaliseur du fichier est déjà au plus fort que le guide "
+                 "propose : le reste se règle au mixage, avec l'égaliseur des "
+                 "pistes."))
 
 
-def _level(project, song, drive, memory):
-    master = project.mix.master
-    target = mixer.TARGETS.get(master.target)
-    if target is None:
-        return                  # « libre » ne vise rien
-    gap = float(target) - float(song.integrated)
-    if abs(gap) <= LEVEL_SLACK_LU:
+def _dynamics(project, advice, memory):
+    if advice.state != SEE:
         return
-    quiet = gap > 0
-    if quiet and float(song.limiter) >= _LIMITER_BUSY:
-        return                  # le pousser davantage l'écraserait
-    current = float(master.drive)
-    wanted = float(drive) if drive is not None \
-        else round((current + gap) * 2.0) / 2.0
-    wanted = min(mixer.DRIVE_MAX, max(mixer.DRIVE_MIN, wanted)) + 0.0
+    ranks = [rank for rank, field in enumerate(mastering.DYN_FIELDS)
+             if field in advice.proposal]
+    one = len(ranks) == 1
+    yield _file_point(
+        project, advice, memory, "master_dynamique",
+        "+".join(mastering.DYN_FIELDS[rank] for rank in ranks),
+        tr("Une bande varie plus que les autres") if one
+        else tr("Des bandes varient plus que les autres"),
+        _sentence(advice.measured) + " " + _sentence(advice.why),
+        ("tenir", tr("Tenir %s") % tr(mastering.BAND_NAMES[ranks[0]]) if one
+         else tr("Tenir ces bandes"),
+         tr("le compresseur d'une bande, dans le master du fichier, ne "
+            "touche qu'elle")))
+
+
+def _width(project, advice, memory):
+    if advice.state != SEE:
+        return
+    wider = float(advice.proposal["width"]) > 1.0
+    yield _file_point(
+        project, advice, memory, "master_largeur",
+        "etroit" if wider else "large",
+        tr("Le morceau est presque mono") if wider
+        else tr("La gauche et la droite s'éloignent"),
+        _sentence(advice.measured) + " " + _sentence(advice.why),
+        ("largeur", tr("Ouvrir un peu") if wider else tr("Resserrer un peu"),
+         tr("la largeur du fichier écarte ou rapproche ce qui diffère entre "
+            "la gauche et la droite ; le grave reste au centre")))
+
+
+def _level(project, song, advice, memory):
+    if advice.state != SEE:
+        return
+    master = project.mix.master
+    target = mixer.TARGETS[master.target]
+    quiet = float(target) > float(song.integrated)
+    current = float(master.audio.drive)
+    wanted = float(advice.proposal["drive"])
     measured, aimed = decimal(song.integrated, 1), decimal(target, 0)
     evidence = Evidence()
     evidence.blame(_HEARD, tr("le morceau entier mesure %s LUFS ; sa "
@@ -998,7 +1224,7 @@ def _level(project, song, drive, memory):
     if abs(wanted - current) >= 0.05:
         fixes.append(Fix(
             "atteindre", tr("Atteindre %s LUFS") % aimed, True,
-            _master("drive", wanted),
+            _settings(advice.proposal),
             tr("le niveau se pousse dans le limiteur de la sortie : c'est "
                "lui qui tient les crêtes sous le plafond")))
     else:
@@ -1021,7 +1247,7 @@ def _peaks(project, song, memory):
     if held <= LIMITER_MAX:
         return
     master = project.mix.master
-    current = float(master.drive)
+    current = float(master.audio.drive)
     evidence = Evidence()
     evidence.blame(_HEARD, tr("le limiteur retient %s dB en moyenne ; "
                               "au-delà de %d, les attaques s'aplatissent")
@@ -1036,7 +1262,7 @@ def _peaks(project, song, memory):
         less = _half_up(held - _LIMITER_AIM)
         fixes.append(Fix(
             "moins", tr("Pousser %s dB de moins") % decimal(less, 1), True,
-            _master("drive", max(mixer.DRIVE_MIN, round(current - less, 1))),
+            _audio("drive", max(mixer.DRIVE_MIN, round(current - less, 1))),
             tr("le limiteur ne retient plus alors que deux ou trois "
                "décibels : il tient les crêtes sans aplatir le morceau")))
     # Une destination moins forte : la plus proche sous la sienne.
@@ -1050,7 +1276,7 @@ def _peaks(project, song, memory):
             "destination", tr("Viser %s LUFS") % decimal(value, 0),
             not fixes,
             _both(_master("target", key),
-                  _master("drive", max(mixer.DRIVE_MIN, round(
+                  _audio("drive", max(mixer.DRIVE_MIN, round(
                       current - (float(target) - value), 1)))),
             ""))
     yield _make(
@@ -1066,9 +1292,10 @@ def _peaks(project, song, memory):
 
 def master_points(project, song, reference=None, memory=None, drive=None
                   ) -> list[Point]:
-    """Les trois points du mastering, d'après ``song`` — la mesure du
-    morceau entier (:func:`..mixer.measure_song`). Sans mesure — ou quand
-    rien n'y sonne —, tous attendent.
+    """Les sept points du mastering, d'après ``song`` — la mesure du
+    morceau entier (:func:`..mixer.measure_song`) : la sortie du Deluge,
+    puis les six du fichier. Sans mesure — ou quand rien n'y sonne —, tous
+    attendent ; une mesure sans l'entrée de la chaîne ne dit que les crêtes.
 
     ``reference`` : la mesure du morceau de référence, s'il y en a un —
     c'est à sa couleur que le morceau se compare. ``drive`` : le niveau à
@@ -1080,11 +1307,19 @@ def master_points(project, song, reference=None, memory=None, drive=None
     if song is None or not math.isfinite(float(song.integrated)):
         return [Point(key, title)
                 for key, title in zip(MASTER_POINTS, titles)]
-    found = (_colour(project, song, reference, memory),
-             _level(project, song, drive, memory),
-             _peaks(project, song, memory))
-    return [_point(project, memory, key, title, findings)
-            for key, title, findings in zip(MASTER_POINTS, titles, found)]
+    advice = mastering.advise(song, project.mix.master, reference, drive)
+    readable = advice["clean"].state != WAITING
+    found = {"sortie": _output(project, song, memory) if readable else (),
+             "grave": _clean(project, advice["clean"], memory),
+             "couleur": _colour(project, song, reference, advice["eq"],
+                                memory),
+             "dynamique": _dynamics(project, advice["dyn"], memory),
+             "largeur": _width(project, advice["width"], memory),
+             "niveau": _level(project, song, advice["level"], memory),
+             "cretes": _peaks(project, song, memory)}
+    return [_point(project, memory, key, title, found[key])
+            if readable or key == "cretes" else Point(key, title)
+            for key, title in zip(MASTER_POINTS, titles)]
 
 
 def sound_wets(project) -> dict[int, float]:
@@ -1094,17 +1329,31 @@ def sound_wets(project) -> dict[int, float]:
     cran 50, le cran 7 presque rien (0,02). Pour un kit, la plus mouillée
     de ses rangées ; pour une piste sans son à elle, rien.
 
+    Le son est celui que la tranche règle (:func:`..strip.applied`) : son
+    envoi au cran que la console veut ; un kit compte aussi l'envoi de son
+    étage.
+
     C'est ce que :func:`..mixanalysis.measure` attend pour ``wet``."""
-    from ..fixedpoint import to_unit
+    from .. import atelier
+    from ..fixedpoint import INT32_MIN, to_unit
 
     out: dict[int, float] = {}
     for track in project.tracks:
-        sounds = []
-        if track.kind == "synth" and track.preset is not None:
-            sounds = [track.preset.sound]
+        strip = project.mix.strips.get(track.uid) or _NEUTRAL
+        settings = getattr(strip, "deluge", None) or mixer.DelugeStrip()
+        amounts = []
+        # Le son qu'on entend — même généré à l'écoute, faute de preset.
+        target = atelier.strip_target(project, track.uid) \
+            if track.kind == "synth" else None
+        if target is not None:
+            sound = strip_.applied(target, settings)
+            amounts = [int(sound.param("reverbAmount"))]
         elif track.kind == "kit" and track.kit is not None:
-            sounds = [row.sound for row in track.kit.rows]
-        amount = max((to_unit(int(sound.param("reverbAmount")))
-                      for sound in sounds), default=0.0)
+            kit = strip_.applied(track.kit, settings)
+            amounts = [int(row.sound.param("reverbAmount"))
+                       for row in kit.rows]
+            amounts.append(int((kit.params or {}).get("reverbAmount",
+                                                      INT32_MIN)))
+        amount = max((to_unit(value) for value in amounts), default=0.0)
         out[track.uid] = float(amount) ** 2
     return out

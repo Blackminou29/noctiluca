@@ -1496,6 +1496,39 @@ _POINT_STATES = {
 }
 
 
+def paint_point_mark(p: QPainter, centre: QPointF, state: str,
+                     color: str) -> None:
+    """La marque d'un point — une coche s'il est réglé (``"ok"``), un rond
+    plein s'il est à voir, un cercle vide tant qu'il n'est pas mesuré —, à
+    la couleur ``color``, autour de ``centre`` : celle de la liste du guide,
+    et celle des modules du master du fichier."""
+    couleur = QColor(color)
+    if state == "ok":
+        # Une coche, épaisse : elle se lit à dix pixels.
+        p.setPen(QPen(couleur, 2.2, Qt.PenStyle.SolidLine,
+                      Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        coche = QPainterPath()
+        coche.moveTo(centre.x() - 4.5, centre.y() + 0.5)
+        coche.lineTo(centre.x() - 0.5, centre.y() + 3.5)
+        coche.lineTo(centre.x() + 4.5, centre.y() - 3.5)
+        p.drawPath(coche)
+        # Le coude de la coche est sous le centre : un point plein y rend la
+        # marque lisible d'un coup d'œil.
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(couleur)
+        p.drawEllipse(centre, 1.6, 1.6)
+    elif state == "voir":
+        art.paint_glow(p, QRectF(centre.x() - 5, centre.y() - 5, 10, 10),
+                       color, 0.2, 0.35)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(couleur)
+        p.drawEllipse(centre, 4.5, 4.5)
+    else:
+        p.setPen(QPen(couleur, 1.4))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawEllipse(centre, 4.2, 4.2)
+
+
 class PointRow(QAbstractButton):
     """Un point du mixage ou du mastering, dans la liste en tête du guide :
     sa marque — une coche verte s'il est réglé, un rond plein à la couleur
@@ -1578,33 +1611,7 @@ class PointRow(QAbstractButton):
                 p.setPen(Qt.PenStyle.NoPen)
                 p.setBrush(QColor(SURFACE_HI))
                 p.drawRoundedRect(cadre, 7, 7)
-            couleur = QColor(self.color())
-            centre = self.mark_center()
-            if self._state == "ok":
-                # Une coche, épaisse : elle se lit à dix pixels.
-                p.setPen(QPen(couleur, 2.2, Qt.PenStyle.SolidLine,
-                              Qt.PenCapStyle.RoundCap,
-                              Qt.PenJoinStyle.RoundJoin))
-                coche = QPainterPath()
-                coche.moveTo(centre.x() - 4.5, centre.y() + 0.5)
-                coche.lineTo(centre.x() - 0.5, centre.y() + 3.5)
-                coche.lineTo(centre.x() + 4.5, centre.y() - 3.5)
-                p.drawPath(coche)
-                # Le coude de la coche est sous le centre : un point plein
-                # y rend la marque lisible d'un coup d'œil.
-                p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(couleur)
-                p.drawEllipse(centre, 1.6, 1.6)
-            elif self._state == "voir":
-                art.paint_glow(p, QRectF(centre.x() - 5, centre.y() - 5,
-                                         10, 10), self.color(), 0.2, 0.35)
-                p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(couleur)
-                p.drawEllipse(centre, 4.5, 4.5)
-            else:
-                p.setPen(QPen(couleur, 1.4))
-                p.setBrush(Qt.BrushStyle.NoBrush)
-                p.drawEllipse(centre, 4.2, 4.2)
+            paint_point_mark(p, self.mark_center(), self._state, self.color())
             # L'état, à droite ; le nom prend ce qui reste.
             petit = _font(8.0, 600)
             p.setFont(petit)

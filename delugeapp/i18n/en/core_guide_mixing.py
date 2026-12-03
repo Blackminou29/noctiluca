@@ -85,7 +85,6 @@ TEXTS = {
         "a kick and a bass hitting together is also the sound of many a song",
     "%s n'a pas besoin de ce grave : le lui retirer laisse la place à %s":
         "%s does not need these lows: taking them away leaves room for %s",
-    "La pompe sur %s": "The pump on %s",
     "à chaque coup de grosse caisse, %s s'efface un instant : les deux ne "
     "jouent plus fort ensemble":
         "on every kick, %s steps back for an instant: the two no longer play "
@@ -136,10 +135,6 @@ TEXTS = {
         "the bass: they keep the low end clean, the rest shares a room",
     "Un écho sur %s": "An echo on %s",
     "La pièce et l'écho": "The room and the echo",
-    "%d pistes envoient plus de 60 %% à la réverbération : son retour "
-    "dépasse le son direct":
-        "%d tracks send more than 60%% to the reverb: its return exceeds the "
-        "direct sound",
     "une nappe, une ambiance peuvent vouloir se noyer":
         "a pad, an ambience may want to drown",
     "Tout baigne dans la réverbération": "Everything is soaked in reverb",
@@ -189,10 +184,6 @@ TEXTS = {
         "heavily.",
     "descend de %s dB": "falls by %s dB",
     "monte de %s dB": "rises by %s dB",
-    "par décade, son spectre %s ; celui de votre référence %s":
-        "per decade, its spectrum %s; that of your reference %s",
-    "par décade, son spectre %s ; celui d'un morceau équilibré %s":
-        "per decade, its spectrum %s; that of a balanced song %s",
     "un genre a sa couleur : le lo-fi est sourd, la trance brillante":
         "a genre has its colour: lo-fi is dull, trance is bright",
     "Le morceau sonne sourd": "The song sounds dull",
@@ -215,15 +206,6 @@ TEXTS = {
         "spectrum %s — that of a balanced song %s.",
     "Un ton plus brillant": "A brighter tone",
     "Un ton plus sombre": "A darker tone",
-    "le ton de la sortie fait pencher tout le morceau d'un seul geste, de "
-    "trois décibels au plus : assez pour une couleur, pas pour refaire un "
-    "mixage":
-        "the output tone tilts the whole song in one gesture, by three "
-        "decibels at most: enough for a colour, not to redo a mix",
-    "Le ton de la sortie est déjà à fond : le reste se règle au mixage, avec "
-    "l'égaliseur des pistes.":
-        "The output tone is already at full: the rest is set in the mix, "
-        "with the tracks' equalizer.",
     "le morceau entier mesure %s LUFS ; sa destination en vise %s":
         "the whole song measures %s LUFS; its destination aims for %s",
     "la cible est celle de la destination choisie : une autre destination, "
@@ -280,5 +262,89 @@ TEXTS = {
     "marge se baisse à l'étape Mixer.":
         "The level pushed is already at its limit: it is the mix that is "
         "loud — its headroom is lowered at the Mix stage.",
-    "Passe-haut %d Hz sur %s": "High-pass %d Hz on %s",
+    # Chantier 4 : le guide parle la machine
+    "Passe-haut à %d sur %s": "High-pass at %d on %s",
+    "≈ %d Hz : %s": "≈ %d Hz: %s",
+    "La pompe à %d sur %s": "Pump at %d on %s",
+    "%d pistes envoient plus de %d à la réverbération du Deluge : son retour "
+    "couvre le son direct":
+        "%d tracks send more than %d to the Deluge's reverb: its return "
+        "covers the direct sound",
+    # Chantier 4 : le guide parle la machine
+    # Chantier 4, partie D : la sortie du Deluge, six points du fichier
+    "La sortie": "Output",
+    "La dynamique": "Dynamics",
+    "La largeur": "Width",
+    "sur le morceau entier, la crête de la sortie du Deluge est à %s dBFS : "
+    "au-dessus de la pleine échelle, la machine écrête":
+        "over the whole song, the Deluge's output peaks at %s dBFS: above "
+        "full scale, the machine clips",
+    "le niveau du fichier se règle dans son master, pas ici":
+        "the file's loudness is set in its master, not here",
+    "la marge part avec le morceau : trois décibels sous la pleine échelle, "
+    "la machine n'écrête plus":
+        "the headroom goes with the song: three decibels below full scale, "
+        "the machine no longer clips",
+    "La sortie du Deluge sature": "The Deluge's output clips",
+    "Sur le morceau entier, sa crête monte à %s dBFS : la machine écrête, et "
+    "le morceau écrit sur la carte se salit.":
+        "Over the whole song, its peak reaches %s dBFS: the machine clips, "
+        "and the song written to the card gets dirty.",
+    "sur le morceau entier, la crête de la sortie du Deluge est à %s dBFS":
+        "over the whole song, the Deluge's output peaks at %s dBFS",
+    "un morceau bas sur la machine ne perd rien : il y sonne seulement moins "
+    "fort":
+        "a quiet song on the machine loses nothing: it only sounds softer "
+        "there",
+    "six décibels sous la pleine échelle : assez haut pour la machine, assez "
+    "bas pour que rien n'écrête":
+        "six decibels below full scale: high enough for the machine, low "
+        "enough for nothing to clip",
+    "La sortie du Deluge est très basse": "The Deluge's output is very quiet",
+    "Sur le morceau entier, sa crête n'atteint que %s dBFS : sur la machine, "
+    "il sonnera bien plus bas que les autres morceaux.":
+        "Over the whole song, its peak only reaches %s dBFS: on the machine, "
+        "it will sound much quieter than other songs.",
+    "Le grave est à nettoyer": "The low end needs cleaning",
+    "Le morceau porte du continu ou de l'infra-grave":
+        "The song carries DC offset or infrasound",
+    "Le grave est en stéréo": "The low end is in stereo",
+    "Nettoyer le grave": "Clean the low end",
+    "le passe-haut et le grave en mono sont dans le master du fichier : le "
+    "morceau écrit sur la carte n'en garde rien":
+        "the high-pass and the mono low end are in the file's master: the "
+        "song written to the card keeps none of it",
+    "Le bas-médium s'épaissit": "The low mids thicken",
+    "Creuser vers %d Hz": "Cut around %d Hz",
+    "la cloche du bas-médium, dans l'égaliseur du fichier, retire la moitié "
+    "de la bosse":
+        "the low-mid bell, in the file's equalizer, takes out half the bump",
+    "Vers %d Hz, le bas-médium s'épaissit aussi : la cloche en retire la "
+    "moitié.":
+        "Around %d Hz, the low mids thicken too: the bell takes out half.",
+    "deux plateaux de l'égaliseur du fichier font pencher tout le morceau, "
+    "de quatre décibels au plus : assez pour une couleur, pas pour refaire "
+    "un mixage":
+        "two shelves of the file's equalizer tilt the whole song, by four "
+        "decibels at most: enough for a colour, not to redo a mix",
+    "L'égaliseur du fichier est déjà au plus fort que le guide propose : le "
+    "reste se règle au mixage, avec l'égaliseur des pistes.":
+        "The file's equalizer is already as strong as the guide proposes: "
+        "the rest is set in the mix, with the tracks' equalizer.",
+    "Une bande varie plus que les autres":
+        "One band varies more than the others",
+    "Des bandes varient plus que les autres":
+        "Some bands vary more than the others",
+    "Tenir %s": "Hold %s",
+    "Tenir ces bandes": "Hold these bands",
+    "le compresseur d'une bande, dans le master du fichier, ne touche qu'elle":
+        "a band's compressor, in the file's master, touches only that band",
+    "Le morceau est presque mono": "The song is almost mono",
+    "La gauche et la droite s'éloignent": "Left and right drift apart",
+    "Ouvrir un peu": "Widen a little",
+    "Resserrer un peu": "Narrow a little",
+    "la largeur du fichier écarte ou rapproche ce qui diffère entre la "
+    "gauche et la droite ; le grave reste au centre":
+        "the file's width spreads or narrows what differs between left and "
+        "right; the low end stays in the centre",
 }

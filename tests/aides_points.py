@@ -62,12 +62,20 @@ def lue(p, pistes=None, **champs) -> mixanalysis.MixMeasure:
 
 
 def entier(pente: float = -5.0, niveau: float = -14.0, limiteur: float = 0.5,
-           plage: float = 6.0) -> mixer.SongMeasure:
+           plage: float = 6.0, **entree) -> mixer.SongMeasure:
     """Un morceau entier mesuré, écrit à la main : son spectre descend de
-    ``pente`` dB par décade."""
+    ``pente`` dB par décade, à l'entrée du master du fichier comme à sa
+    sortie. L'entrée est sans histoire — rien à nettoyer, trois bandes de
+    même plage, une largeur ordinaire, la sortie du Deluge à −6 dBFS —,
+    sauf ``entree`` (les champs d'une :class:`mixer.InputMeasure`)."""
     bandes = [float(f) for f in loudness.BANDS]
+    spectre = (tuple(bandes), tuple(-30.0 + pente * math.log10(f / 1000.0)
+                                    for f in bandes))
+    champs = dict(dc=0.0, infra=0.1, low_side=2.0, side=12.0, corr=0.8,
+                  bands=(-20.0, -26.0, -32.0), ranges=(12.0, 12.0, 12.0),
+                  spectrum=spectre, integrated=niveau - 6.0, true_peak=-3.0,
+                  machine_peak=-6.0)
+    champs.update(entree)
     return mixer.SongMeasure(
         integrated=niveau, true_peak=-1.0, lra=plage, limiter=limiteur,
-        seconds=120.0,
-        spectrum=(tuple(bandes), tuple(-30.0 + pente * math.log10(f / 1000.0)
-                                       for f in bandes)))
+        seconds=120.0, spectrum=spectre, input=mixer.InputMeasure(**champs))

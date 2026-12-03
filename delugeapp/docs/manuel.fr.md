@@ -490,7 +490,7 @@ Sur une carte :
 
 **Ses propositions**, sous les constats, portent une pastille d'or : ce qui manque à l'étape affichée, et de quoi l'entendre. À l'étape Développer : une partie absente — batterie, basse, accords, mélodie —, composée sur les accords lus dans le morceau ; des variations, quand chaque piste n'a qu'un clip ; une suite de quatre accords, pour sortir d'une boucle d'une mesure. À l'étape Structurer : la structure du genre, pour une boucle d'une seule section ; une entrée et une sortie allégées, quand tout joue partout. Chaque proposition offre jusqu'à trois variantes, qui s'écoutent avec le morceau, sur une copie ; le bouton d'or garde celle que vous avez écoutée, et les flèches la retirent.
 
-**Aux étapes Mixer et Masteriser**, le guide ne lit plus les notes : il **mesure le son**. En tête du panneau, une liste nomme ce qu'il regarde — cinq points pour le mixage, trois pour le mastering —, chacun avec sa marque : une **coche verte**, le point est réglé ; un **rond plein**, il est à voir — ambre pour « à écouter », rouge pour une erreur probable — ; un **cercle vide**, il n'est pas encore mesuré. Un clic sur un point à voir amène sa carte sous les yeux. Tant que les points attendent leur mesure, une ligne, sous la liste, dit ce que fait le guide — « Je mesure le mélange » —, ou ce qu'il attend de vous. Le détail est aux deux étapes : [Les cinq points du guide](#atelier-points-mixage) et [Les trois points du guide](#atelier-points-mastering).
+**Aux étapes Mixer et Masteriser**, le guide ne lit plus les notes : il **mesure le son**. En tête du panneau, une liste nomme ce qu'il regarde — cinq points pour le mixage, sept pour le mastering —, chacun avec sa marque : une **coche verte**, le point est réglé ; un **rond plein**, il est à voir — ambre pour « à écouter », rouge pour une erreur probable — ; un **cercle vide**, il n'est pas encore mesuré. Un clic sur un point à voir amène sa carte sous les yeux. Tant que les points attendent leur mesure, une ligne, sous la liste, dit ce que fait le guide — « Je mesure le mélange » —, ou ce qu'il attend de vous. Le détail est aux deux étapes : [Les cinq points du guide](#atelier-points-mixage) et [Les points du guide](#atelier-points-mastering).
 
 Quand rien n'accroche, le guide le dit, et vous laisse continuer. Au pied du panneau, « Ensuite : » annonce ce qui vient, et [Étape suivante] y mène.
 
@@ -549,7 +549,22 @@ L'écoute est au-dessus de la grille :
 !!! astuce La boucle suit vos gestes
     Pendant qu'un clip ou une section tourne, ce que vous changez s'entend une fraction de seconde plus tard, **sans relancer la boucle** : un coup allumé, une note tirée, une case de la grille, une piste coupée ou isolée, un volume retouché. Le son est recalculé un instant après votre dernier geste et prend la place de l'ancien à la même mesure. Seul un changement de durée — un clip doublé, un tempo — la fait repartir du début.
 
-**La batterie se dessine à la souris** : un clic dans la grille allume un coup, un second l'éteint ; un **clic droit** change sa force — fort, moyen, doux —, que la teinte du pad montre : de quoi poser des notes fantômes. La grille d'un kit de l'atelier montre toujours la grosse caisse, la caisse claire, le clap et les deux charleys, même sans coup : de quoi ajouter un clap là où il manque. **Les notes d'un synthé aussi** : un clic sur une case vide pose une croche à cette hauteur ; **tirer vers la droite** avant de relâcher lui donne la longueur parcourue ; un clic sur une note la retire, un clic droit change sa force — une fausse note se corrige sans refaire le clip.
+**La batterie se dessine à la souris** : un clic dans la grille allume un coup, un second l'éteint ; un **clic droit** change sa force — fort, moyen, doux —, que la teinte du pad montre : de quoi poser des notes fantômes. La grille d'un kit de l'atelier montre toujours la grosse caisse, la caisse claire, le clap et les deux charleys, même sans coup : de quoi ajouter un clap là où il manque. Un clic sur le **nom d'une rangée** fait entendre son coup, seul. **Les notes d'un synthé aussi** : un clic sur une case vide pose une croche à cette hauteur ; **tirer vers la droite** avant de relâcher lui donne la longueur parcourue ; un clic sur une note la retire, un clic droit change sa force.
+
+**Une note se tire aussi** — une fausse note se corrige sans refaire le clip :
+
+| Geste | Effet |
+|---|---|
+| tirer une note par son corps | elle se déplace, en temps et en hauteur, d'un pas à la fois |
+| tirer son bord droit | elle s'allonge ou se raccourcit |
+| tirer une barre de la bande des forces | sa force exacte, de 1 à 100 |
+| cliquer une touche du clavier | la note s'entend, seule, avec le son de la piste |
+
+Le curseur dit le geste : une double flèche sur le bord d'une note, une main sur son corps ; un contour doré montre où elle ira avant que vous la lâchiez. Deux notes de même hauteur ne se chevauchent pas — la machine ignorerait la seconde — : une note déplacée ou rallongée s'arrête où commence la suivante, et ne se pose pas dans une autre. Pendant une écoute, une touche du clavier ne l'interrompt pas : la boucle joue déjà ce son.
+
+**Le rouleau en grand.** [Agrandir] — ou [[F11]] — ouvre **l'éditeur de clip** : une fenêtre à part, à agrandir à volonté, où le rouleau a toute la place. Tout le clavier y est, du do −2 au sol 8, chaque note sur une rangée de taille fixe ; la fenêtre s'ouvre sur les notes du clip. La molette défile en hauteur ; avec [[Maj]], dans le temps ; avec [[Ctrl]] elle grossit les rangées, avec [[Ctrl+Maj]] le temps. Les touches − et +, après **Hauteurs** et **Temps**, font de même, et [Tout voir] remet le clip entier dans la largeur, ses notes au milieu. Tirer une note près d'un bord fait défiler la vue ; pendant l'écoute, la vue suit la barre blanche. Au pied de la fenêtre, la note que survole la souris et sa place : « Mi3 — mesure 2, temps 3 ».
+
+L'éditeur montre **le clip choisi dans l'atelier** et le suit : changez de piste ou de clip dans la grille du morceau, il change avec vous. Ce que vous y dessinez est dans le morceau ; [Défaire] et [Refaire] — [[Ctrl+Z]], [[Ctrl+Y]] — valent pour les deux fenêtres. [Écouter le clip], [En boucle], [Avec le morceau], [Octave −] et [Octave +] y sont ceux du volet [Notes], au même réglage ; [[Espace]] écoute ou arrête, [[Échap]] ferme la fenêtre, qui retient sa place et sa taille. Une batterie s'y dessine de même, ses rangées plus hautes ; quand le kit en a beaucoup, elles défilent.
 
 **Un clip venu du Deluge se retouche comme les autres** : la ligne sous la grille le rappelle, vos retouches iront dans une nouvelle version du morceau, et l'original reste tel quel (voir [6. Sortir](#atelier-ecrire)). Le clip de batterie d'un morceau du Deluge montre les rangées qu'il porte dans ce morceau ; pour y faire jouer un son qu'il n'a pas, passez par un clip neuf.
 
@@ -682,25 +697,31 @@ Une ligne résume le tout : le nombre de sections, de mesures, la durée et le t
 
 ## 4. Mixer {#atelier-mixer}
 
-L'étape Mixer est une **console** : l'équilibre du morceau s'y règle **en l'écoutant**. Lancez l'écoute de la section choisie — le pad vert de la barre, ou [[Espace]] — : elle tourne en boucle, et ce que vous réglez s'entend aussitôt, sans attendre un calcul.
+L'étape Mixer est une **console** : l'équilibre du morceau s'y règle **en l'écoutant**. Lancez l'écoute de la section choisie — le pad vert de la barre, ou [[Espace]] — : elle tourne en boucle, et ce que vous réglez s'entend sans la relancer.
 
-[[figure console | La console de l'étape Mixer, et le guide à côté d'elle. | Le spectre ; ce que chaque piste occupe, du grave à l'aigu ; Une tranche ; sa place, sa réverbération, son niveau, ses vumètres, M et S ; Les retours ; la réverbération et l'écho, que les pistes se partagent ; La sortie ; la marge, le niveau en LUFS, le limiteur ; Le guide ; ses cinq points : réglé, à voir, pas encore mesuré]]
+[[figure console | La console de l'étape Mixer, et le guide à côté d'elle. | Le spectre ; ce que chaque piste occupe, du grave à l'aigu ; Une tranche ; sa place, son envoi, son niveau, ses vumètres, M et S ; L'envoi ; vers la réverbération du morceau, au cran du Deluge ; La sortie ; la marge, le niveau en LUFS, le limiteur ; Le guide ; ses cinq points : réglé, à voir, pas encore mesuré]]
 
-**Une tranche par piste**, à sa couleur. De haut en bas : son nom ; deux petits boutons — sa **place**, de gauche à droite, et ce qu'elle envoie à la **réverbération** — ; son **curseur de niveau**, en décibels, flanqué de deux vumètres : la crête, qui tient un instant puis retombe, et le niveau moyen ; enfin [M] et [S], qui font taire la piste ou l'isolent à l'écoute, comme dans la grille du morceau. Un curseur ou un bouton se tire à la souris — [[Maj]] pour régler fin — ou se tourne à la molette ; un double-clic le remet au neutre. Tirer un curseur ne fait qu'un geste à défaire.
+**Une tranche par piste**, à sa couleur. De haut en bas : son nom ; deux petits boutons — sa **place**, de gauche à droite, et ce qu'elle envoie à la **réverbération** du morceau, au cran du Deluge — ; son **curseur de niveau**, en décibels, flanqué de deux vumètres : la crête, qui tient un instant puis retombe, et le niveau moyen ; enfin [M] et [S], qui font taire la piste ou l'isolent à l'écoute, comme dans la grille du morceau. Un curseur ou un bouton se tire à la souris — [[Maj]] pour régler fin — ou se tourne à la molette ; un double-clic le remet au neutre. Tirer un curseur ne fait qu'un geste à défaire.
 
-À droite des pistes, les deux **retours**, [Réverb.] et [Écho] — l'espace que les pistes se partagent, dont le curseur dose ce qui revient dans le mélange —, puis la sortie, [Master] : sa **marge**, c'est-à-dire ce qu'on retire à tout le mélange avant la sortie, ses vumètres, le niveau en LUFS de ce qui joue, et ce que retient le limiteur quand il travaille. Un morceau composé dans l'atelier part avec douze décibels de marge ; un morceau ouvert depuis la carte part à zéro : il sonne comme la machine le joue.
+À droite des pistes, la sortie, [Master] : sa **marge**, c'est-à-dire ce qu'on retire à tout le mélange avant la sortie, ses vumètres, le niveau en LUFS de ce qui joue, et ce que retient le limiteur quand il travaille. Un morceau composé dans l'atelier part avec douze décibels de marge ; un morceau ouvert depuis la carte part à zéro : il sonne comme la machine le joue.
 
 À gauche de la console, deux volets :
 
 - [Spectre] montre ce que chaque piste occupe, du grave à l'aigu, à sa couleur.
-- [Tranche] montre tous les réglages de la piste choisie, chacun avec sa valeur en clair : sa place, un **passe-haut** qui retire le grave d'une piste qui n'en a pas besoin, le grave, le médium et l'aigu de son égaliseur, sa **compression**, la **pompe** — la piste baisse à chaque coup grave de la batterie, et la grosse caisse passe —, ses envois vers la réverbération et vers l'écho. Un clic sur le nom d'une tranche ouvre ce volet et choisit sa piste ; un clic sur le nom d'un retour y montre ce qu'il est. En mode avancé s'ajoutent la fréquence du médium, la taille et la couleur de la réverbération, le temps et la répétition de l'écho.
+- [Tranche] montre la place de la piste choisie, puis **les réglages de son instrument sur le Deluge** : un **passe-haut** qui retire le grave d'une piste qui n'en a pas besoin, le grave et l'aigu de son égaliseur, sa **compression**, la **pompe** — la piste baisse à chaque coup de la batterie, et la grosse caisse passe —, son envoi vers la réverbération, son **écho**. Un clic sur le nom d'une tranche ouvre ce volet et choisit sa piste. En mode avancé s'ajoutent les fréquences du grave et de l'aigu, le taux, l'attaque et la relâche du compresseur, le temps de l'écho.
 
-!!! retenir Un mixage fait sur l'ordinateur
-    Niveaux en décibels, égaliseur, compression, retours : ce mixage est celui de l'atelier. Il s'entend à l'écoute, pour toutes les pistes — celles venues du Deluge comme les pistes MIDI ou CV, qui s'écoutent avec un son du style. Le volume « au cran de la machine » d'une piste reste au volet [Son] : c'est lui que le morceau écrit emporte sur le Deluge.
+!!! retenir La console règle le Deluge
+    Chaque bouton du volet [Tranche] est un réglage du son sur la machine, **au cran du Deluge** — le nombre que montre son écran : 20 au passe-haut ici, c'est 20 là-bas ; dessous, ce qu'il vaut (« 20 · 266 Hz »). Tant que vous n'y touchez pas, il montre ce que le son porte, et le son reste tel qu'il est ; un double-clic l'y ramène. L'écoute rend ces réglages par le calcul du Deluge, et [Reporter le mixage sur le Deluge], à l'étape Sortir, les écrit dans le morceau : ce que vous entendez ici, la machine le jouera.
+
+Un réglage du son **recalcule sa piste** : ses notes restent calculées, seuls ses effets se refont, et la boucle continue de jouer pendant ce temps — le volet dit « La piste se recalcule », puis le son change. Le niveau, la place et la marge, eux, s'entendent à l'instant.
+
+**La pompe** est le sidechain du Deluge : il lui faut une batterie qui a son kit, et dont une rangée déclenche la pompe. Si aucune ne le fait, l'atelier fait déclencher la grosse caisse — à l'écoute comme dans le morceau écrit. Sans batterie, ou tant que la batterie n'a pas de kit, le bouton est verrouillé, et le volet dit pourquoi. **La réverbération** est celle du morceau entier : chaque piste y envoie son bouton, et sa taille se règle à l'étape Masteriser, sous « Sur le Deluge ». Sur la machine, son retour pompe avec le son qui lui envoie le plus : régler la pompe de celui-là change aussi la réverbération des autres.
+
+Une piste **MIDI ou CV** sonne hors du Deluge : sa tranche n'a que son niveau et sa place, qui jouent à l'écoute, avec un son du style ; le volet le dit.
 
 Dans une fenêtre basse, les tranches se serrent : elles gardent leur curseur, leurs vumètres, [M] et [S], et leurs deux boutons se retrouvent au volet [Tranche]. Quand les pistes sont nombreuses, leurs tranches défilent ; la sortie reste en vue.
 
-Une section seule ne dit pas tout : [Morceau entier], en haut du plan de travail — ici et à l'étape Masteriser —, joue le morceau section après section, depuis le début de la section choisie. Ses pistes se calculent une fois, puis la console se règle en l'écoutant, comme pour une section ; [[Espace]] l'arrête.
+Une section seule ne dit pas tout : [Morceau entier], en haut du plan de travail — ici et à l'étape Masteriser —, joue le morceau section après section, depuis le début de la section choisie. Ses pistes se calculent une fois, puis la console se règle en l'écoutant, comme pour une section — un réglage du son y recalcule sa piste sur tout le morceau, ce qui demande plus de temps ; [[Espace]] l'arrête. À côté, « À l'écoute : [Deluge] [Fichier] » choisit ce qu'on entend : la sortie de la machine — ce que jouera le morceau écrit — ou le fichier, avec son master (voir l'étape Masteriser).
 
 ### Les cinq points du guide {#atelier-points-mixage}
 
@@ -710,11 +731,11 @@ En entrant à l'étape, le guide **mesure le mélange** : la section la plus ple
 |---|---|---|
 | **Les niveaux** | le niveau de chaque piste contre celui de la batterie : la basse un peu dessous, les accords plus bas, la mélodie entre les deux | un équilibre de départ — tous les curseurs, d'un geste —, ou le même avec la batterie ou la mélodie en avant |
 | **La place** | qui joue au centre, qui joue sur les côtés ; une piste dont les deux voies s'annulent, et qui disparaîtrait en mono | écarter les pistes qui ne portent ni le grave ni le chant, peu ou beaucoup |
-| **Le grave** | deux pistes fortes en même temps sous 120 Hz ; une piste qui porte du grave sans en avoir besoin | un passe-haut sur la piste qui peut s'en passer, ou la pompe sur la basse |
+| **Le grave** | deux pistes fortes en même temps sous 120 Hz ; une piste qui porte du grave sans en avoir besoin | un passe-haut, au cran du Deluge, sur la piste qui peut s'en passer, ou la pompe sur la basse |
 | **L'espace** | un mélange où rien ne résonne, ou qui baigne dans la réverbération | une même pièce, légère, sur ce qui n'est ni la batterie ni la basse, un écho sur la mélodie — ou moitié moins d'envoi |
 | **La marge** | la crête du mélange avant la sortie : au-dessus de zéro, elle sature | baisser l'ensemble de ce qu'il faut — ou le monter, s'il est très bas |
 
-Chaque point à voir a sa carte, comme tout constat du guide. [Tel quel] et le bouton d'une proposition — « Équilibré », « Une répartition légère » — se comparent **pendant que la boucle tourne** : le son change à l'instant, rien n'est recalculé, rien n'est gardé. Si rien ne joue, la section la plus pleine se lance avec la proposition. Le bouton d'or la garde : les curseurs et les boutons de la console prennent ses valeurs, l'écoute continue, et la flèche de la barre la défait d'un geste. [C'est voulu] range le point, sans rien changer au son.
+Chaque point à voir a sa carte, comme tout constat du guide. [Tel quel] et le bouton d'une proposition — « Équilibré », « Une répartition légère » — se comparent **pendant que la boucle tourne** : le son change à l'instant, et rien n'est gardé. Une proposition qui règle le son d'une piste sur le Deluge — un passe-haut, une pompe, un envoi — se calcule d'abord une fois ; puis la boucle passe de l'une à l'autre sans s'arrêter. Si rien ne joue, la section la plus pleine se lance avec la proposition. Le bouton d'or la garde : les curseurs et les boutons de la console prennent ses valeurs, l'écoute continue, et la flèche de la barre la défait d'un geste. [C'est voulu] range le point, sans rien changer au son.
 
 Après chaque geste — une proposition gardée, un curseur tiré, une piste rendue muette —, le guide **remesure** de lui-même, un instant plus tard : le point réglé prend sa coche, et le ruban compte — « 3 points sur 5 ». Quand un constat désigne une bande de fréquences — le grave que deux pistes se disputent —, le volet [Spectre] la trace, et la piste à traiter devient celle de la console.
 
@@ -732,11 +753,38 @@ Le mastering règle **le son d'ensemble du morceau fini** : où il va, à quel n
 - [Dynamique -18] : un mastering qui garde ses écarts de niveau, pour une écoute attentive.
 - [Libre] : aucune cible ; le niveau se lit, sans verdict.
 
-[Mesurer le morceau] calcule le morceau entier — ses pistes, gardées pour que la mesure suivante aille vite, puis leur mélange — et remplit trois colonnes :
+[Mesurer le morceau] calcule le morceau entier — ses pistes, gardées pour que la mesure suivante aille vite, puis leur mélange. Avant toute mesure, les chiffres disent « à mesurer ».
 
-- **Niveau** : le niveau du morceau en LUFS, contre sa cible ; sa **crête vraie**, le plus haut point du signal, qui doit rester sous zéro ; sa **plage**, l'écart entre ses passages calmes et ses passages forts ; et, quand il travaille, ce que le **limiteur** retient en moyenne — le prix d'un niveau poussé. Avant toute mesure, la colonne dit « à mesurer ».
-- **Équilibre** : le spectre du morceau, du grave à l'aigu.
-- **Master** : la sortie. Sa **couleur** — [Deluge] garde la sortie de la machine, ses aigus adoucis et sa saturation quand le mélange est fort ; [Nette] la retire : le mélange tel quel, plus clair — et quatre boutons. **Ton** : plus sombre ou plus brillant. **Colle** : une compression douce de tout le mélange, qui soude les pistes entre elles. **Largeur** : de mono à élargi, le grave restant au centre. **Niveau** : ce qu'on pousse dans le limiteur — le morceau sonne plus fort, au prix de ses crêtes.
+Le mastering se fait en **deux volets**, et celui qu'on regarde règle **ce qu'on entend** :
+
+- [Sur le Deluge] — « Ces réglages partent avec le morceau. » Ce que la machine porte pour le morceau entier, au cran du Deluge. **Colle** : le seuil de son compresseur maître, qui tient tout le morceau. **Taille** : celle de sa réverbération, où chaque piste envoie son bouton [Réverb.]. En mode avancé s'ajoutent le taux, l'attaque, la relâche, le filtre de détection et le dosage du compresseur, l'amortissement et la largeur de la réverbération — sa diffusion, dans le modèle d'un morceau neuf. Tant que vous n'y touchez pas, chaque bouton montre ce que le morceau porte. Au-dessus, une fois le morceau mesuré, la crête de la sortie du Deluge sur le morceau entier : au-dessus de 0 dBFS, la machine écrête. Tout cela s'écrit dans le morceau avec [Reporter le mixage sur le Deluge]. On y entend la sortie de la machine : ce que jouera le morceau écrit.
+- [Fichier audio] — « Ces réglages ne sont que dans le fichier exporté. » Le master du fichier, et ce qu'on en mesure. On y entend le fichier : ce que sera l'export.
+
+Ce qu'on entend se redit en tête du plan de travail, aux étapes Mixer, Masteriser et Sortir : « À l'écoute : [Deluge] [Fichier] » — le même interrupteur, le même état ; la barre d'état le dit quand il change. En mode avancé, deux écoutes de contrôle suivent les deux volets, pour l'oreille seule — rien n'en passe dans le morceau ni dans le fichier : [Mono], où s'entend ce qui s'annule entre la gauche et la droite, et [Petit haut-parleur], comme sur un téléphone : en mono, rien sous 150 Hz ni au-dessus de 6 kHz. Un second clic les retire ; quitter l'étape Masteriser ou le mode avancé les éteint. Aux étapes Idée, Développer et Structurer, où l'interrupteur ne paraît pas, on entend le fichier. Passer de l'une à l'autre écoute, d'une proposition à l'autre ou tourner un bouton ne fait ni clic ni saut : le son fond de l'un à l'autre en une fraction de seconde.
+
+### Le fichier audio {#atelier-fichier-audio}
+
+Le volet [Fichier audio] montre d'abord ce qu'on mesure du fichier :
+
+- **Niveau** : le niveau du morceau en LUFS, contre sa cible ; sa **crête vraie**, le plus haut point du signal, qui doit rester sous zéro ; sa **plage**, l'écart entre ses passages calmes et ses passages forts ; quand il travaille, ce que le **limiteur** retient en moyenne — le prix d'un niveau poussé ; et les chiffres **d'avant** le master du fichier — ce qui entre dans sa chaîne —, à côté de ceux d'après.
+- **Équilibre** : le spectre du morceau, du grave à l'aigu ; en pointillé, la pente d'un morceau équilibré — ou celle de votre morceau de référence — et, en gris, sa tolérance ; en doré, la courbe de l'égaliseur du fichier.
+- **Dans le temps** : le niveau de chaque section contre la cible — on voit que le refrain porte plus que l'intro ; au-dessus de la cible, une plateforme d'écoute baissera le morceau.
+- **Ce que retient chaque étage**, en écoute : le compresseur de chaque bande, la colle, le limiteur ; puis la **corrélation** de la gauche et de la droite — à +1, le morceau est mono ; sous 0, des sons s'annulent en mono.
+
+Puis le **master du fichier**. Il part de la sortie du Deluge — [Deluge] : ses aigus adoucis, et sa saturation quand le mélange est fort — ou du mélange net — [Nette] : le mélange tel quel, plus clair —, et traverse six modules, dans l'ordre :
+
+| Module | Ce qu'il fait | Ses boutons |
+|---|---|---|
+| **1. Nettoyer** | retire le continu et l'infra-grave, qui ne s'entendent pas mais occupent la marge ; passe le grave en mono | **Passe-haut** ; **Grave mono** |
+| **2. Égaliser** | quatre bandes : deux plateaux, deux cloches | **Grave**, **Bas-médium**, **Haut-médium**, **Aigu** ; en mode avancé, leurs fréquences et la largeur des deux cloches |
+| **3. Dynamique** | un compresseur par bande — grave, médium, aigu —, puis la colle de tout le mélange | **Grave**, **Médium**, **Aigu**, **Colle** ; en mode avancé, les deux coupures |
+| **4. Chaleur** | une saturation douce, qui épaissit et arrondit | **Chaleur** |
+| **5. Largeur** | resserre ou élargit, le grave restant au centre | **Largeur** |
+| **6. Niveau** | le limiteur à crête vraie, vers la destination | **Niveau** ; en mode avancé, le **Plafond** |
+
+Une fois le morceau mesuré, chaque module dit **ce que l'assistant mesure et ce qu'il propose** — « côté du grave : 22 % · proposé : Grave mono sous 120 Hz » — ou pourquoi il n'y a rien à faire, et prend sa marque : une coche s'il est réglé ou sans objet, un rond s'il est à voir. [Écouter] fait entendre sa proposition, sur une copie ; un second clic rend le morceau tel quel. [Garder] la pose ; [Défaire] la rend.
+
+[Proposer un mastering] remplit toute la chaîne d'après la mesure du morceau, sa destination et — s'il y en a un — le morceau de référence, à la force choisie : [Léger], chaque correction à moitié, ni colle ni chaleur ; [Équilibré], chaque correction entière, un peu de colle ; [Appuyé], des corrections plus fortes, plus de colle, un peu de chaleur. Sans mesure, le morceau se mesure d'abord. La proposition s'écoute avant de se garder : [Avec] la fait entendre, [Tel quel] le morceau — **à niveau égal** : plus fort paraît toujours meilleur ; le plus fort des deux est baissé au niveau de l'autre — rien n'est monté, rien ne sature —, et l'on entend ce qu'elle change vraiment. Le niveau égal ne vaut qu'ici, à l'écoute « Fichier » : il attend que le niveau de la proposition soit mesuré (« mesure de son niveau… ») et se remesure quand le morceau change. Changer de force refait la proposition. [Garder] la pose — celle d'un module ne pose que ses réglages —, [Laisser] l'oublie ; [Défaire] rend la chaîne d'avant. Ouvrir un autre morceau l'oublie aussi.
 
 Un réglage fait à cette étape relance la mesure de lui-même, une seconde après le dernier geste. Un changement fait ailleurs — une note, un clip, une section — laisse les chiffres en place, marqués « à remesurer » : [Mesurer le morceau] les refait. La mesure laisse de côté les pistes muettes, comme le fera le fichier fini ; le solo, lui, n'est que pour l'oreille.
 
@@ -744,17 +792,21 @@ Un réglage fait à cette étape relance la mesure de lui-même, une seconde apr
 
 En mode avancé, [Morceau de référence…] choisit un morceau fini que vous aimez, en fichier audio : la barre d'état dit son niveau, et son équilibre se dessine en gris derrière le vôtre, ramené au même niveau — c'est la forme qu'on compare, pas la force. Rien n'en est copié. [Sans référence] le retire.
 
-### Les trois points du guide {#atelier-points-mastering}
+### Les points du guide {#atelier-points-mastering}
 
-Une fois le morceau mesuré, le guide en juge trois points :
+Une fois le morceau mesuré, le guide en juge sept points : un pour le Deluge — ce que la machine jouera —, six pour le fichier fini. Ceux du fichier se jugent sur ce qui entre dans son master — la sortie du Deluge, ou le mélange net —, et leurs propositions ne règlent que le fichier : le morceau écrit sur la carte n'en garde rien.
 
 | Point | Ce qu'il regarde | Ce qu'il propose |
 |---|---|---|
-| **La couleur** | la pente du spectre, du grave à l'aigu, contre celle d'un morceau équilibré — ou contre celle de votre morceau de référence, si vous en avez choisi un | un ton plus brillant, ou plus sombre |
+| **La sortie** | la crête de la sortie du Deluge sur le morceau entier : au-dessus de la pleine échelle, la machine écrête ; sous -18 dBFS, le morceau y sonnera bien plus bas que les autres | baisser, ou monter l'ensemble : la marge, qui part avec le morceau |
+| **Le grave** | le continu et l'infra-grave, qui ne s'entendent pas mais occupent la marge ; un grave en stéréo sous 120 Hz, qui s'affaiblit en mono | nettoyer : un passe-haut à 25 Hz, le grave en mono sous 120 Hz |
+| **La couleur** | la pente du spectre, du grave à l'aigu, contre celle d'un morceau équilibré — ou contre celle de votre morceau de référence, si vous en avez choisi un ; une bosse du bas-médium, entre 200 et 500 Hz | un ton plus brillant, ou plus sombre — deux plateaux de l'égaliseur du fichier — ; la cloche du bas-médium, qui retire la moitié de la bosse |
+| **La dynamique** | la plage de chaque bande — grave, médium, aigu — sur 400 ms : une bande qui varie bien plus que les deux autres | son compresseur, qui ne touche qu'elle |
+| **La largeur** | ce qui diffère entre la gauche et la droite au-dessus de 120 Hz, et leur corrélation | ouvrir un peu un morceau presque mono ; resserrer une gauche et une droite qui n'ont presque rien en commun |
 | **Le niveau** | le niveau du morceau contre la cible de sa destination | « Atteindre -14 LUFS » : ce qu'il faut pousser dans le limiteur pour y arriver, calculé sur le morceau entier |
 | **Les crêtes** | ce que le limiteur retient : au-delà de quatre décibels en moyenne, les attaques s'écrasent | pousser moins, ou viser une destination moins forte |
 
-Tant que le morceau n'est pas mesuré, les trois points attendent, et le guide nomme le bouton : [Mesurer le morceau]. Garder une proposition règle la sortie — le bouton **Ton** ou **Niveau** tourne, la destination change — et la mesure repart d'elle-même : le point réglé prend sa coche, et le ruban dit le niveau atteint — « -14,1 LUFS · prêt ». Changé à une autre étape, le morceau demande une nouvelle mesure : les points attendent de nouveau, et le guide le dit. [C'est voulu], lui, range un point sans rien remesurer.
+Tant que le morceau n'est pas mesuré, les points attendent, et le guide nomme le bouton : [Mesurer le morceau]. Garder une proposition règle la sortie et la mesure repart d'elle-même : le point réglé prend sa coche, et le ruban dit les deux masterings — « Deluge prêt · fichier -14,1 LUFS ». Changé à une autre étape, le morceau demande une nouvelle mesure : les points attendent de nouveau, et le guide le dit. [C'est voulu], lui, range un point sans rien remesurer.
 
 « Atteindre -14 LUFS » se calcule juste après la mesure, en arrière-plan : une dizaine de secondes pour un morceau de quatre minutes. Gardée avant la fin de ce calcul, la proposition pose une estimation, que la mesure suivante affine.
 
@@ -764,11 +816,11 @@ La dernière étape donne au morceau ses deux sorties : un **fichier audio fini*
 
 ### Le fichier fini {#atelier-fichier-fini}
 
-[Exporter le morceau fini…] écrit le morceau **mixé et masterisé, tel que vous l'entendez dans le studio**, dans un fichier WAV à 44,1 kHz, hors de la carte. Il commence par le mesurer, si ce n'est déjà fait ; puis son plan dit, avant d'écrire : le fichier, sa durée, son niveau en LUFS contre la cible de sa destination, sa crête vraie — et les pistes muettes, **qui n'y seront pas**. Le solo, lui, ne compte pas : il n'est que pour l'oreille. Un fichier qui existe déjà n'est remplacé qu'après cette question.
+[Exporter le morceau fini…] écrit le morceau **mixé et masterisé, tel que vous l'entendez dans le studio**, dans un fichier WAV à 44,1 kHz, hors de la carte. Il commence par le mesurer, si ce n'est déjà fait ; puis son plan dit, avant d'écrire : le fichier, **ce qu'il contient** — le mixage, la sortie du Deluge ou le mélange net, et les modules du master audio que vous avez réglés —, sa durée, son niveau en LUFS contre la cible de sa destination, sa crête vraie — et les pistes muettes, **qui n'y seront pas**. C'est le son de « À l'écoute : [Fichier] », à l'échantillon près. Le solo, lui, ne compte pas : il n'est que pour l'oreille. Une proposition de l'assistant qu'on écoute avec [Avec], ou qu'on n'a pas gardée, n'y est pas non plus, et le plan le dit : [Garder] la pose d'abord. Un fichier qui existe déjà n'est remplacé qu'après cette question.
 
 Deux finesses, au choix dans la liste à côté du bouton : **WAV 24 bits**, pour garder le morceau, l'envoyer, le publier ; **WAV 16 bits**, pour un CD ou un appareil qui ne lit que cela — un bruit de dispersion, imperceptible, y remplace l'erreur d'arrondi.
 
-En mode avancé, une seconde liste écrit le morceau **avec ses pistes**, une par fichier à côté de lui (« NOM - Basse.wav », « NOM - Batterie.wav »…) : **mixées** — chacune passée par sa tranche et ses retours, sans le mastering : leur somme est le mélange d'avant la sortie — ou **brutes**, telles que le Deluge les joue, avant la console. Ce sont des fichiers de travail pour un autre logiciel, en 32 bits flottants : rien n'y écrête.
+En mode avancé, une seconde liste écrit le morceau **avec ses pistes**, une par fichier à côté de lui (« NOM - Basse.wav », « NOM - Batterie.wav »…) : **mixées** — chacune à son niveau et à sa place, sans le mastering : leur somme est le mélange d'avant la sortie — ou **brutes**, avant le niveau et la place de la console. Les unes comme les autres portent les réglages de leur tranche sur le Deluge — passe-haut, égaliseur, compression, pompe, envois —, qui sont dans le calcul du son. Ce sont des fichiers de travail pour un autre logiciel, en 32 bits flottants : rien n'y écrête.
 
 Le calcul part en arrière-plan, et vous pouvez continuer à travailler ; rien n'est écrit sur la carte. Les conditions des notes y jouent comme à l'écoute, leur hasard changeant d'une section à l'autre ; une note de remplissage se tait. Une piste MIDI ou CV, dont le vrai son est hors du Deluge, y joue avec un son du style.
 
@@ -790,7 +842,7 @@ Le morceau s'en souvient : sous [Sortir], le ruban dit « audio exporté » — 
 
 Dans un morceau neuf, les synthés portent leur son et leur volume ; la batterie, un kit bâti avec vos échantillons, ou celui que vous avez choisi ; les pistes MIDI et CV, leur canal. Le parcours est celui de tout [morceau écrit](#parcours-morceau) : le nom, le plan, puis l'écriture. Une ligne dit ensuite ce qui est écrit, et [Voir dans Morceaux] l'ouvre sur la page Morceaux. Le nom sous lequel il est écrit devient celui du morceau — la prochaine écriture le propose —, et le morceau rejoint [les brouillons](#atelier-brouillons).
 
-[Reporter le mixage sur le Deluge] — la case paraît dès que la console a un niveau ou une place à donner — fait suivre au morceau écrit le mixage du studio : le niveau de chaque tranche et la marge de la sortie deviennent le **volume** de la piste, au cran de la machine ; sa place, son **panoramique**. Le plan le dit piste par piste. Un morceau composé dans l'atelier part avec douze décibels de marge : sans ce report, la machine le jouerait douze décibels plus fort que le studio, et saturerait. L'égaliseur, la compression, la pompe, les retours et le mastering restent sur l'ordinateur — la place d'une batterie aussi — ; le projet, lui, garde ses volumes. Une copie retouchée ou une version complétée gardent les sons du morceau d'origine tels quels : rien n'y est reporté, et l'étape le dit.
+[Reporter le mixage sur le Deluge] — la case paraît dès que la console a quelque chose à donner à la machine — fait suivre au morceau écrit le mixage de la console. Le niveau de chaque tranche et la marge de la sortie deviennent le **volume** de la piste, au cran de la machine ; sa place, son **panoramique** — celle d'une batterie aussi. Chaque réglage du volet [Tranche] est posé sur le son ou le kit de la piste, la rangée de la batterie qui déclenche la pompe est armée comme à l'écoute, et ce que règle « Sur le Deluge » devient le compresseur maître et la réverbération du morceau. Le plan le dit piste par piste — « passe-haut 0 → 20, pompe 0 → 25 ». Un morceau composé dans l'atelier part avec douze décibels de marge : sans ce report, la machine le jouerait douze décibels plus fort que le studio, et saturerait. Ce qu'il ne contient pas, le plan le dit aussi : le master audio — il n'est que dans le fichier exporté — et le niveau et la place des pistes MIDI et CV. « À l'écoute : [Deluge] » fait entendre ce qu'il jouera. Le projet, lui, garde ses sons tels qu'ils sont : le report ne touche que le morceau écrit. Un morceau ouvert depuis la carte dont le mixage est à reporter est **rebâti**, et l'annonce le dit ; décochée, la case garde l'écriture d'avant — une copie retouchée ou une version complétée —, sans rien reporter.
 
 Une exception à « un fichier nouveau » : si le nom est celui d'un morceau **que l'atelier a écrit**, et que ni vous ni le Deluge ne l'avez changé depuis, l'application propose de le **remplacer** par la nouvelle version — [Oui] — plutôt que d'en écrire une seconde à côté — [Non]. L'ancienne est gardée dans `_BACKUP`, à la racine de la carte. Un morceau enregistré sur la machine, lui, n'est jamais remplacé.
 
@@ -885,6 +937,26 @@ En mode avancé, deux onglets de plus. [Paramètres] montre les principaux régl
 
 L'original n'est jamais réécrit.
 
+## Le volume par lots {#volume-par-lots}
+
+En mode avancé, [Volume par lots…] règle **d'un coup** le volume de tous les presets que la liste montre. Le filtre, c'est la liste : tapez une recherche, choisissez une catégorie, et le lot ne porte que sur ce qui reste affiché. Avec plusieurs lignes choisies ([[Ctrl]] ou [[Maj]] et un clic), il propose d'abord de ne régler que celles-là.
+
+La fenêtre montre le plan avant d'écrire :
+
+- **Sur** dit ce que le lot règle : « Les 37 presets affichés — catégorie Bass », ou « Les 5 presets choisis ».
+- [Décaler le volume] bouge chaque volume du **même écart**, en décibels, de −12 à +12 : les sons gardent leurs écarts entre eux. C'est le réglage « une fois pour toutes » — toute une bibliothèque descend, ou monte, ensemble. [Donner le même cran] met au contraire tous les volumes au même cran, de 0 à 50 comme sur l'écran de la machine : les écarts s'effacent. Tout en bas du champ, « tel quel » ne change rien — pour un morceau, c'est le départ de ses deux réglages : on règle les pistes de synthé, les kits restent tels qu'ils sont.
+- L'**aperçu** donne, fichier par fichier, le cran d'avant et le cran d'après — ceux qui changent d'abord — et, quand il y a lieu, une remarque : « bute au maximum » pour un son qui ne peut pas monter plus haut que 50, « volume automatisé : laissé », « fichier illisible : laissé ». La phrase sous le tableau compte le tout.
+
+[Appliquer] écrit. Dans chaque fichier, **seul le volume change** : sa valeur est remplacée dans le texte du fichier, après la preuve que rien d'autre ne diffère de l'original, et le fichier est relu. L'original de chacun est gardé **hors de la carte**, dans le dossier de l'application. Un fichier qui a changé entre l'aperçu et l'écriture est laissé tel quel, et une boîte le nomme. Un grand lot prend quelques secondes : sa barre de progression a un bouton [Annuler]. L'écriture s'arrête alors après le fichier en cours, et la barre d'état dit combien sont récrits. Des morceaux ne se récrivent qu'après une question, « non » par défaut, qui dit combien. Pendant que la carte se synchronise, le lot — et son annulation — attendent qu'elle ait fini : la barre d'état le dit. Une fois écrit, le lot part vers le Deluge à la synchronisation suivante, comme tout ce que l'application écrit.
+
+[Annuler le dernier lot], dans la même fenêtre, remet les originaux après votre accord — sauf les fichiers que vous avez modifiés depuis, qui restent comme ils sont. Arrêtée en chemin elle aussi, l'annulation se reprend : la même commande remet le reste. Les dix derniers lots de chaque nature — presets, kits, morceaux — sont gardés. [Fermer] quitte sans rien écrire.
+
+!!! retenir Le cran de la machine n'est pas un décibel
+    Le volume va de 0 à 50, et le niveau suit le carré du cran : −6 dB ramènent un cran 40 à 28, −12 dB le divisent par deux. Un preset déjà au cran 50 ne peut plus monter, et l'aperçu le dit : pour garder les écarts d'une bibliothèque dont beaucoup de sons sont au maximum, baissez-la plutôt que de la monter.
+
+!!! pro Les morceaux déjà enregistrés
+    Un morceau porte ses propres réglages d'instruments, dans **chaque clip** : un lot de presets ne le change pas — le nouveau volume vaut pour les presets que vous chargerez désormais. Pour régler les morceaux eux-mêmes, la page Morceaux a son [Volume par lots…] (voir [Le volume des pistes, par lots](#lots-morceaux)), avec deux réglages : les pistes de synthé, les pistes de kit. C'est la **seule** commande de l'application qui réécrit un morceau en place : dix caractères pour dix dans le texte du fichier, la preuve faite que rien d'autre ne change, l'original gardé hors de la carte, et [Annuler le dernier lot] le remet. Le volume du morceau entier, celui des rangées d'un kit et un volume automatisé ne bougent pas.
+
 # Kits {#kits page=Kits}
 
 > Les kits de batterie rangée par rangée : ce que joue chaque pad, et surtout ce qui ne joue plus.
@@ -910,6 +982,10 @@ Sous le tableau, une grille de pas : une ligne par rangée, seize pas par mesure
 
 - [Utiliser dans l'atelier] fait de ce kit la batterie du morceau de l'atelier, ou du prochain : il y joue les clips de batterie, et s'écrit avec le morceau (voir [Des sons venus d'autres pages](#atelier-venus)).
 - En mode avancé, [Motif en MIDI] écrit le motif dans un fichier `.mid`, à l'endroit choisi, hors de la carte.
+
+## Le volume des kits, par lots {#volume-kits}
+
+En mode avancé, [Volume par lots…] règle d'un coup le volume des kits que la liste montre, ou des lignes choisies — la même fenêtre, le même aperçu et le même retour que pour les presets (voir [Le volume par lots](#volume-par-lots)). C'est le **volume du kit entier** qui change : ses rangées gardent leurs écarts entre elles. À savoir : [Écouter le kit] ramène ici un kit trop fort sous la saturation, si bien qu'un écart de volume ne s'y entend pas toujours ; sur la machine, il s'applique.
 
 # Échantillons {#echantillons page=Samples}
 
@@ -1133,10 +1209,10 @@ L'onglet [Kit de batterie] assemble un kit **à partir de vos échantillons**. L
 
 # Morceaux {#morceaux page=Songs}
 
-> Ce que contient chaque morceau, ce dont il dépend, et ce qui lui manque — en lecture seule, et à continuer dans l'atelier.
+> Ce que contient chaque morceau, ce dont il dépend, et ce qui lui manque — à écouter, et à continuer dans l'atelier.
 
-!!! retenir Une page qui ne modifie jamais un morceau
-    Un preset se regénère, un échantillon se retélécharge ; un morceau est du travail. Rien sur cette page n'écrit dans un fichier de morceau. Ses exports écrivent **ailleurs**, à l'endroit que vous choisissez.
+!!! retenir Une page qui touche un morceau d'une seule façon
+    Un preset se regénère, un échantillon se retélécharge ; un morceau est du travail. Une seule commande de cette page écrit dans un fichier de morceau : [Volume par lots…], au niveau avancé, qui remplace ses **seuls volumes de piste**, après la preuve que rien d'autre ne change, l'original gardé hors de la carte (voir [Le volume par lots](#volume-par-lots)). Ses exports écrivent **ailleurs**, à l'endroit que vous choisissez.
 
 ## La liste et la fiche {#liste-morceaux}
 
@@ -1159,6 +1235,10 @@ Un preset ou un échantillon marqué « ABSENT » rendra le morceau muet par end
 - [Arrêter] coupe l'écoute, et le calcul s'il tourne encore.
 
 L'écoute est celle de l'atelier, vérifiée contre des exports de pistes de la machine. Les pistes MIDI, CV et audio ne sonnent pas ici : seul le Deluge les fait jouer. Rien n'est écrit sur la carte.
+
+## Le volume des pistes, par lots {#lots-morceaux}
+
+En mode avancé, [Volume par lots…] règle d'un coup le volume des **pistes de synthé** et des **pistes de kit** des morceaux que la liste montre — ou des lignes choisies —, chacune de son réglage : la même fenêtre, le même aperçu et le même retour que pour les presets (voir [Le volume par lots](#volume-par-lots)). Le morceau est réécrit **en place** : seuls ses volumes de piste changent, dans chaque clip qui joue l'instrument.
 
 ## Ouvrir dans l'atelier {#morceau-atelier}
 
@@ -1655,7 +1735,7 @@ En mode avancé, les cases [Calculer les empreintes (détection des doublons)], 
 Deux garde-fous, cochés par défaut — **laissez-les** :
 
 - [Demander confirmation avant toute écriture] : aucune écriture sur la carte sans une question préalable ;
-- [Créer une copie .bak avant de réécrire un XML] : chaque preset ou kit réécrit laisse une copie datée à côté de lui.
+- [Créer une copie .bak avant de réécrire un XML] : chaque preset ou kit réécrit laisse une copie datée à côté de lui. Un [lot de volume](#volume-par-lots) fait autrement — il peut toucher des centaines de fichiers : il garde chaque original hors de la carte, dans le dossier de l'application, que cette case soit cochée ou non.
 
 Dessous, le **dossier des sauvegardes** faites depuis la page Santé ; vide, elles vont dans le dossier de configuration de l'application.
 
@@ -1693,7 +1773,7 @@ Lancée depuis l'archive Linux, depuis ses sources, ou d'un endroit qu'elle ne p
 ## Les garde-fous {#garde-fous}
 
 - **Tout est simulé d'abord.** Rangement, réparation, suppression, traitement, envoi : le plan s'affiche opération par opération, et rien n'est touché avant un clic de confirmation. Un plan qui supprime ou qui change la longueur de fichiers le signale en rouge.
-- **Chaque XML réécrit laisse un `.bak` daté** à côté de lui (Réglages ▸ Sûreté des écritures).
+- **Chaque XML réécrit laisse un `.bak` daté** à côté de lui (Réglages ▸ Sûreté des écritures) ; un lot de volume garde ses originaux hors de la carte, et sait les remettre.
 - **Un doublon n'est supprimé que s'il est identique octet par octet**, jamais sur la foi d'une empreinte partielle.
 - **Les morceaux ne sont jamais réécrits.** L'application en crée de nouveaux ; elle ne modifie pas les vôtres. L'atelier écrit toujours une nouvelle version, à côté de l'ancienne.
 - **Le dialecte d'origine est conservé** : un fichier d'un ancien firmware est réécrit dans son format, et le Deluge continue de le lire.
@@ -1707,14 +1787,16 @@ Voici réunies toutes les commandes qui écrivent sur la carte. Chacune montre s
 | Page | Commandes |
 |---|---|
 | Échantillons | [Traiter…], [Annuler un traitement…], [Écrire le kit], [Exporter en fichiers…], [Écrire en morceau], [Envoyer au Deluge…], [Créer un instrument…], [Table d'onde…], [Sur un pad du Deluge] |
-| Presets | [Dupliquer] |
+| Presets | [Dupliquer], [Volume par lots…] |
+| Kits | [Volume par lots…] |
+| Morceaux | [Volume par lots…] — en place, les seuls volumes de piste |
 | Générateur | [Enregistrer dans SYNTHS], [Générer un lot dans un dossier…], [Enregistrer dans KITS] |
 | Atelier | [Écrire le morceau] |
 | Santé | [Corriger automatiquement], [Supprimer les doublons], [Relier automatiquement], [Archiver dans _UNUSED], [Restaurer] |
 | Réglages | [Créer la copie de travail], [Synchroniser maintenant], [Suppressions à confirmer…], [Mettre à jour la sauvegarde] — cette dernière écrit dans votre sauvegarde |
 | Outils | [Firmware du Deluge…], qui pose un `.bin` à la racine |
 
-Les pages Kits, Morceaux et Mémo, elles, n'écrivent jamais sur la carte ; [Essayer dans l'atelier] et [Utiliser dans l'atelier] non plus.
+Les pages Morceaux et Mémo, elles, n'écrivent jamais sur la carte ; [Essayer dans l'atelier] et [Utiliser dans l'atelier] non plus.
 
 # Raccourcis clavier {#raccourcis icone=list}
 
@@ -1738,6 +1820,7 @@ Les pages Kits, Morceaux et Mémo, elles, n'écrivent jamais sur la carte ; [Ess
 | [[Ctrl+D]] | Deluge en direct |
 | [[Ctrl+Maj+D]] | synchroniser avec le Deluge |
 | [[Ctrl+Z]], [[Ctrl+Y]] | dans l'atelier, défaire le dernier geste, puis le refaire |
+| [[F11]] | dans l'atelier, le clip en grand, dans l'éditeur de clip |
 | [[Espace]] | écouter, ou arrêter l'écoute |
 | [[F1]] | ce manuel, au chapitre de la page affichée |
 | [[Ctrl+Q]] | quitter |
@@ -1900,6 +1983,7 @@ Rien d'écrit à moitié ne reste sur la carte : une sauvegarde interrompue est 
 | Originaux des traitements audio | `_BACKUP` à la racine de la carte |
 | Échantillons archivés | `_UNUSED` à la racine de la carte |
 | Copies avant réécriture | un `.bak` daté, à côté de chaque XML réécrit |
+| Originaux des lots de volume | `lots`, dans le dossier de configuration : un dossier daté par lot, les dix derniers ; `lots/a-remettre` garde, sans limite, l'original d'un fichier mal écrit que l'application n'a pas pu remettre |
 
 Le **dossier de configuration** est `%APPDATA%\Noctiluca` sous Windows, `~/.config/Noctiluca` ailleurs. La variable d'environnement `NOCTILUCA_CONFIG` le déplace — et la copie de travail avec lui. Réglages ▸ À propos ▸ [Ouvrir] l'affiche dans l'Explorateur.
 

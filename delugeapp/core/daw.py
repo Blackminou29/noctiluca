@@ -40,7 +40,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..i18n import N_, counted, tr, untranslated
-from . import dxml, midifile
+from . import dxml, midifile, songmaster
 from .analysis import classify_drum
 from .model import Clip, Kit, Sound, ticks_per_bar
 
@@ -160,6 +160,10 @@ class DawSong:
     #: Le compresseur maître et le volume du morceau
     #: (:class:`.dsp.MasterCompressor`) ; ``None`` : ceux d'un morceau neuf.
     compressor: object = None
+    #: La réverbération du morceau, lue dans son fichier
+    #: (:func:`.songmaster.reverb_settings`) — Freeverb sans ``model`` ;
+    #: ``None`` : celle d'un morceau neuf.
+    reverb: object = None
 
     @property
     def length(self) -> float:
@@ -402,7 +406,8 @@ def from_deluge(path: Path, name: str = "") -> DawSong:
                   mode_notes=tuple(sorted({int(m) % 12
                                            for m in song.mode_notes}))
                   or (0, 2, 4, 5, 7, 9, 11),
-                  compressor=_master_compressor(root))
+                  compressor=_master_compressor(root),
+                  reverb=songmaster.reverb_settings(songmaster.read(root)))
 
     # Les pistes, dans l'ordre des instruments du morceau.
     holder = _first(root, ("instruments", "tracks"))
@@ -677,7 +682,25 @@ def _clip_audio(song: DawSong, track: DawTrack, clip: DawClip,
             parts.setdefault(cle, []).append(NoteEvent(
                 n.start * 4.0, n.length * 4.0, 60,
                 max(1, round(n.velocity / 127.0 * 100))))
-        gain = render.kit_gain(son)
+        if not parts:
+            return None
+        # Les rangées, puis l'étage du kit (:func:`.render.kit_stage`) :
+        # son volume, ses filtres, son écho, sa pompe, sa place.
+        rendered = render.render_parts(
+            parts, sons, bpm=song.bpm, sr=44100, sd=sd, normalize=False,
+            should_stop=should_stop, sidechain_hits=hits, output=False,
+            song_key=(song.root, song.mode_notes), split=True)
+        if rendered is None:
+            return None
+        dry, send, frames = rendered
+        staged = render.kit_stage(son, dry, send, song.bpm, hits=hits,
+                                  reverb=song.reverb)
+        if not raw:
+            from . import dsp
+
+            staged = dsp.output_stage(staged)
+        return np.asarray(render._resampled(staged.T, frames),
+                          dtype=np.float64)
     else:
         parts = {"son": [NoteEvent(n.start * 4.0, n.length * 4.0, n.pitch,
                                    max(1, round(n.velocity / 127.0 * 100)))
@@ -689,7 +712,8 @@ def _clip_audio(song: DawSong, track: DawTrack, clip: DawClip,
     audio = render.render_parts(parts, sons, bpm=song.bpm, sr=44100, sd=sd,
                                 normalize=False, should_stop=should_stop,
                                 sidechain_hits=hits, output=not raw,
-                                song_key=(song.root, song.mode_notes))
+                                song_key=(song.root, song.mode_notes),
+                                reverb=song.reverb)
     if audio is None:
         return None
     return np.asarray(audio, dtype=np.float64) * gain

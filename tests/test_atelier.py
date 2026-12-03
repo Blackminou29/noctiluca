@@ -38,7 +38,7 @@ BAC_A_SABLE.mkdir(parents=True, exist_ok=True)
 _os.environ["NOCTILUCA_CONFIG"] = str(BAC_A_SABLE)
 
 from delugeapp.core import (accomp, atelier, conditions, db, dxml,  # noqa: E402
-                            genres, midiport, render, rhythm, scan,
+                            genres, midiport, mixer, render, rhythm, scan,
                             sdcard, songinsert, songwriter, synthgen,
                             theory, variation, wav)
 from delugeapp.core.delugelink import DelugeLink, Transport  # noqa: E402
@@ -804,7 +804,9 @@ class TestLAutomation(CarteCase):
                             projet.mix, self.sd, 0)
         self.assertTrue(np.array_equal(rapide, plein))
         self.assertFalse(np.array_equal(premier, plein))
-        refaites = (cle, "piste#%d" % accords.uid)
+        # La partie changée refait son rendu et ses voix (le second étage
+        # du cache, :func:`render.render_parts`).
+        refaites = (cle, "voix#" + cle, "piste#%d" % accords.uid)
         for nom, valeur in gardes.items():
             if nom not in refaites:
                 self.assertIs(cache[nom], valeur, nom)       # repris tel quel
@@ -1079,6 +1081,25 @@ class TestLeCheminUnique(CarteCase):
                             for coups in entier.tracks.values()
                             for c in coups), "chaque section à sa place")
 
+    def test_l_etage_du_kit_s_entend(self):
+        """Une batterie passe par l'étage de son kit
+        (:func:`render.kit_stage`) : sa place à mi-course à droite laisse
+        la voie droite telle quelle et baisse la gauche de moitié."""
+        projet = self._projet()
+        batterie = next(t for t in projet.tracks if t.is_drums)
+        clip = batterie.clips[0]
+        parts, _fondue, mesures = atelier.clip_parts(projet, batterie.uid,
+                                                     clip.key)
+        centre = atelier.raw_tracks(atelier.passage(projet, parts, mesures),
+                                    sd=self.sd)[batterie.uid]
+        batterie.kit.params["pan"] = 1 << 30
+        droite = atelier.raw_tracks(atelier.passage(projet, parts, mesures),
+                                    sd=self.sd)[batterie.uid]
+        self.assertGreater(float(np.max(np.abs(centre[:, 0]))), 0.01)
+        np.testing.assert_allclose(droite[:, 1], centre[:, 1], atol=1e-6)
+        np.testing.assert_allclose(droite[:, 0], centre[:, 0] * 0.5,
+                                   atol=1e-6)
+
     def test_une_rangee_que_le_kit_n_a_pas_sonne_quand_meme(self):
         from unittest import mock
 
@@ -1120,10 +1141,13 @@ class TestLeCheminUnique(CarteCase):
         self.assertLess(float(np.max(np.abs(audio - attendu))), 1e-6)
         # Un son du kit qui résonne plus longtemps que le motif : rien
         # n'est coupé.
-        long = np.full((10 * 44100, 2), 1e7)
-        with mock.patch.object(render, "render_parts", return_value=long):
+        # (Les rangées se rendent maintenant en deux parts — le sec et
+        # l'envoi vers la réverbération —, que l'étage du kit reprend.)
+        long = np.full((2, 10 * 44100), 1e7)
+        with mock.patch.object(render, "render_parts", return_value=(
+                long, np.zeros(long.shape[1]), long.shape[1])):
             audio = atelier.raw_tracks(passage, sd=self.sd)[batterie.uid]
-        self.assertEqual(audio.shape[0], long.shape[0])
+        self.assertEqual(audio.shape[0], long.shape[1])
         self.assertGreater(float(np.min(np.abs(audio[-100:]))), 1e-3)
         # Sans kit du tout — pas de carte — : la batterie synthétisée.
         batterie.kit = None
@@ -1528,23 +1552,21 @@ class TestLeCheminUnique(CarteCase):
         self.assertGreater(float(np.max(np.abs(
             _render_mix(passage, None, self.sd)))),
             float(np.max(np.abs(entendu))))
-        # Les réglages, le tempo (l'écho, la relâche de la pompe) et la
-        # batterie (la pompe) vont au moteur.
+        # Le niveau et la place d'une tranche vont au moteur ; la pompe,
+        # l'écho, le passe-haut sont dans les pistes elles-mêmes depuis le
+        # chantier 4 (tests/test_tranche.py).
         basse = next(t for t in projet.tracks if t.part == "Basse")
         regle = mixer.Mix()
         regle.master.gain = -24.0
-        regle.strip(basse.uid).duck = 1.0
-        regle.strip(basse.uid).echo = 0.5
+        regle.strip(basse.uid).gain = -6.0
+        regle.strip(basse.uid).pan = 0.5
         avec = mixer.bounce(pistes, regle, bpm=passage.bpm,
                             source=passage.source)
         self.assertTrue(np.array_equal(
             _render_mix(passage, regle, self.sd), avec))
         self.assertFalse(np.array_equal(avec, mixer.bounce(
-            pistes, regle, bpm=passage.bpm)), "la pompe ne s'entend pas")
-        autre = mixer.bounce(pistes, regle, bpm=120.0, source=passage.source)
-        self.assertFalse(avec.shape == autre.shape
-                         and np.array_equal(avec, autre),
-                         "le tempo ne s'entend pas")
+            pistes, projet.mix, bpm=passage.bpm, source=passage.source)),
+            "le niveau et la place de la basse ne s'entendent pas")
         # Un niveau de tranche fait taire sa piste dans ce qu'on entend.
         for piste in projet.tracks:
             projet.mix.strip(piste.uid).gain = mixer.GAIN_FLOOR
@@ -1696,24 +1718,25 @@ class TestLeMorceauEnAudio(CarteCase):
     # -- le fichier fini (chantier 2, tâche 13) ------------------------------ #
 
     def _regle(self, projet):
-        """Une console réglée : un niveau, une place, un envoi, une sortie
-        poussée."""
+        """Une console réglée : un niveau, une pompe, une place, un envoi —
+        au cran du Deluge —, une sortie poussée."""
         autres = [t for t in projet.tracks if not t.is_drums]
         projet.mix.strip(autres[0].uid).gain = -3.0
-        projet.mix.strip(autres[0].uid).duck = 0.6
+        projet.mix.strip(autres[0].uid).deluge.duck = 20
         projet.mix.strip(autres[1].uid).pan = 0.4
-        projet.mix.strip(autres[1].uid).reverb = 0.3
-        projet.mix.master.drive = 6.0
+        projet.mix.strip(autres[1].uid).deluge.reverb = 15
+        projet.mix.master.audio.drive = 6.0
         return projet
 
     def _annoncee(self, projet, entendues=None):
-        """La mesure que l'étape Masteriser annonce de ce morceau."""
+        """La mesure que l'étape Masteriser annonce de ce morceau — sans
+        l'entrée de la chaîne, que l'export ne mesure pas."""
         from delugeapp.core import mixer
 
         passage = atelier.song_passage(projet)
         return mixer.measure_song(
             atelier.raw_tracks(passage, sd=self.sd), projet.mix, passage.bpm,
-            audible=entendues, source=passage.source)
+            audible=entendues, source=passage.source, inputs=False)
 
     def _dossiers_de_pistes(self) -> set:
         return set(Path(tempfile.gettempdir()).glob("noctiluca-pistes-*"))
@@ -1746,7 +1769,7 @@ class TestLeMorceauEnAudio(CarteCase):
         self.assertAlmostEqual(loudness.integrated(audio),
                                annoncee.integrated, delta=0.1)
         self.assertLessEqual(loudness.true_peak_db(audio),
-                             projet.mix.master.ceiling + 0.05)
+                             projet.mix.master.audio.ceiling + 0.05)
         self.assertAlmostEqual(audio.shape[0] / sr, annoncee.seconds,
                                places=3)
         # Ni fichier provisoire à côté, ni pistes laissées dans le dossier
@@ -1754,6 +1777,45 @@ class TestLeMorceauEnAudio(CarteCase):
         self.assertEqual([f.name for f in sortie.parent.iterdir()],
                          ["MORCEAU.wav"])
         self.assertEqual(self._dossiers_de_pistes(), avant)
+
+    def test_le_fichier_dit_ce_qu_il_contient(self):
+        """Le plan de l'export nomme ce que le fichier contient : le mixage,
+        la sortie du Deluge ou le mélange net, et les modules du master
+        audio qui sont réglés."""
+        projet = self._projet()
+        self.assertEqual(atelier.file_contents(projet),
+                         "Contient : le mixage, la sortie du Deluge, le "
+                         "master audio au neutre — le limiteur seul.")
+        projet.mix.master.machine = False
+        projet.mix.master.audio = mixer.AudioMaster(clean_hpf=25.0,
+                                                    eq_high=2.0, width=1.15)
+        self.assertEqual(atelier.file_contents(projet),
+                         "Contient : le mixage, le mélange net, le master "
+                         "audio — nettoyer, égaliser, la largeur.")
+        projet.mix.master.audio = mixer.AudioMaster(drive=3.0, glue=0.2,
+                                                    warmth=0.25)
+        self.assertEqual(atelier.file_contents(projet),
+                         "Contient : le mixage, le mélange net, le master "
+                         "audio — la dynamique, la chaleur, le niveau.")
+
+    def test_l_export_est_l_ecoute_fichier(self):
+        """Le fichier exporté, relu, est le son de l'écoute « fichier » à
+        l'échantillon près — la chaîne entière comprise — : le moteur, d'un
+        seul tenant, arrondi à 24 bits."""
+        projet = self._projet()
+        projet.mix.master.audio = mixer.AudioMaster(
+            clean_hpf=25.0, mono_below=120.0, eq_low=-2.0, eq_high=2.5,
+            dyn_mid=0.5, glue=0.3, warmth=0.25, width=1.15, drive=4.0)
+        sortie = Path(self._tmp.name) / "CHAINE.wav"
+        atelier.export_master(projet, sortie, sd=self.sd)
+        relu, _sr = wav.read(sortie)
+        passage = atelier.song_passage(projet)
+        ecoute = mixer.bounce(atelier.raw_tracks(passage, sd=self.sd),
+                              projet.mix, bpm=passage.bpm,
+                              source=passage.source)
+        self.assertEqual(relu.shape, ecoute.shape)
+        self.assertLessEqual(float(np.max(np.abs(relu - ecoute))),
+                             1.0 / 2 ** 23)
 
     def test_en_16_bits_un_bruit_de_dispersion(self):
         """Arrondi à 16 bits sans précaution, un son qui s'éteint se
@@ -1860,8 +1922,8 @@ class TestLeMorceauEnAudio(CarteCase):
 
         projet = self._regle(self._projet())
         autres = [t for t in projet.tracks if not t.is_drums]
-        projet.mix.strip(autres[0].uid).comp = 0.5
-        projet.mix.strip(autres[0].uid).duck = 0.6
+        projet.mix.strip(autres[0].uid).deluge.comp = 10
+        projet.mix.strip(autres[0].uid).deluge.duck = 20
         projet.mix.master.gain = -9.0
         sortie = Path(self._tmp.name) / "MORCEAU.wav"
         etapes = []
@@ -1884,13 +1946,15 @@ class TestLeMorceauEnAudio(CarteCase):
             info = wav.probe(fichier)
             self.assertEqual((info.bit_depth, info.sample_rate), (32, 44100))
             pistes.append(wav.read(fichier)[0])
-        # Leur somme est le mélange d'avant la sortie : chaque piste par sa
-        # tranche (la pompe comprise) et ses retours, à la marge de la
-        # console, sans la sortie du Deluge ni le limiteur.
+        # Leur somme est le mélange d'avant la sortie : chaque piste rendue
+        # avec les réglages de sa tranche sur le Deluge (sa compression, sa
+        # pompe), puis à son niveau et à sa place, à la marge de la console,
+        # sans la sortie du Deluge ni le limiteur.
         passage = atelier.song_passage(projet)
-        avant = mixer.Mix(strips=projet.mix.strips, space=projet.mix.space,
+        avant = mixer.Mix(strips=projet.mix.strips, song=projet.mix.song,
                           master=mixer.Master(gain=-9.0, machine=False,
-                                              ceiling=60.0))
+                                              audio=mixer.AudioMaster(
+                                                  ceiling=60.0)))
         attendu = mixer.bounce(atelier.raw_tracks(passage, sd=self.sd), avant,
                                bpm=passage.bpm, source=passage.source)
         somme = np.zeros((max(max(p.shape[0] for p in pistes),
@@ -3755,6 +3819,175 @@ class TestLesClipsALaMain(unittest.TestCase):
                                              45, 2), 100)
 
 
+class TestDeplacerUneNote(unittest.TestCase):
+    """Une note se tire : elle se déplace, se rallonge, prend une force
+    exacte — dans les règles de la machine."""
+
+    def setUp(self):
+        self.projet = atelier.new_project(atelier.Style(genre="house",
+                                                        seed=6))
+        par_part = {t.part: t for t in self.projet.tracks}
+        self.batterie, self.basse = par_part["Batterie"], par_part["Basse"]
+        self.uid = self.basse.uid
+        self.clip = atelier.empty_clip(self.projet, self.uid, bars=2)
+
+    def _pose(self, note, pas, duree=2.0, piste=None, clip=None):
+        atelier.toggle_note(self.projet, piste or self.uid,
+                            (clip or self.clip).key, note, pas, length=duree)
+
+    def _notes(self, clip=None):
+        return [(e.start, e.length, e.note)
+                for e in (clip or self.clip).events]
+
+    def _deplace(self, note, pas, vers_note, vers_pas):
+        return atelier.move_note(self.projet, self.uid, self.clip.key, note,
+                                 pas, vers_note, vers_pas)
+
+    def test_une_note_se_deplace_en_temps_et_en_hauteur(self):
+        self._pose(45, 4, 3.0)
+        # Saisie par son milieu (le pas 5), lâchée trois pas plus loin et une
+        # quinte plus haut : son départ avance d'autant.
+        note = self._deplace(45, 5, 52, 8)
+        self.assertEqual(self._notes(), [(7.0, 3.0, 52)])
+        self.assertIs(note, self.clip.events[0])
+
+    def test_sa_force_et_sa_condition_la_suivent(self):
+        self._pose(45, 4)
+        note = self.clip.events[0]
+        note.velocity, note.probability = 63, 50
+        self._deplace(45, 4, 47, 6)
+        self.assertEqual((note.velocity, note.probability), (63, 50))
+
+    def test_un_depart_hors_grille_garde_son_ecart(self):
+        self._pose(45, 2)
+        self.clip.events[0].start = 2.37
+        self._deplace(45, 2, 45, 5)
+        self.assertAlmostEqual(self.clip.events[0].start, 5.37)
+        # Jusqu'aux bords du clip : le premier pas, le dernier.
+        self._deplace(45, 5, 45, -20)
+        self.assertAlmostEqual(self.clip.events[0].start, 0.37)
+        self._deplace(45, 0, 45, 90)
+        self.assertAlmostEqual(self.clip.events[0].start, 31.37)
+
+    def test_dans_une_case_partagee_c_est_la_note_qui_y_part(self):
+        # Une note finit à 2,5 pas, une autre de même hauteur part à 2,6 :
+        # la case 2 désigne celle qui y part.
+        self._pose(45, 0)
+        self._pose(45, 3)
+        finit, part = self.clip.events
+        finit.start, finit.length = 0.5, 2.0
+        part.start, part.length = 2.6, 1.0
+        self._deplace(45, 2, 50, 2)
+        self.assertEqual((finit.note, part.note), (45, 50))
+
+    def test_les_notes_restent_rangees_par_depart(self):
+        self._pose(45, 0)
+        self._pose(47, 4)
+        self._deplace(45, 0, 45, 8)
+        self.assertEqual(self._notes(), [(4.0, 2.0, 47), (8.0, 2.0, 45)])
+
+    def test_elle_reste_dans_le_clip(self):
+        self._pose(45, 4, 4.0)
+        # Au-delà de la fin : le dernier pas, et ce qui dépasse est coupé.
+        self._deplace(45, 4, 45, 40)
+        self.assertEqual(self._notes(), [(31.0, 1.0, 45)])
+        # Avant le début : le premier pas.
+        self._deplace(45, 31, 45, -9)
+        self.assertEqual(self._notes(), [(0.0, 1.0, 45)])
+        # Sous la note la plus grave, au-dessus de la plus aiguë.
+        self._deplace(45, 0, -4, 0)
+        self.assertEqual(self._notes(), [(0.0, 1.0, 0)])
+        self._deplace(0, 0, 300, 0)
+        self.assertEqual(self._notes(), [(0.0, 1.0, 127)])
+
+    def test_sa_duree_s_arrete_a_la_note_suivante_de_meme_hauteur(self):
+        self._pose(45, 0, 6.0)
+        self._pose(50, 10, 2.0)
+        self._deplace(45, 0, 50, 6)
+        self.assertEqual(self._notes(), [(6.0, 4.0, 50), (10.0, 2.0, 50)])
+
+    def test_elle_ne_se_pose_pas_dans_une_autre_note(self):
+        self._pose(45, 0, 2.0)
+        self._pose(50, 8, 6.0)
+        avant = self._notes()
+        self.assertIsNone(self._deplace(45, 0, 50, 10))
+        self.assertEqual(self._notes(), avant)
+
+    def test_elle_passe_par_dessus_elle_meme(self):
+        # Avancée d'un pas, sur sa propre hauteur : ce n'est pas « une autre
+        # note », et sa durée ne se coupe pas sur elle-même.
+        self._pose(45, 4, 4.0)
+        self._deplace(45, 4, 45, 5)
+        self.assertEqual(self._notes(), [(5.0, 4.0, 45)])
+
+    def test_une_piste_a_une_voix_perd_les_notes_recouvertes(self):
+        cv = atelier.add_track(self.projet, "cv", clip=False)
+        clip = atelier.empty_clip(self.projet, cv.uid, bars=1)
+        for note, pas in ((40, 0), (43, 4), (47, 8)):
+            self._pose(note, pas, 2.0, piste=cv.uid, clip=clip)
+        atelier.move_note(self.projet, cv.uid, clip.key, 40, 0, 52, 4)
+        self.assertEqual(self._notes(clip), [(4.0, 2.0, 52), (8.0, 2.0, 47)])
+
+    def test_lachee_ou_elle_etait_rien_ne_change(self):
+        self._pose(45, 4, 3.0)
+        self.assertIsNone(self._deplace(45, 5, 45, 5))
+        self.assertIsNone(self._deplace(45, 9, 47, 12))     # case vide
+        self.assertEqual(self._notes(), [(4.0, 3.0, 45)])
+
+    def test_rallonger_s_arrete_a_la_fin_du_clip_et_a_la_suivante(self):
+        self._pose(45, 2, 2.0)
+        note = atelier.resize_note(self.projet, self.uid, self.clip.key, 45,
+                                   3, 7)
+        self.assertEqual(self._notes(), [(2.0, 7.0, 45)])
+        self.assertIs(note, self.clip.events[0])
+        self._pose(45, 12, 2.0)
+        atelier.resize_note(self.projet, self.uid, self.clip.key, 45, 2, 30)
+        self.assertEqual(self._notes()[0], (2.0, 10.0, 45))
+        # Déjà à cette longueur : rien ne change, et c'est dit.
+        self.assertIsNone(atelier.resize_note(self.projet, self.uid,
+                                              self.clip.key, 45, 2, 10))
+        atelier.resize_note(self.projet, self.uid, self.clip.key, 45, 12, 99)
+        self.assertEqual(self._notes()[1], (12.0, 20.0, 45))
+        self.assertIsNone(atelier.resize_note(self.projet, self.uid,
+                                              self.clip.key, 60, 0, 4))
+
+    def test_raccourcir_garde_un_quart_de_pas(self):
+        self._pose(45, 2, 6.0)
+        atelier.resize_note(self.projet, self.uid, self.clip.key, 45, 2, 0)
+        self.assertEqual(self._notes(), [(2.0, 0.25, 45)])
+
+    def test_rallonger_sur_une_piste_a_une_voix_s_arrete_a_la_suivante(self):
+        cv = atelier.add_track(self.projet, "cv", clip=False)
+        clip = atelier.empty_clip(self.projet, cv.uid, bars=1)
+        self._pose(40, 0, 2.0, piste=cv.uid, clip=clip)
+        self._pose(47, 6, 2.0, piste=cv.uid, clip=clip)
+        atelier.resize_note(self.projet, cv.uid, clip.key, 40, 0, 12)
+        self.assertEqual(self._notes(clip), [(0.0, 6.0, 40), (6.0, 2.0, 47)])
+
+    def test_la_force_exacte_se_pose_entre_1_et_100(self):
+        self._pose(45, 2, 4.0)
+        pose = lambda force: atelier.set_note_velocity(     # noqa: E731
+            self.projet, self.uid, self.clip.key, 45, 4, force)
+        self.assertEqual(pose(63), 63)
+        self.assertEqual(self.clip.events[0].velocity, 63)
+        self.assertEqual(pose(0), 1)
+        self.assertEqual(pose(400), 100)
+        self.assertIsNone(atelier.set_note_velocity(
+            self.projet, self.uid, self.clip.key, 45, 20, 50))
+
+    def test_une_batterie_refuse_ces_gestes(self):
+        clip = self.batterie.clips[0]
+        for geste in (
+                lambda: atelier.move_note(self.projet, self.batterie.uid,
+                                          clip.key, 60, 0, 62, 2),
+                lambda: atelier.resize_note(self.projet, self.batterie.uid,
+                                            clip.key, 60, 0, 4),
+                lambda: atelier.set_note_velocity(
+                    self.projet, self.batterie.uid, clip.key, 60, 0, 50)):
+            with self.assertRaises(ValueError):
+                geste()
+
+
 class TestLaStructureEtLEcoute(unittest.TestCase):
     """Dupliquer une section, écouter un clip avec le morceau, faire taire
     une piste."""
@@ -5295,13 +5528,12 @@ class TestReporterLeMixage(CarteCase):
         # ou non — celui d'avant ce chantier.
         self.assertEqual(self._octets(projet, "SANS"),
                          self._octets(projet, "AVEC", report_mix=True))
-        # Un égaliseur, une compression, un envoi, le mastering : rien de
-        # cela ne se reporte.
-        basse = self._piste(projet, "Basse")
-        tranche = projet.mix.strip(basse.uid)
-        tranche.low, tranche.comp, tranche.reverb = 3.0, 0.5, 0.4
-        projet.mix.master.drive, projet.mix.master.tone = 6.0, 0.5
-        projet.mix.space.reverb_level = -3.0
+        # Le mastering audio ne se reporte pas : il n'est que dans le
+        # fichier fini. (Les réglages de la machine, eux, se reportent :
+        # tests/test_tranche.py, TestLaTrancheSEcrit.)
+        projet.mix.master.audio = projet.mix.master.audio.tilted(0.5)
+        projet.mix.master.audio.drive = 6.0
+        projet.mix.master.audio.glue, projet.mix.master.audio.width = 0.4, 1.3
         self.assertEqual(atelier.mix_report(projet), [])
         self.assertEqual(self._octets(projet, "SANS"),
                          self._octets(projet, "AVEC", report_mix=True))
@@ -5334,12 +5566,25 @@ class TestReporterLeMixage(CarteCase):
         # Sans le demander, rien n'est reporté.
         _spec, tel_quel = self._ecrit(projet)
         self.assertAlmostEqual(tel_quel[basse.uid][0], 35.0, places=3)
-        # Le plan le dit, piste par piste, et dit ce qui reste ici.
+        # Le plan le dit, piste par piste, et dit ce que le morceau écrit
+        # contient — et ce qu'il ne contient pas.
         self.assertIn(phrase, spec.summary)
-        self.assertTrue(any("Restent sur l'ordinateur" in ligne
-                            for ligne in spec.summary))
-        self.assertFalse(any("Restent sur l'ordinateur" in ligne
+        self.assertIn(
+            "Contient : le mixage et le master du Deluge. Ne contient pas : "
+            "le master audio — il n'est que dans le fichier exporté —, ni le "
+            "niveau et la place des pistes MIDI et CV.", spec.summary)
+        self.assertIn("Ne contient pas : le mixage de la console, ni le "
+                      "master audio.", _spec.summary)
+        self.assertFalse(any(ligne.startswith("Contient")
                              for ligne in _spec.summary))
+        # Une console qui n'a rien à reporter : le morceau ne perd que le
+        # master audio.
+        neutre = self._projet()
+        neutre.mix = mixer.Mix()
+        self.assertFalse(atelier.reportable(neutre))
+        seul, _ecrit = self._ecrit(neutre, report_mix=True)
+        self.assertIn("Ne contient pas : le master audio — il n'est que "
+                      "dans le fichier exporté.", seul.summary)
 
     def test_la_marge_de_la_sortie_baisse_toutes_les_pistes(self):
         """Un morceau composé ici part avec douze décibels de marge : sans
@@ -5402,27 +5647,39 @@ class TestReporterLeMixage(CarteCase):
         soundedit.set_value(accords.preset.sound, "pan", -10)
         self.assertEqual(atelier.mix_report(projet)[0][2], -25)
 
-    def test_la_place_d_une_batterie_reste_sur_l_ordinateur(self):
+    def test_la_place_d_une_batterie_se_reporte(self):
+        """Depuis le chantier 4, l'étage d'un kit a sa place
+        (:func:`render.kit_stage`) : la place d'une batterie se reporte,
+        dans la loi du Deluge, comme celle d'un synthé."""
         projet = self._projet()
         batterie = next(t for t in projet.tracks if t.is_drums)
         tranche = projet.mix.strip(batterie.uid)
         tranche.gain, tranche.pan = -3.0, 0.3
+        plus, place = atelier._deluge_place(0.3)
         rapport = atelier.mix_report(projet)
-        cran = round(35.0 * 10.0 ** (-3.0 / 40.0))
+        exact = 35.0 * 10.0 ** ((-3.0 + plus) / 40.0)
         self.assertEqual([(u, c, p) for u, c, p, _t in rapport],
-                         [(batterie.uid, cran, None)])
-        self.assertIn("sa place reste sur l'ordinateur", rapport[0][3])
+                         [(batterie.uid, round(exact),
+                           int(round(25.0 * place)))])
+        self.assertNotIn("ordinateur", rapport[0][3])
         _spec, ecrit = self._ecrit(projet, report_mix=True)
-        self.assertAlmostEqual(ecrit[batterie.uid][0],
-                               35.0 * 10.0 ** (-3.0 / 40.0), places=3)
-        self.assertEqual(ecrit[batterie.uid][1], 0)
+        self.assertAlmostEqual(ecrit[batterie.uid][0], exact, places=3)
+        self.assertEqual(ecrit[batterie.uid][1], int(round(25.0 * place)))
         self.assertEqual(atelier.track_volume(batterie), 35)
-        # Sa place seule : rien à écrire, mais c'est dit.
-        tranche.gain = 0.0
+
+    def test_une_place_seule_ne_dit_pas_de_volume(self):
+        """La place change, le volume reste au même cran (le gain compense
+        ce que la place ajoute à la voie la plus forte) : le report ne dit
+        et ne pose que la place."""
+        projet = self._projet()
+        batterie = next(t for t in projet.tracks if t.is_drums)
+        tranche = projet.mix.strip(batterie.uid)
+        plus, place = atelier._deluge_place(0.3)
+        tranche.gain, tranche.pan = -plus, 0.3
         rapport = atelier.mix_report(projet)
         self.assertEqual([(u, c, p) for u, c, p, _t in rapport],
-                         [(batterie.uid, None, None)])
-        self.assertIn("sa place reste sur l'ordinateur", rapport[0][3])
+                         [(batterie.uid, None, int(round(25.0 * place)))])
+        self.assertNotIn("volume", rapport[0][3])
 
     def test_le_silence_et_le_maximum(self):
         projet = self._projet()

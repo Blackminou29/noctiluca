@@ -206,23 +206,34 @@ def _stereo(audio: np.ndarray) -> tuple[float, float]:
 
 
 def _track(uid: int, audio: np.ndarray, wet: float,
-           unducked: np.ndarray | None = None) -> TrackMeasure | None:
+           pump_db: float = 0.0) -> TrackMeasure | None:
     """Les mesures d'une piste — ``(2, n)``, après sa tranche ; ``None`` si
-    elle ne sonne pas. ``unducked`` : la même sans sa pompe, si elle pompe —
-    son niveau se lit là. Mesuré sur les morceaux que l'application
-    compose : lu après la pompe, le niveau d'une basse tombait de cinq
-    décibels, « l'équilibre » la remontait, et le grave se disputait de
-    nouveau."""
+    elle ne sonne pas. ``pump_db`` : ce que sa pompe lui retire, rendu au
+    niveau — qui se lit avant elle. Mesuré sur les morceaux que
+    l'application compose : lu après la pompe, le niveau d'une basse
+    tombait de cinq décibels, « l'équilibre » la remontait, et le grave se
+    disputait de nouveau."""
     peak = float(np.max(np.abs(audio))) if audio.size else 0.0
     if peak <= _SILENT:
         return None
     width, correlation = _stereo(audio)
     return TrackMeasure(
-        uid=int(uid), level=_level(audio if unducked is None else unducked),
+        uid=int(uid), level=_level(audio) + float(pump_db),
         peak=_db(peak),
         crest=_crest(audio, peak), spectrum=band_spectrum(audio),
         low=_low_share(audio), width=width, correlation=correlation,
         wet=float(wet))
+
+
+def _pump_db(pumped, unpumped) -> float:
+    """Ce que la pompe retire au niveau d'une piste brute — ``(n, 2)``,
+    avec et sans elle : la console règle l'une comme l'autre, l'écart reste
+    celui des pistes brutes."""
+    if unpumped is None:
+        return 0.0
+    before = _level(np.asarray(unpumped, dtype=np.float64).T)
+    after = _level(np.asarray(pumped, dtype=np.float64).T)
+    return before - after if min(before, after) > mixer.FLOOR else 0.0
 
 
 def _low_blocks(audio: np.ndarray) -> np.ndarray:
@@ -351,8 +362,8 @@ def _overlap(lows: dict, tracks: dict, roles: dict) -> tuple:
 
 def measure(tracks: dict, mix: mixer.Mix, bpm: float, roles: dict,
             audible=None, source: int | None = None, wet: dict | None = None,
-            section: int = -1, bars: int = 0, should_stop=None
-            ) -> MixMeasure | None:
+            section: int = -1, bars: int = 0, should_stop=None,
+            unducked: dict | None = None) -> MixMeasure | None:
     """Mesure un passage du mélange : ``tracks`` — ses pistes brutes,
     ``{uid: (n, 2)}`` (:func:`.atelier.raw_tracks`) —, passées par la
     console ``mix`` comme à l'écoute.
@@ -364,6 +375,11 @@ def measure(tracks: dict, mix: mixer.Mix, bpm: float, roles: dict,
     à la réverbération ; ``section``, ``bars`` : le passage, que la mesure
     garde. Seule la durée des pistes est mesurée : la queue des retours n'en
     est pas.
+
+    ``unducked`` : les pistes qui pompent, rendues sans leur pompe
+    (:func:`.atelier.unpumped_tracks`) — le niveau d'une piste se lit avant
+    sa pompe ; sa crête, son grave, ce qu'elle dispute, tels qu'on les
+    entend.
 
     ``should_stop`` : consulté à chaque tranche de calcul ; vrai, la mesure
     s'arrête et rend ``None``."""
@@ -400,7 +416,7 @@ def measure(tracks: dict, mix: mixer.Mix, bpm: float, roles: dict,
         if audio is None:
             continue
         measured = _track(uid, audio, (wet or {}).get(uid, 0.0),
-                          seen((uid, "unducked")))
+                          _pump_db(tracks[uid], (unducked or {}).get(uid)))
         if measured is None:
             continue
         out.tracks[uid] = measured

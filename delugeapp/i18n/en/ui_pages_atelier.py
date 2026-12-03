@@ -33,10 +33,6 @@ TEXTS = {
     "son retouché": "sound edited",
     "variante adoptée": "variant adopted",
     "style de jeu": "playing style",
-    "Un clic pose une croche, tirer vers la droite l'allonge ; un clic sur "
-    "une note la retire, un clic droit change sa force.":
-        "A click places an eighth note, dragging to the right lengthens it; "
-        "a click on a note removes it, a right-click changes its strength.",
     "coup de batterie": "drum hit",
     "note": "note",
     "%s : note ajoutée au pas %d.": "%s: note added at step %d.",
@@ -311,9 +307,6 @@ TEXTS = {
     "selon le genre": "according to the genre",
     "Clip %s, joué « %s » : écoutez-le, puis placez-le dans une section.":
         "Clip %s, played “%s”: listen to it, then place it in a section.",
-    "Un clic allume ou éteint un coup ; un clic droit change sa force.":
-        "A click switches a hit on or off; a right-click changes its "
-        "strength.",
     "%s : coup ajouté au pas %d.": "%s: hit added at step %d.",
     "%s : coup retiré au pas %d.": "%s: hit removed at step %d.",
     "Groove appliqué au clip %s. Sur le Deluge : swing %s.":
@@ -668,37 +661,16 @@ TEXTS = {
     "compression": "compression",
     "pompe": "pump",
     "envoi vers la réverbération": "reverb send",
-    "envoi vers l'écho": "echo send",
-    "niveau de la réverbération": "reverb level",
-    "niveau de l'écho": "echo level",
-    "réverbération": "reverb",
     "écho": "echo",
     "marge de la sortie": "output headroom",
-    "Un seul espace pour tout le morceau : chaque piste y envoie ce que "
-    "règle son bouton Réverb., et le curseur de cette tranche dose ce qui en "
-    "revient. C'est la réverbération de l'ordinateur, en plus de celle des "
-    "sons.":
-        "One space for the whole song: each track sends it what its Reverb "
-        "knob sets, and this strip's fader sets how much comes back. It is "
-        "the computer's reverb, on top of the one in the sounds.",
-    "Des répétitions calées sur le tempo : chaque piste y envoie ce que "
-    "règle son bouton Écho, au volet Tranche, et le curseur de cette tranche "
-    "dose ce qui en revient.":
-        "Repeats locked to the tempo: each track sends it what its Echo knob "
-        "sets, in the Strip pane, and this strip's fader sets how much comes "
-        "back.",
     "Spectre": "Spectrum",
     "Tranche": "Strip",
     "Aucune piste à mixer : ajoutez-en une, en haut de la zone du morceau.":
         "No track to mix: add one, at the top of the song zone.",
-    "Réverb.": "Reverb",
-    "Écho": "Echo",
     "Un clic sur le nom d'une tranche montre ses réglages.":
         "A click on a strip's name shows its settings.",
     "Ce morceau n'a pas de batterie : la pompe n'a rien à suivre.":
         "This song has no drums: the pump has nothing to follow.",
-    "C'est la batterie qui commande la pompe des autres pistes.":
-        "The drums drive the pump of the other tracks.",
     # L'étape Masteriser, le morceau entier
     "Le son d'ensemble du morceau fini : sa destination, son niveau, sa "
     "couleur — mesurés sur le morceau entier.":
@@ -706,10 +678,6 @@ TEXTS = {
         "its colour — measured on the whole song.",
     "destination du morceau": "song destination",
     "couleur de la sortie": "output colour",
-    "ton de la sortie": "output tone",
-    "colle de la sortie": "output glue",
-    "largeur de la sortie": "output width",
-    "niveau de la sortie": "output level",
     "morceau de référence": "reference song",
     "Écoute en ligne": "Streaming",
     "Pour les plateformes d'écoute : elles ramènent tous les morceaux au "
@@ -739,11 +707,6 @@ TEXTS = {
     "Équilibre": "Balance",
     "Le spectre du morceau vient avec sa mesure":
         "The song's spectrum comes with its measurement",
-    "L'équilibre du morceau entier, du grave à l'aigu ; en gris, celui du "
-    "morceau de référence, ramené au même niveau":
-        "The balance of the whole song, from lows to highs; in grey, that of "
-        "the reference song, brought to the same level",
-    "Master": "Master",
     "Mesure du morceau": "Measuring the song",
     "Rien ne sonne dans ce morceau : placez des clips dans ses sections, ou "
     "rendez une piste à l'écoute.":
@@ -769,12 +732,6 @@ TEXTS = {
     "Avec ses pistes mixées": "With its mixed tracks",
     "Avec ses pistes brutes": "With its raw tracks",
     "Le fichier fini": "The finished file",
-    "Le morceau mixé et masterisé, tel que vous l'entendez ici, dans un "
-    "fichier audio hors de la carte : de quoi l'écouter partout, l'envoyer, "
-    "le publier. Son plan dit sa durée et son niveau avant d'écrire.":
-        "The song mixed and mastered, as you hear it here, in an audio file "
-        "off the card: to listen to it anywhere, send it, publish it. Its "
-        "plan states its length and its level before writing.",
     "Exporter le morceau fini…": "Export the finished song…",
     "Reporter le mixage sur le Deluge": "Carry the mix over to the Deluge",
     "Les notes du morceau entier hors de la carte, en MIDI, pour un logiciel "
@@ -916,4 +873,188 @@ TEXTS = {
     "%d avec une condition : la machine ne la joue pas à chaque tour.":
         "%d with a condition: the machine does not play it every loop.",
     "%d mes.": "%d bars",
+    # Chantier 4 : tirer une note, entendre une touche
+    "Un clic allume ou éteint un coup ; un clic droit change sa force ; un "
+    "clic sur le nom d'une rangée la fait entendre.":
+        "A click switches a hit on or off; a right-click changes its "
+        "strength; a click on a row's name plays it.",
+    "Un clic pose une croche, tirer vers la droite l'allonge ; un clic sur "
+    "une note la retire, la tirer la déplace, tirer son bord droit change sa "
+    "longueur ; un clic droit change sa force.":
+        "A click places an eighth note, dragging to the right lengthens it; "
+        "a click on a note removes it, dragging it moves it, dragging its "
+        "right edge changes its length; a right-click changes its strength.",
+    "note déplacée": "note moved",
+    "%s reste où elle était : elle ne peut pas se poser là.":
+        "%s stays where it was: it cannot be placed there.",
+    "%s déplacée : %s, pas %d.": "%s moved: %s, step %d.",
+    "longueur d'une note": "length of a note",
+    "%s garde sa longueur : elle ne peut pas aller plus loin.":
+        "%s keeps its length: it cannot go any further.",
+    "%s : du pas %d au pas %d.": "%s: from step %d to step %d.",
+    "%s, pas %d : force %d.": "%s, step %d: strength %d.",
+    "L'écoute en cours joue déjà ce son : arrêtez-la pour entendre une "
+    "touche seule.":
+        "The playback under way already plays this sound: stop it to hear a "
+        "single key.",
+    "Rendu de la note": "Rendering the note",
+    "Rendu du coup": "Rendering the hit",
+    # Chantier 4 : l'éditeur de clip
+    "Agrandir": "Enlarge",
+    "%s — aucun clip": "%s — no clip",
+    "%s — clip %s, %s": "%s — clip %s, %s",
+    # Chantier 4 : la console règle la machine
+    "colle du Deluge": "Deluge glue",
+    "réverbération du Deluge": "Deluge reverb",
+    "Sur le Deluge": "On the Deluge",
+    "Le compresseur maître et la réverbération du morceau, tels que la "
+    "machine les jouera : ils s'écrivent dans le morceau quand vous reportez "
+    "le mixage":
+        "The song's master compressor and reverb, as the machine will play "
+        "them: they are written into the song when you carry the mix over",
+    "Sur l'ordinateur seulement : cette piste sonne hors du Deluge — sa "
+    "tranche n'a que son niveau et sa place, à l'écoute.":
+        "On the computer only: this track plays outside the Deluge — its "
+        "strip has only its level and pan, while listening.",
+    # Chantier 4 : la pompe sans kit
+    "La batterie n'a pas encore de kit : rien ne déclenche la pompe sur le "
+    "Deluge.":
+        "The drums have no kit yet: nothing triggers the pump on the Deluge.",
+    # Chantier 4, partie D : deux masterings, l'écoute, l'assistant
+    "mastering proposé": "suggested mastering",
+    "proposition de l'assistant": "assistant's suggestion",
+    "nettoyage du fichier": "file clean-up",
+    "égaliseur du fichier": "file equalizer",
+    "dynamique du fichier": "file dynamics",
+    "chaleur du fichier": "file warmth",
+    "largeur du fichier": "file width",
+    "niveau du fichier": "file level",
+    "Proposition légère": "Light suggestion",
+    "Proposition équilibrée": "Balanced suggestion",
+    "Proposition appuyée": "Strong suggestion",
+    "À l'écoute :": "Listening:",
+    "Fichier": "File",
+    "Écouter la sortie du Deluge : ce que jouera le morceau écrit sur la "
+    "carte, sans le master du fichier":
+        "Listen to the Deluge's output: what the song written to the card "
+        "will play, without the file's master",
+    "Écouter le fichier : ce que sera l'export, avec le master du fichier":
+        "Listen to the file: what the export will be, with the file's master",
+    "Mono": "Mono",
+    "Petit haut-parleur": "Small speaker",
+    "Écouter en mono : ce qui s'annule entre la gauche et la droite s'entend "
+    "— pour l'oreille seule, rien n'en passe dans le morceau ni dans le "
+    "fichier":
+        "Listen in mono: what cancels out between left and right can be "
+        "heard — for the ear only, nothing of it goes into the song or the "
+        "file",
+    "Écouter comme sur un téléphone : en mono, rien sous 150 Hz ni au-dessus "
+    "de 6 kHz — pour l'oreille seule, rien n'en passe dans le morceau ni "
+    "dans le fichier":
+        "Listen as on a phone: in mono, nothing below 150 Hz or above 6 kHz "
+        "— for the ear only, nothing of it goes into the song or the file",
+    "Fichier audio": "Audio file",
+    "Ce que la machine porte pour le morceau entier — son compresseur "
+    "maître, sa réverbération, la marge : ils partent avec le morceau écrit "
+    "; on entend alors la sortie du Deluge":
+        "What the machine carries for the whole song — its master "
+        "compressor, its reverb, the headroom: they go with the written "
+        "song; you then hear the Deluge's output",
+    "Le master du fichier — nettoyer, égaliser, la dynamique, la chaleur, la "
+    "largeur, le niveau : il n'est que dans le fichier exporté ; on entend "
+    "alors le fichier":
+        "The file's master — clean, equalize, dynamics, warmth, width, "
+        "level: it is only in the exported file; you then hear the file",
+    "L'équilibre du morceau entier, du grave à l'aigu ; en pointillé, la "
+    "pente d'un morceau équilibré — ou de la référence — et, en gris, sa "
+    "tolérance ; en doré, la courbe de l'égaliseur du fichier ; en gris "
+    "clair, le morceau de référence, ramené au même niveau":
+        "The balance of the whole song, from lows to highs; dashed, the "
+        "slope of a balanced song — or of the reference — and, in grey, its "
+        "tolerance; in gold, the curve of the file's equalizer; in light "
+        "grey, the reference song, brought to the same level",
+    "Dans le temps": "Over time",
+    "Ce que retient chaque étage": "What each stage holds back",
+    "Master du fichier": "File master",
+    "Proposer un mastering": "Suggest a mastering",
+    "Remplit toute la chaîne du fichier d'après la mesure du morceau, sa "
+    "destination et sa référence : une proposition, qui s'écoute avant de se "
+    "garder":
+        "Fills the whole file chain from the song's measurement, its "
+        "destination and its reference: a suggestion, to listen to before "
+        "keeping it",
+    "Léger": "Light",
+    "Une proposition légère : chaque correction à moitié, ni colle ni chaleur":
+        "A light suggestion: each correction halfway, no glue or warmth",
+    "Équilibré": "Balanced",
+    "Une proposition équilibrée : chaque correction entière, un peu de colle":
+        "A balanced suggestion: each correction in full, a little glue",
+    "Appuyé": "Strong",
+    "Une proposition appuyée : des corrections plus fortes, plus de colle, "
+    "un peu de chaleur":
+        "A strong suggestion: stronger corrections, more glue, a little "
+        "warmth",
+    "Avec": "With",
+    "Écouter le morceau avec la proposition — sur une copie, rien n'est "
+    "changé":
+        "Listen to the song with the suggestion — on a copy, nothing is "
+        "changed",
+    "Tel quel": "As it is",
+    "Écouter le morceau tel qu'il est, ramené au niveau de la proposition : "
+    "à niveau égal, on entend ce qu'elle change vraiment":
+        "Listen to the song as it is, brought to the suggestion's level: at "
+        "matched level, you hear what it really changes",
+    "Garder": "Keep",
+    "Pose la proposition dans le master du fichier ; [Défaire] la rend (rien "
+    "n'est écrit sur la carte)":
+        "Sets the suggestion in the file's master; [Undo] brings it back "
+        "(nothing is written to the card)",
+    "Laisser": "Leave",
+    "Oublie la proposition : le master du fichier reste tel quel":
+        "Forgets the suggestion: the file's master stays as it is",
+    "Sur le morceau entier, la sortie du Deluge monte à %s dBFS — au-dessus "
+    "de 0, la machine écrête.":
+        "Over the whole song, the Deluge's output reaches %s dBFS — above 0, "
+        "the machine clips.",
+    "La crête de la sortie du Deluge vient avec la mesure du morceau.":
+        "The peak of the Deluge's output comes with the song's measurement.",
+    "Ces réglages partent avec le morceau.":
+        "These settings go with the song.",
+    "Ces réglages ne sont que dans le fichier exporté.":
+        "These settings are only in the exported file.",
+    "Écoute : la sortie du Deluge — ce que jouera le morceau écrit sur la "
+    "carte.":
+        "Listening: the Deluge's output — what the song written to the card "
+        "will play.",
+    "Écoute : le fichier — ce que sera l'export, avec son master.":
+        "Listening: the file — what the export will be, with its master.",
+    "Je mesure le morceau d'abord : la proposition suit.":
+        "I'm measuring the song first: the suggestion follows.",
+    "Mesure de la proposition": "Measuring the suggestion",
+    "%s : [Avec] la fait entendre, [Tel quel] le morceau — à niveau égal ; "
+    "[Garder] la pose.":
+        "%s: [With] plays it, [As it is] the song — at matched level; [Keep] "
+        "sets it.",
+    "Proposition de l'assistant : %s": "Assistant's suggestion: %s",
+    "à niveau égal": "at matched level",
+    "mesure de son niveau…": "measuring its level…",
+    "Tel quel : le master du fichier du morceau, au niveau de la proposition.":
+        "As it is: the song's file master, at the suggestion's level.",
+    "Gardé : la proposition est dans le master du fichier. [Défaire] la rend.":
+        "Kept: the suggestion is in the file's master. [Undo] brings it back.",
+    "Proposition laissée : le master du fichier n'a pas changé.":
+        "Suggestion left: the file's master hasn't changed.",
+    # Sortir : le fichier fini est l'écoute « Fichier »
+    "Le morceau mixé et masterisé, tel que l'écoute « Fichier » le fait "
+    "entendre, dans un fichier audio hors de la carte : de quoi l'écouter "
+    "partout, l'envoyer, le publier. Son plan dit sa durée et son niveau "
+    "avant d'écrire.":
+        "The song mixed and mastered, as \"Listening: File\" plays it, in an "
+        "audio file off the card: to listen to it anywhere, send it, publish "
+        "it. Its plan states its length and its level before writing.",
+    # L'export pendant une proposition (3 décembre 2026)
+    "Une proposition de l'assistant attend : elle n'est pas dans ce fichier "
+    "— [Garder], à l'étape Masteriser, la pose dans le master du fichier.":
+        "One of the assistant's suggestions is waiting: it is not in this "
+        "file — [Keep], at the Master step, sets it in the file master.",
 }

@@ -27,6 +27,7 @@ from PyQt6.QtCore import (
     QPoint,
     QRect,
     QRectF,
+    QSettings,
     QSize,
     QSortFilterProxyModel,
     Qt,
@@ -85,6 +86,22 @@ from ..theme import (
 )
 
 log = logging.getLogger(__name__)
+
+
+def window_store() -> QSettings:
+    """Où l'état des fenêtres est conservé — leur place, leur taille.
+
+    D'ordinaire le registre de l'utilisateur. Mais si la configuration a été
+    déplacée (``NOCTILUCA_CONFIG``), l'état des fenêtres suit : une
+    installation portable emporte tout, et un script d'essai n'écrit plus
+    dans le registre réel."""
+    from ...config import APP_NAME, APP_ORG, CONFIG_DIR, config_impose
+
+    if config_impose():
+        return QSettings(str(CONFIG_DIR / "fenetre.ini"),
+                         QSettings.Format.IniFormat)
+    return QSettings(APP_ORG, APP_NAME)
+
 
 #: Délai avant émission d'une recherche, en millisecondes (cf. SPEC §5.4).
 SEARCH_DEBOUNCE_MS = 250

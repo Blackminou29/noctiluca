@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
-"""Les traitements du mixage : égaliseur, compresseur, retours, sortie.
+"""Les traitements de la sortie de l'ordinateur : égaliseur,
+compresseur, largeur, limiteur.
 
 Ce ne sont pas ceux du Deluge (:mod:`.dsp` les porte, et ils sont déjà dans
-les pistes) : ce sont ceux de la console du studio, sur l'ordinateur — de
-quoi équilibrer des pistes déjà calculées et finir un morceau.
+les pistes, avec les réglages de chaque tranche) : ce sont ceux de la
+sortie du mélange, sur l'ordinateur — de quoi finir un morceau.
 
 Chacun est **un bloc, un état** : on lui donne un bloc de son et l'état que
 le bloc précédent a laissé, il rend le bloc traité et met l'état à jour. Le
@@ -16,10 +17,15 @@ son, plus lentement.
 
 Un signal est un tableau ``(2, n)`` de ``float64`` ; 1,0 est la pleine
 échelle de la sortie de la machine.
+
+La console du chantier 2 avait ici ses propres tranches — égaliseur,
+compresseur, pompe, réverbération, écho — ; depuis le chantier 4, chaque
+tranche règle le son du Deluge, et ils sont partis.
 """
 
 from __future__ import annotations
 
+import copy
 import math
 
 import numpy as np
@@ -27,13 +33,13 @@ import numpy as np
 from . import dsp
 
 __all__ = ["SR", "IDENTITY", "low_cut", "low_shelf", "high_shelf", "bell",
-           "strip_eq", "tilt", "new_state", "filter_block", "response_db",
-           "comp_settings", "compress_block", "low_key", "duck_block",
-           "Reverb", "reverb_seconds", "Echo", "ECHO_TIMES", "ECHO_DEFAULT",
-           "echo_seconds",
-           "COMP_ATTACK_MS", "COMP_RELEASE_MS", "GLUE_ATTACK_MS",
-           "GLUE_RELEASE_MS", "glue_settings", "width_state", "width_block",
-           "Limiter"]
+           "tilt", "new_state", "filter_block", "response_db",
+           "compress_block", "GLUE_ATTACK_MS", "GLUE_RELEASE_MS",
+           "glue_settings", "width_state", "width_block", "Limiter",
+           "clean_state", "clean_block", "mono_bass_state",
+           "mono_bass_block", "eq4", "crossover_state", "split3",
+           "band_settings", "warmth_block"]
+
 
 #: La fréquence du moteur de mixage : celle des pistes rendues.
 SR = 44100
@@ -117,19 +123,9 @@ def bell(freq: float, gain_db: float, q: float = 0.9) -> tuple:
                    1.0 + alpha / a, -2.0 * cos, 1.0 - alpha / a)
 
 
-#: Les fréquences des deux plateaux d'une tranche, et de la bascule de la
-#: sortie.
-STRIP_LOW, STRIP_HIGH = 100.0, 8000.0
+#: La bascule de la sortie : ses deux plateaux, et ce qu'elle donne au
+#: plus.
 TILT_LOW, TILT_HIGH, TILT_DB = 250.0, 4000.0, 3.0
-
-
-def strip_eq(low_cut_hz: float, low_db: float, mid_db: float,
-             mid_freq: float, high_db: float) -> np.ndarray:
-    """L'égaliseur d'une tranche, ``(4, 5)`` : passe-haut, grave (plateau à
-    100 Hz), médium (cloche), aigu (plateau à 8 kHz)."""
-    return np.array([low_cut(low_cut_hz), low_shelf(STRIP_LOW, low_db),
-                     bell(mid_freq, mid_db), high_shelf(STRIP_HIGH, high_db)],
-                    dtype=np.float64)
 
 
 def tilt(tone: float) -> np.ndarray:
@@ -215,22 +211,8 @@ def response_db(coefs, freqs) -> np.ndarray:
 # signal. La détection est liée : le plus fort des deux canaux commande les
 # deux, pour que l'image stéréo ne bouge pas.
 
-def comp_settings(amount: float, ref_db: float) -> tuple[float, float, float]:
-    """Ce que règle le seul bouton d'une tranche, de 0 à 1 : ``(seuil en
-    dB, taux, rattrapage en dB)``. ``ref_db`` est le niveau de la piste
-    quand elle joue fort : le seuil se pose par rapport à lui, si bien que
-    le bouton fait la même chose à une piste forte et à une piste faible. À
-    zéro, le taux vaut 1 : rien ne bouge."""
-    amount = min(max(float(amount), 0.0), 1.0)
-    threshold = float(ref_db) - 6.0 - 18.0 * amount
-    ratio = 1.0 + 3.0 * amount
-    makeup = (float(ref_db) - threshold) * (1.0 - 1.0 / ratio) / 2.0
-    return threshold, ratio, makeup
-
-
-#: Le compresseur d'une tranche attaque en 10 ms et relâche en 120 ; celui
-#: de la sortie, plus lent, laisse passer les attaques du morceau.
-COMP_ATTACK_MS, COMP_RELEASE_MS = 10.0, 120.0
+#: « La colle » de la sortie attaque en 30 ms et relâche en 200 : elle
+#: laisse passer les attaques du morceau.
 GLUE_ATTACK_MS, GLUE_RELEASE_MS = 30.0, 200.0
 
 
@@ -318,7 +300,7 @@ def compress_block(x, key, threshold_db: float, ratio: float,
 
 
 # --------------------------------------------------------------------------- #
-# La pompe
+# Le passe-bas, la mémoire des boucles
 # --------------------------------------------------------------------------- #
 
 def _low_pass(freq: float, q: float) -> tuple:
@@ -328,333 +310,143 @@ def _low_pass(freq: float, q: float) -> tuple:
                    1.0 + alpha, -2.0 * cos, 1.0 - alpha)
 
 
-#: Ce qui commande la pompe : le grave de la batterie, sous 150 Hz (passe-bas
-#: de Butterworth, 24 dB par octave). Un charleston ne fait pas pomper.
-KEY_HZ = 150.0
-_KEY_FILTER = np.array([_low_pass(KEY_HZ, 0.5412), _low_pass(KEY_HZ, 1.3066)],
-                       dtype=np.float64)
-#: L'attaque de la pompe. Sa relâche, bien plus lente, tient la réduction
-#: entre deux crêtes de la clé : une onde de 50 Hz repasse par zéro toutes
-#: les 10 ms, et la piste ne doit pas trembler avec elle.
-DUCK_ATTACK_MS = 2.0
-#: La pompe est entière quand la clé est tant de dB au-dessus de son plancher.
-DUCK_RANGE_DB = 18.0
-
-
-def low_key(x, state) -> np.ndarray:
-    """Le grave d'un bloc ``(2, n)`` — la clé de la pompe. ``state`` :
-    ``new_state(2)``."""
-    return filter_block(x, _KEY_FILTER, state)
-
-
-@dsp._Boucle
-def _duck_loop(xl, xr, kl, kr, depth, floor, attack, release, state, out_l,
-               out_r):
-    """La pompe, échantillon par échantillon. ``state[0]`` : la réduction
-    en cours, en dB."""
-    env = state[0]
-    for i in range(len(xl)):
-        a = abs(kl[i])
-        b = abs(kr[i])
-        level = a if a > b else b
-        amount = 0.0
-        if level > 1e-9:
-            amount = (20.0 * math.log10(level) - floor) / DUCK_RANGE_DB
-            if amount < 0.0:
-                amount = 0.0
-            elif amount > 1.0:
-                amount = 1.0
-        target = depth * amount
-        if target > env:
-            env = target + attack * (env - target)
-        else:
-            env = target + release * (env - target)
-        if env < 1e-9:
-            env = 0.0
-        gain = math.pow(10.0, -env / 20.0)
-        out_l[i] = xl[i] * gain
-        out_r[i] = xr[i] * gain
-    state[0] = env
-
-
-def duck_block(x, key_low, depth_db: float, floor_db: float,
-               release_ms: float, state) -> np.ndarray:
-    """Un bloc ``(2, n)`` baissé à chaque coup de ``key_low``
-    (:func:`low_key`) : de ``depth_db`` quand la clé est 18 dB au-dessus de
-    ``floor_db``, de rien quand elle est dessous. ``state`` — un tableau
-    d'un nombre — porte la réduction d'un bloc à l'autre."""
-    x = np.asarray(x, dtype=np.float64)
-    key_low = np.asarray(key_low, dtype=np.float64)
-    n = x.shape[-1]
-    out = np.empty_like(x)
-    if n == 0:
-        return out
-    settings = (max(0.0, float(depth_db)), float(floor_db),
-                _smoothing(DUCK_ATTACK_MS), _smoothing(release_ms))
-    if dsp.compiled():
-        _duck_loop(np.ascontiguousarray(x[0]), np.ascontiguousarray(x[1]),
-                   np.ascontiguousarray(key_low[0]),
-                   np.ascontiguousarray(key_low[1]), *settings, state, out[0],
-                   out[1])
-    else:
-        memory, left, right = state.tolist(), dsp._out(n), dsp._out(n)
-        _duck_loop(x[0].tolist(), x[1].tolist(), key_low[0].tolist(),
-                   key_low[1].tolist(), *settings, memory, left, right)
-        state[:] = memory
-        out[0], out[1] = dsp._result(left), dsp._result(right)
-    return out
-
-
-# --------------------------------------------------------------------------- #
-# Les retours : la réverbération, l'écho
-# --------------------------------------------------------------------------- #
-#
-# Leur état — des lignes à retard de plusieurs milliers d'échantillons —
-# reste dans la forme que demande la boucle : un tableau pour numba, une
-# liste pour Python, sans conversion à chaque bloc.
-
 def _for_loop(values):
-    """``values`` tel que la boucle le veut à cet instant."""
+    """``values`` tel que la boucle le veut à cet instant — l'état du
+    limiteur reste dans cette forme : un tableau pour numba, une liste
+    pour Python, sans conversion à chaque bloc."""
     if dsp.compiled():
         return values if isinstance(values, np.ndarray) \
             else np.asarray(values, dtype=np.float64)
     return values.tolist() if isinstance(values, np.ndarray) else values
 
 
-def _damping(tone: float, low_hz: float, high_hz: float) -> float:
-    """Le coefficient du passe-bas d'un pôle d'une boucle : de ``low_hz``
-    (``tone`` 0, sombre) à ``high_hz`` (``tone`` 1, clair)."""
-    tone = min(max(float(tone), 0.0), 1.0)
-    return math.exp(-2.0 * math.pi * low_hz * (high_hz / low_hz) ** tone / SR)
+# --------------------------------------------------------------------------- #
+# Le master audio : nettoyer, égaliser, trois bandes, chaleur
+# --------------------------------------------------------------------------- #
+#
+# La chaîne du fichier (chantier 4, partie D). Chaque bloc éteint rend son
+# entrée telle quelle — le même objet : une chaîne au neutre ne touche pas un
+# échantillon.
+
+def _high_pass(freq: float, q: float) -> tuple:
+    w = _omega(freq)
+    cos, alpha = math.cos(w), math.sin(w) / (2.0 * q)
+    return _normed((1.0 + cos) / 2.0, -(1.0 + cos), (1.0 + cos) / 2.0,
+                   1.0 + alpha, -2.0 * cos, 1.0 - alpha)
 
 
-#: Les huit lignes à retard de la réverbération, en échantillons — des
-#: nombres premiers, pour que leurs échos ne tombent jamais ensemble — et
-#: ses deux passe-tout de diffusion.
-REVERB_LINES = (1009, 1151, 1283, 1423, 1567, 1709, 1867, 2003)
-REVERB_DIFFUSERS = (142, 379)
-_REV_STARTS = tuple(sum(REVERB_LINES[:i]) for i in range(8))
-_REV_DIFF_STARTS = tuple(sum(REVERB_LINES) + sum(REVERB_DIFFUSERS[:i])
-                         for i in range(2))
-_REV_SIZE = sum(REVERB_LINES) + sum(REVERB_DIFFUSERS)
-#: Le niveau du son réverbéré : un bruit tenu ressort 6 dB sous lui-même
-#: pour une résonance de 1,3 s (mesuré : 5,8 dB ; 9,6 dB à 0,55 s, 2,2 dB à
-#: 4,5 s — une longue résonance s'entend plus).
-_REV_OUT = 0.4
-_REV_DIFFUSION = 0.6
-_HADAMARD = 1.0 / math.sqrt(8.0)
+#: Les deux sections d'un Butterworth de 24 dB par octave ; celles d'une
+#: coupure de Linkwitz-Riley de même pente — deux Butterworth de 12 dB à la
+#: suite, dont le passe-bas et le passe-haut se somment en un passe-tout.
+_BUTTER4_Q = (0.5412, 1.3066)
+_LR4_Q = (math.sqrt(0.5), math.sqrt(0.5))
 
 
-@dsp._Boucle
-def _reverb_loop(xl, xr, gains, damp, buf, mem, work, out_l, out_r):
-    """La réverbération, échantillon par échantillon. ``buf`` : les huit
-    lignes puis les deux passe-tout, bout à bout ; ``mem`` : la position
-    de chaque ligne (8), la mémoire de son passe-bas (8), la position des
-    passe-tout (2) ; ``work`` : huit cases de calcul."""
-    for n in range(len(xl)):
-        v = (xl[n] + xr[n]) * 0.5
-        # Deux passe-tout étalent le son avant qu'il n'entre dans les lignes.
-        for d in range(2):
-            start = _REV_DIFF_STARTS[d]
-            pos = int(mem[16 + d])
-            delayed = buf[start + pos]
-            w = v + _REV_DIFFUSION * delayed
-            if -_TINY < w < _TINY:
-                w = 0.0
-            buf[start + pos] = w
-            v = delayed - _REV_DIFFUSION * w
-            pos += 1
-            if pos == REVERB_DIFFUSERS[d]:
-                pos = 0
-            mem[16 + d] = pos
-        # Ce qui sort des lignes : amorti, affaibli, et donné aux deux
-        # voies par des signes différents — gauche et droite ne se
-        # ressemblent pas.
-        left = 0.0
-        right = 0.0
-        for i in range(8):
-            o = buf[_REV_STARTS[i] + int(mem[i])]
-            lp = o + damp * (mem[8 + i] - o)
-            if -_TINY < lp < _TINY:
-                lp = 0.0
-            mem[8 + i] = lp
-            o = lp * gains[i]
-            work[i] = o
-            if i % 2 == 0:
-                left += o
-            else:
-                left -= o
-            if (i // 2) % 2 == 0:
-                right += o
-            else:
-                right -= o
-        out_l[n] = left * _REV_OUT
-        out_r[n] = right * _REV_OUT
-        # Chaque ligne reçoit un mélange de toutes (matrice de Hadamard,
-        # qui ne crée ni ne perd d'énergie), plus le son qui entre.
-        h = 1
-        while h < 8:
-            for i in range(0, 8, 2 * h):
-                for j in range(i, i + h):
-                    a = work[j]
-                    b = work[j + h]
-                    work[j] = a + b
-                    work[j + h] = a - b
-            h *= 2
-        for i in range(8):
-            pos = int(mem[i])
-            buf[_REV_STARTS[i] + pos] = v + work[i] * _HADAMARD
-            pos += 1
-            if pos == REVERB_LINES[i]:
-                pos = 0
-            mem[i] = pos
+def _cascade(high: bool, freq: float, qs: tuple) -> np.ndarray:
+    make = _high_pass if high else _low_pass
+    return np.array([make(freq, q) for q in qs], dtype=np.float64)
 
 
-def reverb_seconds(size: float) -> float:
-    """La durée de la résonance pour une taille de 0 à 1, en secondes : le
-    temps de perdre 60 dB — de 0,3 à 6 s."""
-    return 0.3 * 20.0 ** min(max(float(size), 0.0), 1.0)
+def clean_state() -> np.ndarray:
+    """La mémoire de :func:`clean_block`."""
+    return new_state(2)
 
 
-class Reverb:
-    """La réverbération du studio : un réseau de huit lignes à retard
-    bouclées. ``size`` (0 à 1) fait la durée de la résonance, de 0,3 à 6 s ;
-    ``tone`` (0 à 1) sa couleur, de sombre à claire. :meth:`process` rend
-    le son réverbéré seul — le retour, que la console dose.
-
-    Rien ne sort avant 23 ms : la plus courte des lignes fait le retard
-    d'avant la réverbération."""
-
-    def __init__(self, size: float = 0.5, tone: float = 0.5) -> None:
-        self._buf = np.zeros(_REV_SIZE)
-        self._mem = np.zeros(18)
-        self._work = np.zeros(8)
-        self.set(size, tone)
-
-    def set(self, size: float, tone: float) -> None:
-        """Règle la taille et le ton ; la résonance en cours garde ses
-        échos, seule leur extinction change."""
-        self._size = float(size)
-        self._tone = min(max(float(tone), 0.0), 1.0)
-        seconds = self.rt60()
-        self._gains = np.array([10.0 ** (-3.0 * length / (seconds * SR))
-                                for length in REVERB_LINES])
-        self._damp = _damping(self._tone, 1500.0, 12000.0)
-
-    def rt60(self) -> float:
-        """La durée de la résonance, en secondes
-        (:func:`reverb_seconds`)."""
-        return reverb_seconds(self._size)
-
-    def process(self, x) -> np.ndarray:
-        x = np.asarray(x, dtype=np.float64)
-        n = x.shape[-1]
-        out = np.empty((2, n))
-        if n == 0:
-            return out
-        self._buf, self._mem = _for_loop(self._buf), _for_loop(self._mem)
-        self._work = _for_loop(self._work)
-        if dsp.compiled():
-            _reverb_loop(np.ascontiguousarray(x[0]),
-                         np.ascontiguousarray(x[1]), self._gains, self._damp,
-                         self._buf, self._mem, self._work, out[0], out[1])
-        else:
-            left, right = dsp._out(n), dsp._out(n)
-            _reverb_loop(x[0].tolist(), x[1].tolist(), self._gains.tolist(),
-                         self._damp, self._buf, self._mem, self._work, left,
-                         right)
-            out[0], out[1] = dsp._result(left), dsp._result(right)
-        return out
+def clean_block(x, hpf_hz: float, state) -> np.ndarray:
+    """Un bloc ``(2, n)`` sans son infra-grave ni son continu : un passe-haut
+    de 24 dB par octave à ``hpf_hz`` ; à 0 Hz, ``x`` tel quel."""
+    if float(hpf_hz) <= 0.0:
+        return x
+    return filter_block(x, _cascade(True, hpf_hz, _BUTTER4_Q), state)
 
 
-#: Les temps de l'écho, en temps de la mesure : la noire, la croche pointée,
-#: la croche, la croche de triolet, la double croche.
-ECHO_TIMES = {"1/4": 1.0, "1/8.": 0.75, "1/8": 0.5, "1/8T": 1.0 / 3.0,
-              "1/16": 0.25}
-ECHO_DEFAULT = "1/8."
-#: Le plus long retard, en échantillons (deux secondes), et la plus forte
-#: répétition : au-delà, l'écho ne s'éteindrait plus.
-ECHO_MAX = 2 * SR
-ECHO_FEEDBACK_MAX = 0.9
+def mono_bass_state() -> np.ndarray:
+    """La mémoire de :func:`mono_bass_block` (le côté seul)."""
+    return np.zeros((1, 2, 2), dtype=np.float64)
 
 
-def echo_seconds(division: str, bpm: float) -> float:
-    """Le retard d'une division de la mesure à ce tempo — la croche pointée
-    à 120 pour une division inconnue ou un tempo absent."""
-    beats = ECHO_TIMES.get(division, ECHO_TIMES[ECHO_DEFAULT])
-    return beats * 60.0 / (float(bpm) if bpm and float(bpm) > 0 else 120.0)
+def mono_bass_block(x, below_hz: float, state) -> np.ndarray:
+    """Un bloc ``(2, n)`` dont le grave est en mono : le côté — ce qui
+    diffère entre la gauche et la droite — passe par un passe-haut de
+    Linkwitz-Riley de 24 dB par octave à ``below_hz`` ; le milieu ne bouge
+    pas. À 0 Hz, ``x`` tel quel."""
+    if float(below_hz) <= 0.0 or np.shape(x)[-1] == 0:
+        return x
+    x = np.asarray(x, dtype=np.float64)
+    mid = (x[0] + x[1]) / 2.0
+    side = filter_block(((x[0] - x[1]) / 2.0)[None, :],
+                        _cascade(True, below_hz, _LR4_Q), state)[0]
+    return np.vstack([mid + side, mid - side])
 
 
-@dsp._Boucle
-def _echo_loop(xl, xr, delay, feedback, damp, buf, mem, out_l, out_r):
-    """L'écho, échantillon par échantillon. ``buf`` : la ligne de gauche
-    puis celle de droite ; ``mem`` : la position d'écriture, la mémoire des
-    deux passe-bas."""
-    size = len(buf) // 2
-    pos = int(mem[0])
-    lp_l = mem[1]
-    lp_r = mem[2]
-    for n in range(len(xl)):
-        read = pos - delay
-        if read < 0:
-            read += size
-        dl = buf[read]
-        dr = buf[size + read]
-        out_l[n] = dl
-        out_r[n] = dr
-        # Ce qui sort d'une voie repart, assombri, dans l'autre.
-        lp_l = dr + damp * (lp_l - dr)
-        lp_r = dl + damp * (lp_r - dl)
-        if -_TINY < lp_l < _TINY:
-            lp_l = 0.0
-        if -_TINY < lp_r < _TINY:
-            lp_r = 0.0
-        buf[pos] = (xl[n] + xr[n]) * 0.5 + feedback * lp_l
-        buf[size + pos] = feedback * lp_r
-        pos += 1
-        if pos == size:
-            pos = 0
-    mem[0] = pos
-    mem[1] = lp_l
-    mem[2] = lp_r
+def eq4(low_db: float, lowmid_db: float, highmid_db: float, high_db: float,
+        low_hz: float = 200.0, lowmid_hz: float = 500.0,
+        highmid_hz: float = 2500.0, high_hz: float = 5000.0,
+        lowmid_q: float = 0.7, highmid_q: float = 0.7) -> np.ndarray:
+    """L'égaliseur du master, ``(4, 5)`` : un plateau grave, une cloche dans
+    le bas-médium, une dans le haut-médium, un plateau aigu."""
+    return np.array([low_shelf(low_hz, low_db),
+                     bell(lowmid_hz, lowmid_db, lowmid_q),
+                     bell(highmid_hz, highmid_db, highmid_q),
+                     high_shelf(high_hz, high_db)], dtype=np.float64)
 
 
-class Echo:
-    """L'écho du studio : le son revient à gauche après ``seconds``, à
-    droite après le double, et ainsi de suite, chaque retour ``feedback``
-    fois le précédent et un peu plus sombre (``tone``, de 0 à 1).
-    :meth:`process` rend les retours seuls."""
+def crossover_state() -> np.ndarray:
+    """La mémoire de :func:`split3` : six coupures de deux sections."""
+    return np.zeros((6, 2, 2, 2), dtype=np.float64)
 
-    def __init__(self, seconds: float = 0.375, feedback: float = 0.35,
-                 tone: float = 0.5) -> None:
-        self._buf = np.zeros(2 * ECHO_MAX)
-        self._mem = np.zeros(3)
-        self.set(seconds, feedback, tone)
 
-    def set(self, seconds: float, feedback: float, tone: float) -> None:
-        self._delay = min(max(int(round(float(seconds) * SR)), 1),
-                          ECHO_MAX - 1)
-        self._feedback = min(max(float(feedback), 0.0), ECHO_FEEDBACK_MAX)
-        self._damp = _damping(tone, 1500.0, 20000.0)
+def split3(x, low_hz: float, high_hz: float, state
+           ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Un bloc ``(2, n)`` en trois bandes — ``(grave, médium, aigu)`` — par
+    des coupures de Linkwitz-Riley de 24 dB par octave. Le grave passe aussi
+    par le passe-tout de la seconde coupure : la somme des trois bandes a un
+    module plat (seule sa phase tourne)."""
+    x = np.asarray(x, dtype=np.float64)
+    low = filter_block(x, _cascade(False, low_hz, _LR4_Q), state[0])
+    rest = filter_block(x, _cascade(True, low_hz, _LR4_Q), state[1])
+    mid = filter_block(rest, _cascade(False, high_hz, _LR4_Q), state[2])
+    high = filter_block(rest, _cascade(True, high_hz, _LR4_Q), state[3])
+    low = filter_block(low, _cascade(False, high_hz, _LR4_Q), state[4]) \
+        + filter_block(low, _cascade(True, high_hz, _LR4_Q), state[5])
+    return low, mid, high
 
-    def process(self, x) -> np.ndarray:
-        x = np.asarray(x, dtype=np.float64)
-        n = x.shape[-1]
-        out = np.empty((2, n))
-        if n == 0:
-            return out
-        self._buf, self._mem = _for_loop(self._buf), _for_loop(self._mem)
-        if dsp.compiled():
-            _echo_loop(np.ascontiguousarray(x[0]), np.ascontiguousarray(x[1]),
-                       self._delay, self._feedback, self._damp, self._buf,
-                       self._mem, out[0], out[1])
-        else:
-            left, right = dsp._out(n), dsp._out(n)
-            _echo_loop(x[0].tolist(), x[1].tolist(), self._delay,
-                       self._feedback, self._damp, self._buf, self._mem, left,
-                       right)
-            out[0], out[1] = dsp._result(left), dsp._result(right)
-        return out
+
+def band_settings(amount: float, ref_db: float) -> tuple[float, float, float]:
+    """Le bouton d'une bande du compresseur du master, de 0 à 1 : ``(seuil,
+    taux, rattrapage)`` — seuil de 3 à 12 dB sous le niveau fort de la bande,
+    taux de 1 à 3, rattrapage la moitié de ce que la courbe retire à ce
+    niveau. À zéro, rien ne bouge."""
+    amount = min(max(float(amount), 0.0), 1.0)
+    threshold = float(ref_db) - 3.0 - 9.0 * amount
+    ratio = 1.0 + 2.0 * amount
+    makeup = (float(ref_db) - threshold) * (1.0 - 1.0 / ratio) / 2.0
+    return threshold, ratio, makeup
+
+
+#: Le petit haut-parleur d'une écoute de contrôle — un téléphone : rien
+#: sous 150 Hz ni au-dessus de 6 kHz.
+PHONE_LOW_HZ, PHONE_HIGH_HZ = 150.0, 6000.0
+
+
+def phone_filter() -> np.ndarray:
+    """La cascade du petit haut-parleur, ``(4, 5)`` : un passe-haut et un
+    passe-bas de 24 dB par octave."""
+    return np.concatenate([_cascade(True, PHONE_LOW_HZ, _BUTTER4_Q),
+                           _cascade(False, PHONE_HIGH_HZ, _BUTTER4_Q)])
+
+
+def warmth_block(x, amount: float) -> np.ndarray:
+    """Un bloc ``(2, n)`` réchauffé : une saturation douce,
+    ``x + a·(tanh(k·x)/k − x)`` avec ``k = 1 + 3·a`` — à petit signal rien ne
+    bouge ; fort, les crêtes s'arrondissent et des harmoniques impaires
+    montent. Sans état ; à 0, ``x`` tel quel."""
+    amount = min(float(amount), 1.0)
+    if amount <= 0.0:
+        return x
+    x = np.asarray(x, dtype=np.float64)
+    k = 1.0 + 3.0 * amount
+    return x + amount * (np.tanh(k * x) / k - x)
 
 
 # --------------------------------------------------------------------------- #
@@ -798,8 +590,7 @@ class Limiter:
         self._kernels = loudness._kernels(4)
         self._lag = loudness._LOBES             # le retard de la mesure
         self._window = self.LOOKAHEAD - self._lag + 1
-        self._ceiling = 10.0 ** (float(ceiling_db) / 20.0)
-        self._target = 10.0 ** ((float(ceiling_db) - _LIMIT_MARGIN_DB) / 20.0)
+        self.set_ceiling(ceiling_db)
         self._release = 1.0 - _smoothing(_LIMIT_RELEASE_MS)
         self._tail = np.zeros((2, 2 * self._lag - 1))
         ring = np.zeros(2 * self.LOOKAHEAD + 2 * self._window)
@@ -809,6 +600,23 @@ class Limiter:
         #: Les échantillons que l'écrêtage de sûreté a dû toucher : zéro,
         #: tant que le gain fait son travail.
         self.clipped = 0
+
+    def set_ceiling(self, ceiling_db: float) -> None:
+        """Un autre plafond, en dBTP — sans repartir de zéro : le son
+        retenu dans l'anticipation reste, et le gain y descend en pente
+        douce (relecture finale : un limiteur refait rendait 5 ms de
+        silence)."""
+        self.ceiling_db = float(ceiling_db)
+        self._ceiling = 10.0 ** (self.ceiling_db / 20.0)
+        self._target = 10.0 ** ((self.ceiling_db - _LIMIT_MARGIN_DB) / 20.0)
+
+    def copy(self) -> "Limiter":
+        """Un limiteur dans le même état, qui poursuit à part."""
+        twin = copy.copy(self)
+        twin._tail = self._tail.copy()
+        twin._ring = self._ring.copy()
+        twin._mem = self._mem.copy()
+        return twin
 
     def _peaks(self, x: np.ndarray) -> np.ndarray:
         """La crête vraie autour de chaque échantillon — celui d'il y a

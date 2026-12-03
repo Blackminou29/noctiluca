@@ -1934,6 +1934,8 @@ class MainWindow(QMainWindow):
             ("Ctrl+D", tr("Deluge en direct")),
             ("Ctrl+Z, Ctrl+Y", tr("Dans l'atelier : défaire, puis refaire "
                                   "le dernier geste")),
+            ("F11", tr("Dans l'atelier : le clip en grand, dans l'éditeur de "
+                       "clip")),
             (tr("Espace"), tr("Écouter / arrêter")),
             ("Ctrl+1 … Ctrl+5", tr("Aller à un espace : l'accueil, "
                                    "l'atelier, les sons, le Deluge, les "
@@ -2149,13 +2151,13 @@ class MainWindow(QMainWindow):
         La première fois sous le nouveau nom, l'état gardé sous l'ancien
         (« Deluge Companion ») est repris.
         """
-        from ..config import (APP_ORG, CONFIG_DIR, LEGACY_APP_NAME,
-                              LEGACY_APP_ORG, config_impose)
+        from ..config import (LEGACY_APP_NAME, LEGACY_APP_ORG,
+                              config_impose)
+        from .widgets.common import window_store
 
+        store = window_store()
         if config_impose():
-            return QSettings(str(CONFIG_DIR / "fenetre.ini"),
-                             QSettings.Format.IniFormat)
-        store = QSettings(APP_ORG, APP_NAME)
+            return store
         if not store.allKeys():
             adopt_window_state(QSettings(LEGACY_APP_ORG, LEGACY_APP_NAME),
                                store)

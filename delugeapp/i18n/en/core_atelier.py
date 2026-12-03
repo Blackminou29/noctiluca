@@ -106,14 +106,69 @@ TEXTS = {
     "volume %d → %d": "volume %d → %d",
     " (le maximum de la machine)": " (the machine's maximum)",
     "place %s → %s": "pan %s → %s",
-    "sa place reste sur l'ordinateur": "its pan stays on the computer",
     "%s : %s": "%s: %s",
     "Mixage reporté sur le Deluge :": "Mix carried over to the Deluge:",
-    "Restent sur l'ordinateur : l'égaliseur, la compression, la pompe, les "
-    "retours et le mastering.":
-        "Staying on the computer: the EQ, the compression, the pump, the "
-        "returns and the master.",
     # Les messages comptés : le singulier et le pluriel.
     "%s : %d clip": "%s: %d clip",
     "%s : %d clips": "%s: %d clips",
+    # Chantier 4 : le mixage reporté sur le Deluge, réglage par réglage
+    "passe-haut": "high-pass",
+    "grave": "low",
+    "aigu": "high",
+    "compression": "compression",
+    "pompe": "pump",
+    "réverbération": "reverb",
+    "écho": "echo",
+    "fréquence du grave": "bass frequency",
+    "fréquence de l'aigu": "treble frequency",
+    "taux": "ratio",
+    "attaque": "attack",
+    "relâche": "release",
+    "temps de l'écho": "echo time",
+    "%s %s → %s": "%s %s → %s",
+    "colle": "glue",
+    "taille de la réverbération": "reverb size",
+    "amortissement": "damping",
+    "largeur": "width",
+    "filtre de détection": "detection filter",
+    "dosage": "blend",
+    "Sortie du Deluge : %s": "Deluge output: %s",
+    "le mixage de la console se reporte sur le Deluge":
+        "the console mix is carried over to the Deluge",
+    # Chantier 4 : un brouillon d'avant, converti
+    "Ce brouillon date d'avant que la console règle le Deluge : son "
+    "passe-haut, son égaliseur, sa compression, sa pompe et ses envois ont "
+    "été convertis au plus proche réglage de la machine ; le médium et les "
+    "deux retours de l'ordinateur sont partis.":
+        "This draft predates the console setting the Deluge: its high-pass, "
+        "EQ, compression, pump and sends were converted to the nearest "
+        "machine setting; the mid band and the computer's two returns are "
+        "gone.",
+    "%s : sa rangée « %s » déclenche la pompe":
+        "%s: its “%s” row triggers the pump",
+    # Chantier 4, partie D : chaque plan dit ce qu'il contient
+    "nettoyer": "clean-up",
+    "égaliser": "equalizing",
+    "la dynamique": "dynamics",
+    "la chaleur": "warmth",
+    "la largeur": "width",
+    "le niveau": "level",
+    "la sortie du Deluge": "the Deluge's output",
+    "le mélange net": "the clean mix",
+    "Contient : le mixage, %s, le master audio au neutre — le limiteur seul.":
+        "Contains: the mix, %s, the audio master at neutral — the limiter "
+        "alone.",
+    "Contient : le mixage, %s, le master audio — %s.":
+        "Contains: the mix, %s, the audio master — %s.",
+    "Contient : le mixage et le master du Deluge. Ne contient pas : le "
+    "master audio — il n'est que dans le fichier exporté —, ni le niveau et "
+    "la place des pistes MIDI et CV.":
+        "Contains: the mix and the Deluge master. Doesn't contain: the audio "
+        "master — it is only in the exported file —, nor the level and "
+        "placement of the MIDI and CV tracks.",
+    "Ne contient pas : le master audio — il n'est que dans le fichier "
+    "exporté.":
+        "Doesn't contain: the audio master — it is only in the exported file.",
+    "Ne contient pas : le mixage de la console, ni le master audio.":
+        "Doesn't contain: the console's mix, nor the audio master.",
 }

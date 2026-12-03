@@ -3428,6 +3428,65 @@ def output_stage(stereo: np.ndarray,
     return out * (128.0 / Q31)
 
 
+#: Le gain de base de la classe (``RMSFeedbackCompressor``, ``baseGain_``) :
+#: celui du compresseur d'un instrument — le morceau, lui, pose 0,85.
+INSTRUMENT_COMPRESSOR_GAIN = 1.35
+#: ``renderVolNeutral`` : ``render(buffer, 1 << 27, 1 << 27, …)``, puis
+#: ``>> 9`` — le volume en 13.18.
+_INSTRUMENT_VOLUME = float((1 << 27) >> 9)
+
+
+def instrument_compressor(stereo: np.ndarray, threshold: float,
+                          post_fx: float,
+                          settings: dict | None = None) -> np.ndarray:
+    """Le compresseur d'un instrument — un son, l'étage d'un kit
+    (``compressor.renderVolNeutral(son, postFXVolume)``, à la fin de
+    ``Sound::render`` et de ``GlobalEffectableForClip::renderOutput``) : la
+    classe du compresseur maître, à son gain de base d'origine, sans volume
+    à appliquer.
+
+    :param stereo: ``(2, n)``, à l'échelle entière du firmware.
+    :param threshold: la valeur du réglage ``compressorThreshold`` — le
+        firmware n'appelle le compresseur que si elle est positive.
+    :param post_fx: le volume post-effets de l'instrument ; ``>> 3``, il
+        sert de référence au seuil (``updateER``).
+    :param settings: l'``<audioCompressor>`` du fichier (``attack``,
+        ``release``, ``ratio``, ``compHPF``, ``compBlend``) ; ce qui manque
+        prend la valeur de la classe.
+
+    Rend ``(2, n)`` à la même échelle : au seuil nul, ``exp(1,35) / 4`` —
+    l'unité à 0,3 dB près —, puis la saturation adoucie de la classe.
+    """
+    values = settings or {}
+    comp = MasterCompressor(
+        attack=float(values.get("attack", 5 << 24)),
+        release=float(values.get("release", 5 << 24)),
+        threshold=float(threshold),
+        ratio=float(values.get("ratio", 64 << 24)),
+        hpf=float(values.get("compHPF", 0)),
+        blend=float(values.get("compBlend", Q31 - 1.0)),
+        final_volume=float(int(post_fx) >> 3),
+        base_gain=INSTRUMENT_COMPRESSOR_GAIN)
+    (a, r, thresh_db, fraction, hpf_a, er, _volume, wet,
+     dry) = _compressor_constants(comp)
+    volume = _INSTRUMENT_VOLUME
+    gain = min(math.exp(comp.base_gain + er), 31.0)
+    current = math.floor(gain * volume) * 256.0
+    x = np.asarray(stereo, dtype=np.float64)
+    out = np.empty(x.shape)
+    if x.shape[1] == 0:
+        return out
+    if compiled():
+        _compressor_loop(np.ascontiguousarray(x[0]),
+                         np.ascontiguousarray(x[1]), a, r, thresh_db,
+                         fraction, hpf_a, er, volume, wet, dry,
+                         comp.base_gain, current, _tanh_grid(), out)
+    else:
+        _compressor_blocks(x, a, r, thresh_db, fraction, hpf_a, er, volume,
+                           wet, dry, comp.base_gain, current, out)
+    return out
+
+
 def _envelope(current: float, desired: float, k_up: float, k_down: float,
               n: float) -> float:
     """``RMSFeedbackCompressor::runEnvelope``."""
@@ -3811,6 +3870,13 @@ class OutputStage:
         self._st = np.zeros(13)
         self._st[_ST_LAST_L] = self._st[_ST_LAST_R] = Q31
         self._st[_ST_LEVEL_L] = self._st[_ST_LEVEL_R] = current
+
+    def set(self, compressor: MasterCompressor) -> None:
+        """De nouveaux réglages, pris à la tranche suivante : l'état du
+        compresseur — ce qu'il retient, ses filtres — continue, comme sur la
+        machine quand on tourne un bouton."""
+        self._constants = _compressor_constants(compressor)
+        self._base_gain = compressor.base_gain
 
     def process(self, stereo) -> np.ndarray:
         x = np.asarray(stereo, dtype=np.float64)

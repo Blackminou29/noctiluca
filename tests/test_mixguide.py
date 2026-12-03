@@ -22,6 +22,7 @@ Sans carte ni Qt.
 
 from __future__ import annotations
 
+import copy
 import math
 import unittest
 from pathlib import Path
@@ -43,11 +44,12 @@ _os.environ["NOCTILUCA_CONFIG"] = str(BAC_A_SABLE)
 _sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from delugeapp.core import (atelier, guide, loudness,        # noqa: E402
-                            mixanalysis, mixer)
+                            mastering, mixanalysis, mixer)
 from delugeapp.core.guide import findings, mixing            # noqa: E402
 
-from aides_mix import (SR, bruit_bande, bruit_pente,         # noqa: E402
-                       bruit_rose, coups, puis, silence, sinus)
+from aides_mix import (POMPE_PLAGE_DB, SR, bruit_bande,      # noqa: E402
+                       bruit_pente, bruit_rose, cle_grave, coups, pompe,
+                       puis, silence, sinus)
 from aides_points import (PLACES, entier, lue, morceau,      # noqa: E402
                           spectre)
 
@@ -103,10 +105,11 @@ class TestCeQueLeGuideMesure(unittest.TestCase):
         deux = sinus(60.0) + sinus(1000.0)
         self.assertAlmostEqual(mesure({1: deux}).tracks[1].low, 0.5,
                                delta=0.03)
-        # Après la tranche : un passe-haut à 300 Hz retire ce grave.
+        # Après la tranche : un passe-haut vers 300 Hz retire ce grave.
         mix = net()
-        mix.strip(1).low_cut = 300.0
-        self.assertLess(mesure({1: deux}, mix).tracks[1].low, 0.1)
+        mix.strip(1).deluge.hpf = mixing.hpf_level(300.0)
+        self.assertLess(mesure(comme_la_machine(mix, {1: deux}), mix)
+                        .tracks[1].low, 0.1)
 
     def test_le_niveau_suit_le_curseur(self):
         rose = bruit_rose(8.0, mono=True)
@@ -141,10 +144,24 @@ class TestCeQueLeGuideMesure(unittest.TestCase):
         roles = {1: "Batterie", 2: "Basse"}
         sans = mesure(pistes, roles=roles, source=1)
         mix = net()
-        mix.strip(2).duck = 1.0
-        avec = mesure(pistes, mix, roles, source=1)
+        mix.strip(2).deluge.duck = 50
+        # La pompe est dans la piste rendue ; la même, rendue sans elle,
+        # accompagne la mesure (:func:`.atelier.unpumped_tracks`).
+        avec = mesure(comme_la_machine(mix, pistes), mix, roles, source=1,
+                      unducked={2: pistes[2]})
         self.assertAlmostEqual(avec.tracks[2].level, sans.tracks[2].level,
                                delta=0.05)
+        # Lu sur la piste pompée seule, il tombait.
+        apres = mesure(comme_la_machine(mix, pistes), mix, roles, source=1)
+        self.assertLess(apres.tracks[2].level, sans.tracks[2].level - 1.0)
+        # Ce qu'on en retire suit la tranche : six décibels plus bas, six de
+        # moins.
+        mix.strip(2).gain = -6.0
+        bas = mesure(comme_la_machine(mix, pistes), mix, roles, source=1,
+                     unducked={2: pistes[2]})
+        self.assertAlmostEqual(bas.tracks[2].level,
+                               sans.tracks[2].level - 6.0, delta=0.1)
+        mix.strip(2).gain = 0.0
         # La pompe, elle, s'entend : la somme en est plus basse, et le
         # grave ne se dispute plus.
         self.assertIsNotNone(sans.overlap)
@@ -350,8 +367,9 @@ class TestCeQueLeGuideMesure(unittest.TestCase):
         roles = {1: "Batterie", 2: "Basse"}
         self.assertIsNotNone(mesure(pistes, roles=roles, source=1).overlap)
         mix = net()
-        mix.strip(2).duck = 1.0
-        self.assertIsNone(mesure(pistes, mix, roles, source=1).overlap)
+        mix.strip(2).deluge.duck = 50
+        self.assertIsNone(mesure(comme_la_machine(mix, pistes), mix, roles,
+                                 source=1).overlap)
 
     def test_la_crete_du_melange(self):
         # Deux sinus en phase, d'amplitude 0,25 : 0,5 — six décibels sous la
@@ -376,10 +394,6 @@ class TestCeQueLeGuideMesure(unittest.TestCase):
         self.assertAlmostEqual(sature.sum_peak, 5.1, delta=0.1)
         self.assertLess(sature.machine_peak, sature.sum_peak - 0.3)
         self.assertGreater(sature.machine_peak, 0.0)
-        # Les retours sont du mélange : un envoi le monte.
-        mix = net()
-        mix.strip(1).reverb = 1.0
-        self.assertGreater(mesure(pistes, mix).sum_peak, vu.sum_peak)
 
     def test_ce_qui_ne_sonne_pas_n_est_pas_mesure(self):
         pistes = {1: sinus(100.0), 2: sinus(1000.0), 3: silence()}
@@ -424,17 +438,14 @@ class TestCeQueLeGuideMesure(unittest.TestCase):
         self.assertEqual(len(appels), 4)
 
     def test_la_mesure_s_arrete_avec_les_pistes(self):
-        """La queue des retours n'est pas de la mesure : huit secondes de
-        réverbération après une seconde de son ne font pas neuf secondes de
-        calcul."""
+        """Une seconde de son, une seconde de calcul : la réverbération et
+        l'écho sont dans les pistes rendues (chantier 4), le moteur n'a plus
+        de queue à vider."""
         from unittest import mock
 
-        mix = net()
-        mix.strip(1).reverb = 1.0
-        mix.space.reverb_size = 1.0
         with mock.patch.object(mixer.Engine, "_mixdown", autospec=True,
                                side_effect=mixer.Engine._mixdown) as blocs:
-            vu = mesure({1: sinus(440.0, 1.0)}, mix)
+            vu = mesure({1: sinus(440.0, 1.0)}, net())
         self.assertIn(1, vu.tracks)
         self.assertLessEqual(blocs.call_count,
                              math.ceil(SR / mixer.Engine.BLOCK) + 2)
@@ -505,17 +516,57 @@ def melange(parties=("Batterie", "Basse", "Accords", "Mélodie"),
     ailleurs = [t.uid for t in p.tracks if t.part not in ("Batterie",
                                                           "Basse")]
     if ailleurs:
-        p.mix.strip(ailleurs[0]).reverb = 0.1
+        p.mix.strip(ailleurs[0]).deluge.reverb = 10
     p.mix.master.gain = round(-6.0 - mesure(pistes, p.mix).sum_peak, 1)
     return p, pistes
 
 
+def comme_la_machine(mix, pistes, source=1) -> dict:
+    """Le double d'essai de la machine : ces pistes sont de synthèse, et un
+    réglage du Deluge — un passe-haut, une pompe — n'existe que dans le
+    calcul d'un son. Les tableaux les reçoivent donc ici : le filtre à la
+    coupure du cran (:func:`mixing.hpf_hz`), la pompe à ce que le cran
+    retire sous un coup plein (:func:`mixing.pump_cut_db`), suivant le
+    grave de la grosse caisse — le modèle même dont le guide tire ses
+    propositions. La pompe est celle d'essai (:func:`aides_mix.pompe`)."""
+    from delugeapp.core import mixdsp
+
+    joue = dict(pistes)
+    clef = plancher = None
+    if source in pistes:
+        clef = cle_grave(np.asarray(pistes[source], dtype=np.float64).T)
+        plancher = mixer.reference_level(clef.T) - POMPE_PLAGE_DB
+    for numero, bande in mix.strips.items():
+        if numero not in joue:
+            continue
+        machine = getattr(bande, "deluge", None)
+        if machine is None or machine.neutral():
+            continue
+        x = np.asarray(joue[numero], dtype=np.float64).T
+        if machine.hpf:
+            x = mixdsp.filter_block(
+                x, mixdsp.low_cut(mixing.hpf_hz(machine.hpf)),
+                mixdsp.new_state(4))
+        if machine.duck and clef is not None and numero != source:
+            x = pompe(x, clef, min(mixer.DUCK_DB,
+                                   mixing.pump_cut_db(machine.duck)),
+                      plancher, 120.0)
+        joue[numero] = np.ascontiguousarray(x.T, dtype=np.float32)
+    return joue
+
+
 def les_points(p, pistes, source=1, wet=None, memoire=None):
     """``(points par clé, mesure)`` du mélange de ``p``, mesuré pour de
-    bon."""
+    bon — les réglages de la machine joués par :func:`comme_la_machine` ;
+    le niveau d'une piste qui pompe lu avant sa pompe, comme
+    l'application le lit (:func:`.atelier.measure_mix`)."""
     lecture = guide.read(p)
-    vu = mixanalysis.measure(pistes, p.mix, 120.0, lecture.roles,
-                             source=source, wet=wet)
+    pompees = {numero: pistes[numero] for numero, bande in p.mix.strips.items()
+               if numero in pistes and numero != source
+               and (bande.deluge.duck or 0) > 0}
+    vu = mixanalysis.measure(comme_la_machine(p.mix, pistes, source),
+                             p.mix, 120.0, lecture.roles, source=source,
+                             wet=wet, unducked=pompees)
     return ({point.key: point for point in mixing.mix_points(
         p, lecture, vu, memoire)}, vu)
 
@@ -528,6 +579,37 @@ def juge(p, vu, memoire=None) -> dict:
 
 def etats(points: dict) -> dict:
     return {cle: point.state for cle, point in points.items()}
+
+
+def avec_kit(p):
+    """Donne à chaque batterie du projet un kit d'une grosse caisse : sur le
+    Deluge, la pompe a besoin des coups d'un kit."""
+    from delugeapp.core.model import Kit, KitRow, SynthPreset
+
+    for piste in p.tracks:
+        if piste.is_drums and piste.kit is None:
+            piste.kit = Kit(name="K", rows=[KitRow(
+                "KICK", SynthPreset.new("KICK").sound)])
+    return p
+
+
+def machine(mix, champ: str) -> dict:
+    """Le réglage de la machine ``champ`` de chaque tranche qui en veut un
+    (:class:`mixer.DelugeStrip`)."""
+    return {numero: getattr(bande.deluge, champ)
+            for numero, bande in sorted(mix.strips.items())
+            if getattr(bande.deluge, champ) is not None}
+
+
+def au_sec(p):
+    """Éteint, par la console, l'envoi et l'écho de chaque son du projet :
+    les presets générés portent leur propre écho, et un son qui a un écho
+    n'est pas sec sur le Deluge."""
+    for piste in p.tracks:
+        if piste.kind in ("synth", "kit"):
+            p.mix.strip(piste.uid).deluge.reverb = 0
+            p.mix.strip(piste.uid).deluge.echo = 0
+    return p
 
 
 def reglages(mix, champ: str) -> dict:
@@ -576,8 +658,9 @@ class TestLesCinqPointsDuMixage(unittest.TestCase):
             {genre: etape for genre, etape in findings.KINDS.items()
              if genre.startswith(("mix_", "master_"))},
             {"mix_niveaux": 3, "mix_place": 3, "mix_grave": 3,
-             "mix_espace": 3, "mix_marge": 3, "master_couleur": 4,
-             "master_niveau": 4, "master_cretes": 4})
+             "mix_espace": 3, "mix_marge": 3, "master_sortie": 4,
+             "master_grave": 4, "master_couleur": 4, "master_dynamique": 4,
+             "master_largeur": 4, "master_niveau": 4, "master_cretes": 4})
 
     # -- 1. les niveaux ------------------------------------------------------ #
 
@@ -911,7 +994,7 @@ class TestLesCinqPointsDuMixage(unittest.TestCase):
     # -- 3. le grave --------------------------------------------------------- #
 
     def test_la_grosse_caisse_et_la_basse_ensemble(self):
-        p = morceau("Batterie", "Basse", "Accords")
+        p = avec_kit(morceau("Batterie", "Basse", "Accords"))
         pistes = {1: coups(55.0, amplitude=0.6),
                   2: sinus(65.0, amplitude=0.4),
                   3: bruit_bande(400.0, 2000.0)}
@@ -929,24 +1012,26 @@ class TestLesCinqPointsDuMixage(unittest.TestCase):
         self.assertEqual([fix.key for fix in constat.fixes], ["pompe"])
         self.assertIn("Basse", constat.fixes[0].label)
         guide.apply(p, constat, "pompe")
-        self.assertGreaterEqual(p.mix.strips[2].duck, 0.25)
-        self.assertLessEqual(p.mix.strips[2].duck, 1.0)
+        # La pompe du Deluge, au cran.
+        self.assertGreaterEqual(p.mix.strips[2].deluge.duck, 8)
+        self.assertLessEqual(p.mix.strips[2].deluge.duck, 50)
         apres, revu = les_points(p, pistes)
         self.assertIsNone(revu.overlap)
         self.assertEqual(apres["grave"].state, "ok")
 
     def test_a_qui_s_adresse_la_proposition_du_grave(self):
-        p = morceau("Batterie", "Basse", "Accords", "Mélodie")
+        p = avec_kit(morceau("Batterie", "Basse", "Accords", "Mélodie"))
         dispute = dict(overlap_need=5.0, source=1)
         # La batterie et la basse : la pompe sur la basse, réglée sur ce
-        # qu'il faut retirer — cinq décibels, et trois de sûreté, des douze
-        # qu'elle retire à fond.
+        # qu'il faut retirer — cinq décibels, et trois de sûreté : au cran
+        # 19, un coup plein en retire 8,3 sur la machine.
         vu = lue(p, overlap=(1, 2, 44.2, 88.4, 2.0), **dispute)
         constat = juge(p, vu)["grave"].finding
         self.assertEqual((constat.uid, constat.other), (2, 1))
         self.assertEqual([fix.key for fix in constat.fixes], ["pompe"])
         self.assertEqual(
-            guide.preview(p, constat, "pompe").mix.strips[2].duck, 0.7)
+            guide.preview(p, constat, "pompe").mix.strips[2].deluge.duck, 19)
+        self.assertEqual(constat.fixes[0].label, "La pompe à 19 sur Basse")
         self.assertIn("44", constat.text)
         self.assertIn("88", constat.text)
         self.assertIn("2,0 dB", constat.text)
@@ -961,20 +1046,27 @@ class TestLesCinqPointsDuMixage(unittest.TestCase):
                          ["passe_haut", "pompe"])
         self.assertEqual([fix.opinion for fix in constat.fixes],
                          [True, False])
-        # Un passe-haut à 100 Hz retire près de neuf décibels à 62 Hz : les
-        # cinq qu'il faut, et un de sûreté ; à 80 Hz il n'en retirait pas
-        # six.
+        # Un cran du passe-haut du Deluge plus haut que celui que le son
+        # porte : celui qui retire à 62 Hz les cinq décibels qu'il faut, et
+        # un de sûreté, de plus que ce qu'il retire déjà.
+        from delugeapp.core import strip as strip_
+
         essai = guide.preview(p, constat, "passe_haut")
-        self.assertEqual(essai.mix.strips[3].low_cut, 100.0)
-        self.assertIn("100 Hz", constat.fixes[0].label)
-        self.assertEqual(essai.mix.strips[3].duck, 0.0)
+        cran = essai.mix.strips[3].deluge.hpf
+        self.assertGreater(cran, strip_.carried(
+            atelier.strip_target(p, 3), "hpf"))
+        self.assertEqual(constat.fixes[0].label,
+                         "Passe-haut à %d sur Accords" % cran)
+        self.assertIn("%d Hz" % round(mixing.hpf_hz(cran)),
+                      constat.fixes[0].why)
+        self.assertIsNone(essai.mix.strips[3].deluge.duck)
         self.assertEqual(
-            guide.preview(p, constat, "pompe").mix.strips[3].duck, 0.7)
+            guide.preview(p, constat, "pompe").mix.strips[3].deluge.duck, 19)
         # Plus à retirer : plus haut.
         vu.overlap_need = 12.0
         constat = juge(p, vu)["grave"].finding
-        self.assertEqual(guide.preview(p, constat, "passe_haut")
-                         .mix.strips[3].low_cut, 150.0)
+        self.assertGreater(guide.preview(p, constat, "passe_haut")
+                           .mix.strips[3].deluge.hpf, cran)
         # La basse et la mélodie : un passe-haut sur la mélodie ; pas de
         # pompe, elle ne suit que la batterie.
         vu = lue(p, {4: dict(spectrum=grave)},
@@ -986,12 +1078,15 @@ class TestLesCinqPointsDuMixage(unittest.TestCase):
         # « … » » — vu sur son brouillon : « Un passe-haut à 180 Hz sur
         # Mél… ».
         libelle = constat.fixes[0].label
-        self.assertRegex(libelle, r"^Passe-haut \d+ Hz sur Mélodie$")
+        self.assertRegex(libelle, r"^Passe-haut à \d+ sur Mélodie$")
         self.assertLessEqual(len(libelle), 30)
 
     def test_ce_que_le_grave_ne_releve_pas(self):
-        # Deux batteries dans le même grave : une superposition voulue.
-        p = morceau("Batterie", "Batterie", "Basse")
+        # Deux batteries dans le même grave : une superposition voulue —
+        # même avec des kits, où une pompe aurait de quoi se déclencher
+        # (sans kit, le guide se taisait de toute façon : la mutation qui
+        # retirait cette règle passait).
+        p = avec_kit(morceau("Batterie", "Batterie", "Basse"))
         vu = lue(p, overlap=(1, 2, 44.2, 88.4, 2.0), overlap_need=5.0,
                  source=1)
         self.assertEqual(juge(p, vu)["grave"].state, "ok")
@@ -1005,42 +1100,53 @@ class TestLesCinqPointsDuMixage(unittest.TestCase):
                  source=1)
         self.assertEqual(juge(p, vu)["grave"].state, "ok")
 
-    def test_la_pompe_deja_posee(self):
+    def test_sans_kit_la_pompe_n_a_rien_pour_la_declencher(self):
+        """Une batterie sans kit — synthétisée à l'écoute — n'envoie aucun
+        coup au sidechain du Deluge : la pompe n'y ferait rien, le guide ne
+        la propose pas (mesuré au banc : 142 pompes sans effet)."""
         p = morceau("Batterie", "Basse", "Accords")
+        self.assertIsNone(atelier.strip_target(p, 1))
+        vu = lue(p, overlap=(1, 2, 44.2, 88.4, 2.0), overlap_need=5.0,
+                 source=1)
+        point = juge(p, vu)["grave"]
+        self.assertEqual((point.state, point.finding), ("ok", None))
+
+    def test_la_pompe_deja_posee(self):
+        p = avec_kit(morceau("Batterie", "Basse", "Accords"))
         vu = lue(p, overlap=(1, 2, 44.2, 88.4, 2.0), overlap_need=5.0,
                  source=1)
         # Elle est déjà là où le guide l'aurait mise, et le grave se
-        # dispute encore : un quart de plus.
-        p.mix.strip(2).duck = 0.7
+        # dispute encore : douze crans de plus.
+        p.mix.strip(2).deluge.duck = 19
         constat = juge(p, vu)["grave"].finding
         self.assertEqual(
-            guide.preview(p, constat, "pompe").mix.strips[2].duck, 0.95)
-        p.mix.strip(2).duck = 0.9
+            guide.preview(p, constat, "pompe").mix.strips[2].deluge.duck, 31)
+        p.mix.strip(2).deluge.duck = 45
         constat = juge(p, vu)["grave"].finding
         self.assertEqual(
-            guide.preview(p, constat, "pompe").mix.strips[2].duck, 1.0)
+            guide.preview(p, constat, "pompe").mix.strips[2].deluge.duck, 50)
         # À fond : le guide a été suivi jusqu'au bout. Il n'a plus rien à
         # proposer, et ne redit pas un constat sans issue : le point compte
         # comme réglé. Mesuré sur les 66 morceaux composés : ce qui reste
         # alors « disputé » tient à un ou deux décibels, sous la queue du
         # coup.
-        p.mix.strip(2).duck = 1.0
+        p.mix.strip(2).deluge.duck = 50
         point = juge(p, vu)["grave"]
         self.assertEqual((point.state, point.finding), ("ok", None))
-        # Beaucoup à retirer : la pompe s'arrête à sa butée.
-        p.mix.strip(2).duck = 0.0
+        # Beaucoup à retirer : onze décibels et trois de sûreté, le cran 28.
+        p.mix.strip(2).deluge.duck = None
         vu.overlap_need = 11.0
         constat = juge(p, vu)["grave"].finding
         self.assertEqual(
-            guide.preview(p, constat, "pompe").mix.strips[2].duck, 1.0)
-        # Peu : jamais moins d'un quart.
+            guide.preview(p, constat, "pompe").mix.strips[2].deluge.duck, 28)
+        # Peu : les trois de sûreté, le cran 8.
         vu.overlap_need = 0.0
         constat = juge(p, vu)["grave"].finding
         self.assertEqual(
-            guide.preview(p, constat, "pompe").mix.strips[2].duck, 0.25)
+            guide.preview(p, constat, "pompe").mix.strips[2].deluge.duck, 8)
 
     def test_le_grave_dispute_se_tait_quand_tout_est_pose(self):
-        p = morceau("Batterie", "Basse", "Accords", "Mélodie")
+        p = avec_kit(morceau("Batterie", "Basse", "Accords", "Mélodie"))
         grave = spectre({62.5: -20.0, 1000.0: -20.0})
 
         def propositions(premiere, seconde):
@@ -1055,18 +1161,20 @@ class TestLesCinqPointsDuMixage(unittest.TestCase):
         # pompe — c'est elle que le guide conseille alors ; la pompe à
         # fond, il reste le passe-haut ; les deux : plus rien à dire.
         self.assertEqual(propositions(1, 3), ["passe_haut", "pompe"])
-        p.mix.strip(3).low_cut = 400.0
+        # La butée : le plus haut cran que le guide essaie (≈ 415 Hz).
+        butee = mixing._hpf_level(400)
+        p.mix.strip(3).deluge.hpf = butee
         self.assertEqual(propositions(1, 3), ["pompe"])
         vu = lue(p, {3: dict(spectrum=grave)},
                  overlap=(1, 3, 44.2, 88.4, 2.0), overlap_need=5.0, source=1)
         self.assertTrue(juge(p, vu)["grave"].finding.fixes[0].opinion)
-        p.mix.strip(3).duck = 1.0
+        p.mix.strip(3).deluge.duck = 50
         self.assertIsNone(propositions(1, 3))
-        p.mix.strip(3).low_cut = 0.0
+        p.mix.strip(3).deluge.hpf = None
         self.assertEqual(propositions(1, 3), ["passe_haut"])
         # La basse et la mélodie : le passe-haut seul ; en butée, rien.
         self.assertEqual(propositions(2, 4), ["passe_haut"])
-        p.mix.strip(4).low_cut = 400.0
+        p.mix.strip(4).deluge.hpf = butee
         self.assertIsNone(propositions(2, 4))
 
     def test_la_basse_et_une_autre_piste_pour_de_bon(self):
@@ -1083,7 +1191,8 @@ class TestLesCinqPointsDuMixage(unittest.TestCase):
         self.assertEqual((constat.uid, constat.other), (2, 1))
         self.assertEqual([fix.key for fix in constat.fixes], ["passe_haut"])
         guide.apply(p, constat, "passe_haut")
-        self.assertGreaterEqual(p.mix.strips[2].low_cut, 100.0)
+        self.assertGreaterEqual(mixing.hpf_hz(p.mix.strips[2].deluge.hpf),
+                                100.0)
         apres, revu = les_points(p, pistes, source=None)
         self.assertIsNone(revu.overlap)
         self.assertEqual(apres["grave"].state, "ok")
@@ -1092,6 +1201,8 @@ class TestLesCinqPointsDuMixage(unittest.TestCase):
         """Ni la basse ni la batterie, et les deux tiers de son énergie
         sous 120 Hz."""
         p = morceau("Batterie", "Basse", "Accords")
+        # Les accords sans passe-haut : le guide part de rien.
+        p.mix.strip(3).deluge.hpf = 0
         pistes = {1: bruit_bande(3000.0, 9000.0, graine=9),
                   2: sinus(180.0),
                   3: sinus(90.0, amplitude=0.1)
@@ -1107,10 +1218,12 @@ class TestLesCinqPointsDuMixage(unittest.TestCase):
         self.assertIn("%d %%" % round(100 * vu.tracks[3].low), constat.text)
         self.assertEqual([fix.key for fix in constat.fixes], ["passe_haut"])
         guide.apply(p, constat, "passe_haut")
-        coupe = p.mix.strips[3].low_cut
+        cran = p.mix.strips[3].deluge.hpf
+        coupe = mixing.hpf_hz(cran)
         self.assertGreaterEqual(coupe, 100.0)
         self.assertLess(coupe, 400.0)
-        self.assertIn("%d Hz" % coupe, constat.fixes[0].label)
+        self.assertIn("à %d" % cran, constat.fixes[0].label)
+        self.assertIn("%d Hz" % round(coupe), constat.fixes[0].why)
         apres, revu = les_points(p, pistes)
         self.assertLess(revu.tracks[3].low, 0.25)
         self.assertEqual(apres["grave"].state, "ok")
@@ -1119,9 +1232,9 @@ class TestLesCinqPointsDuMixage(unittest.TestCase):
         p = morceau("Batterie", "Basse", "Accords", "Mélodie")
         basse = dict(low=0.9, spectrum=spectre({62.5: -20.0}))
 
-        def accords(part, niveau=-22.0, bande=78.7, **console):
-            for champ, valeur in console.items():
-                setattr(p.mix.strip(3), champ, valeur)
+        def accords(part, niveau=-22.0, bande=78.7, **machine):
+            for champ, valeur in machine.items():
+                setattr(p.mix.strip(3).deluge, champ, valeur)
             vu = lue(p, {2: basse, 3: dict(low=part, spectrum=spectre(
                 {bande: niveau, 1000.0: -20.0}))})
             return juge(p, vu)["grave"]
@@ -1145,11 +1258,11 @@ class TestLesCinqPointsDuMixage(unittest.TestCase):
         # le guide dit où cela se règle.
         avec = accords(0.30).finding
         self.assertEqual([fix.key for fix in avec.fixes], ["passe_haut"])
-        butee = accords(0.30, low_cut=400.0).finding
+        butee = accords(0.30, hpf=mixing._hpf_level(400)).finding
         self.assertEqual(butee.fixes, [])
         self.assertNotEqual(butee.text, avec.text)
         self.assertIn("Développer", butee.text)
-        p.mix.strip(3).low_cut = 0.0
+        p.mix.strip(3).deluge.hpf = None
         # La basse et la batterie portent le grave : c'est leur rôle.
         vu = lue(p, {1: dict(low=0.7), 2: basse})
         self.assertEqual(juge(p, vu)["grave"].state, "ok")
@@ -1162,31 +1275,40 @@ class TestLesCinqPointsDuMixage(unittest.TestCase):
         """Assez haut pour ramener le grave sous quinze pour cent, pas
         plus."""
         p = morceau("Batterie", "Basse", "Accords")
+        # Les accords sans passe-haut : le guide part de rien.
+        p.mix.strip(3).deluge.hpf = 0
         basse = dict(low=0.9, spectrum=spectre({62.5: -20.0}))
 
         def coupe(niveaux: dict, part: float) -> float:
+            """La coupure proposée, en hertz : celle du cran du Deluge."""
             vu = lue(p, {2: basse, 3: dict(low=part,
                                            spectrum=spectre(niveaux))})
             constat = juge(p, vu)["grave"].finding
-            return guide.preview(p, constat, "passe_haut").mix.strips[3] \
-                .low_cut
+            return round(mixing.hpf_hz(guide.preview(
+                p, constat, "passe_haut").mix.strips[3].deluge.hpf))
 
-        # Autant d'énergie à 79 Hz qu'à 1 kHz : la moitié dans le grave.
-        # Un passe-haut à 120 Hz en retire huit décibels — il en reste
-        # 13 % ; à 100 Hz il en restait plus de 20.
-        self.assertEqual(coupe({78.7: -20.0, 1000.0: -20.0}, 0.5), 120.0)
-        # Dix fois plus à 79 Hz : il faut monter à 220 Hz.
-        self.assertEqual(coupe({78.7: -10.0, 1000.0: -20.0}, 0.9), 220.0)
+        # Les coupures que le guide essaie, aux crans du Deluge : 70, 88,
+        # 109, 137, 170, 213, 266, 332, 414 Hz.
+        self.assertEqual([round(mixing.hpf_hz(mixing._hpf_level(f)))
+                          for f in mixing._LOW_CUTS],
+                         [70, 88, 109, 137, 170, 213, 266, 332, 332, 414])
+        # Autant d'énergie à 79 Hz qu'à 1 kHz : la moitié dans le grave —
+        # le premier cran qui en laisse moins de 15 %.
+        moitie = coupe({78.7: -20.0, 1000.0: -20.0}, 0.5)
+        # 137 Hz (mesuré le 3 décembre 2026) : viser 25 % donnait 109, et
+        # l'essai, qui acceptait les deux, ne le voyait pas.
+        self.assertEqual(moitie, 137)
+        # Dix fois plus à 79 Hz : il faut monter plus haut.
+        self.assertGreater(coupe({78.7: -10.0, 1000.0: -20.0}, 0.9), moitie)
         # Presque tout dans le grave : le passe-haut s'arrête à sa butée.
-        self.assertEqual(coupe({78.7: 0.0, 1000.0: -40.0}, 0.99), 400.0)
+        self.assertEqual(coupe({78.7: 0.0, 1000.0: -40.0}, 0.99), 414)
         # Un passe-haut déjà posé compte : le spectre mesuré en porte déjà
-        # l'effet, et la proposition part de lui — à 100 Hz, il faut monter
-        # à 180 pour retirer les sept décibels et demi de plus.
-        p.mix.strip(3).low_cut = 100.0
-        self.assertEqual(coupe({78.7: -20.0, 1000.0: -20.0}, 0.5), 180.0)
+        # l'effet, et la proposition part de lui — plus haut que lui.
+        p.mix.strip(3).deluge.hpf = mixing._hpf_level(100)
+        self.assertGreater(coupe({78.7: -20.0, 1000.0: -20.0}, 0.5), 109)
 
     def test_un_defaut_range_laisse_voir_le_suivant(self):
-        p = morceau("Batterie", "Basse", "Accords")
+        p = avec_kit(morceau("Batterie", "Basse", "Accords"))
         vu = lue(p, {2: dict(low=0.9, spectrum=spectre({62.5: -20.0})),
                      3: dict(low=0.5, spectrum=spectre({78.7: -20.0,
                                                         1000.0: -20.0}))},
@@ -1212,8 +1334,8 @@ class TestLesCinqPointsDuMixage(unittest.TestCase):
 
     def test_tout_est_sec(self):
         p, pistes = melange()
-        p.mix.strip(3).reverb = 0.0
-        points, _vu = les_points(p, pistes)
+        au_sec(p)
+        points, _vu = les_points(p, pistes, wet=guide.sound_wets(p))
         self.assertEqual(etats(points), {
             "niveaux": "ok", "place": "ok", "grave": "ok", "espace": "voir",
             "marge": "ok"})
@@ -1226,24 +1348,25 @@ class TestLesCinqPointsDuMixage(unittest.TestCase):
         self.assertEqual([fix.opinion for fix in constat.fixes],
                          [True, False, False])
         self.assertIn("Mélodie", constat.fixes[1].label)
-        # Une même pièce pour les accords et la mélodie ; la batterie et la
-        # basse restent sèches.
+        # Une même pièce pour les accords et la mélodie, au cran 8 du
+        # Deluge ; la batterie et la basse restent sèches.
         piece = guide.preview(p, constat, "piece").mix
-        self.assertEqual(reglages(piece, "reverb"), {3: 0.1, 4: 0.1})
-        self.assertEqual(reglages(piece, "echo"), {3: 0.0, 4: 0.0})
+        self.assertEqual(machine(piece, "reverb"), {1: 0, 2: 0, 3: 8, 4: 8})
+        self.assertEqual(machine(piece, "echo"), {1: 0, 2: 0, 3: 0, 4: 0})
         echo = guide.preview(p, constat, "echo").mix
-        self.assertEqual(reglages(echo, "echo"), {3: 0.0, 4: 0.25})
-        self.assertEqual(reglages(echo, "reverb"), {3: 0.0, 4: 0.0})
+        self.assertEqual(machine(echo, "echo"), {1: 0, 2: 0, 3: 0, 4: 12})
+        self.assertEqual(machine(echo, "reverb"), {1: 0, 2: 0, 3: 0, 4: 0})
         tout = guide.preview(p, constat, "tout").mix
-        self.assertEqual((reglages(tout, "reverb"), reglages(tout, "echo")),
-                         ({3: 0.1, 4: 0.1}, {3: 0.0, 4: 0.25}))
+        self.assertEqual((machine(tout, "reverb"), machine(tout, "echo")),
+                         ({1: 0, 2: 0, 3: 8, 4: 8},
+                          {1: 0, 2: 0, 3: 0, 4: 12}))
         for cle in ("piece", "echo", "tout"):
             essai = guide.preview(p, constat, cle)
-            self.assertEqual(les_points(essai, pistes)[0]["espace"].state,
-                             "ok", cle)
+            self.assertEqual(les_points(essai, pistes, wet=guide.sound_wets(
+                essai))[0]["espace"].state, "ok", cle)
 
     def test_ce_qui_n_est_pas_sec(self):
-        p = morceau("Batterie", "Basse", "Accords", "Mélodie")
+        p = au_sec(morceau("Batterie", "Basse", "Accords", "Mélodie"))
         secs = {numero: dict(wet=0.0) for numero in (1, 2, 3, 4)}
         self.assertEqual(juge(p, lue(p, secs))["espace"].state, "voir")
         # Un son qui porte déjà sa réverbération — le cran 8 du Deluge.
@@ -1252,60 +1375,62 @@ class TestLesCinqPointsDuMixage(unittest.TestCase):
         # Au cran 7, presque rien : le morceau reste sec.
         self.assertEqual(juge(p, lue(p, {**secs, 3: dict(wet=0.0196)}))
                          ["espace"].state, "voir")
-        # Un envoi de la console suffit, à la réverbération ou à l'écho.
-        for champ in ("reverb", "echo"):
-            setattr(p.mix.strip(4), champ, 0.05)
-            self.assertEqual(juge(p, lue(p, secs))["espace"].state, "ok",
-                             champ)
-            setattr(p.mix.strip(4), champ, 0.0)
+        # Un écho de la machine suffit.
+        p.mix.strip(4).deluge.echo = 5
+        self.assertEqual(juge(p, lue(p, secs))["espace"].state, "ok")
+        p.mix.strip(4).deluge.echo = 0
+        # Un envoi que la console pose se lit dans l'humidité du son.
+        self.assertLess(guide.sound_wets(p)[4], mixing.DRY_WET)
+        p.mix.strip(4).deluge.reverb = 8
+        self.assertGreater(guide.sound_wets(p)[4], mixing.DRY_WET)
+        p.mix.strip(4).deluge.reverb = 0
         # Une batterie et une basse seules restent sèches : c'est leur
         # place.
-        p = morceau("Batterie", "Basse")
+        p = au_sec(morceau("Batterie", "Basse"))
         self.assertEqual(juge(p, lue(p, secs))["espace"].state, "ok")
         # L'écho va à la mélodie, même derrière un arpège.
-        p = morceau("Batterie", "Accords", "Arpège", "Mélodie")
+        p = au_sec(morceau("Batterie", "Accords", "Arpège", "Mélodie"))
         constat = juge(p, lue(p, secs))["espace"].finding
         self.assertEqual(
-            reglages(guide.preview(p, constat, "echo").mix, "echo"),
-            {4: 0.25})
+            machine(guide.preview(p, constat, "echo").mix, "echo")[4], 12)
         # Sans mélodie, l'écho va à l'arpège ; sans arpège, aux accords.
-        p = morceau("Batterie", "Accords", "Arpège")
+        p = au_sec(morceau("Batterie", "Accords", "Arpège"))
         constat = juge(p, lue(p, secs))["espace"].finding
         self.assertEqual(
-            reglages(guide.preview(p, constat, "echo").mix, "echo"),
-            {3: 0.25})
-        p = morceau("Batterie", "Accords")
+            machine(guide.preview(p, constat, "echo").mix, "echo")[3], 12)
+        p = au_sec(morceau("Batterie", "Accords"))
         constat = juge(p, lue(p, secs))["espace"].finding
         self.assertEqual(
-            reglages(guide.preview(p, constat, "echo").mix, "echo"),
-            {2: 0.25})
+            machine(guide.preview(p, constat, "echo").mix, "echo")[2], 12)
 
     def test_tout_baigne(self):
         p = morceau("Batterie", "Basse", "Accords", "Mélodie")
         for numero in (2, 3, 4):
-            p.mix.strip(numero).reverb = 0.7
-        p.mix.strip(1).reverb = 0.2
+            p.mix.strip(numero).deluge.reverb = 35
+        p.mix.strip(1).deluge.reverb = 10
         constat = juge(p, lue(p))["espace"].finding
         self.assertEqual((constat.kind, constat.verdict),
                          ("mix_espace", guide.LISTEN))
         self.assertIn("3", constat.text)
         self.assertEqual([fix.key for fix in constat.fixes], ["moins"])
         guide.apply(p, constat, "moins")
-        self.assertEqual(reglages(p.mix, "reverb"),
-                         {1: 0.1, 2: 0.35, 3: 0.35, 4: 0.35})
+        # (La batterie de ce projet d'essai n'a pas de kit : rien ne sonne
+        # d'elle sur le Deluge, son envoi n'est pas compté.)
+        self.assertEqual(machine(p.mix, "reverb"),
+                         {1: 10, 2: 17, 3: 17, 4: 17})
         self.assertEqual(juge(p, lue(p))["espace"].state, "ok")
-        # Deux pistes seulement, ou trois à 0,6 tout juste : rien.
+        # Deux pistes seulement, ou trois au cran 30 tout juste : rien.
         for numero in (2, 3, 4):
-            p.mix.strip(numero).reverb = 0.6
+            p.mix.strip(numero).deluge.reverb = 30
         self.assertEqual(juge(p, lue(p))["espace"].state, "ok")
-        p.mix.strip(2).reverb = p.mix.strip(3).reverb = 0.9
-        p.mix.strip(4).reverb = 0.0
+        p.mix.strip(2).deluge.reverb = p.mix.strip(3).deluge.reverb = 45
+        p.mix.strip(4).deluge.reverb = 0
         self.assertEqual(juge(p, lue(p))["espace"].state, "ok")
         # « Sec » et « noyé » sont deux constats : ranger l'un ne range pas
         # l'autre.
-        p.mix.strip(4).reverb = 0.9
+        p.mix.strip(4).deluge.reverb = 45
         noye = juge(p, lue(p))["espace"].finding
-        q = morceau("Batterie", "Basse", "Accords", "Mélodie")
+        q = au_sec(morceau("Batterie", "Basse", "Accords", "Mélodie"))
         sec = juge(q, lue(q, {n: dict(wet=0.0) for n in (1, 2, 3, 4)})
                    )["espace"].finding
         self.assertNotEqual(noye.ident, sec.ident)
@@ -1507,10 +1632,10 @@ class TestLesCinqPointsDuMixage(unittest.TestCase):
 
 
 # --------------------------------------------------------------------------- #
-# Les trois points du mastering
+# Les points du mastering : un du Deluge, six du fichier
 # --------------------------------------------------------------------------- #
 
-def trois(p, mesure_du_morceau, **options) -> dict:
+def au_master(p, mesure_du_morceau, **options) -> dict:
     """Les points du mastering, par clé."""
     return {point.key: point for point in mixing.master_points(
         p, mesure_du_morceau, **options)}
@@ -1520,27 +1645,41 @@ def remesure(p, pistes) -> mixer.SongMeasure:
     return mixer.measure_song(pistes, p.mix, 120.0)
 
 
-class TestLesTroisPointsDuMastering(unittest.TestCase):
-    """La couleur, le niveau, les crêtes — sur le morceau entier."""
+class TestLesPointsDuMastering(unittest.TestCase):
+    """La sortie du Deluge, puis le grave, la couleur, la dynamique, la
+    largeur, le niveau, les crêtes du fichier — sur le morceau entier."""
 
     def test_un_morceau_pret_n_appelle_rien(self):
         p = morceau("Batterie", "Basse")
         self.assertEqual(p.mix.master.target, "streaming")
-        avant = (p.mix.master.tone, p.mix.master.drive, p.mix.master.target)
-        points = trois(p, entier())
+        avant = copy.deepcopy(p.mix.master)
+        points = au_master(p, entier())
         self.assertEqual(mixing.MASTER_POINTS,
-                         ("couleur", "niveau", "cretes"))
+                         ("sortie", "grave", "couleur", "dynamique",
+                          "largeur", "niveau", "cretes"))
         self.assertEqual(tuple(points), mixing.MASTER_POINTS)
         self.assertEqual(etats(points),
                          dict.fromkeys(mixing.MASTER_POINTS, "ok"))
         self.assertTrue(all(point.finding is None
                             for point in points.values()))
         self.assertEqual([point.title for point in points.values()],
-                         ["La couleur", "Le niveau", "Les crêtes"])
-        self.assertEqual((p.mix.master.tone, p.mix.master.drive,
-                          p.mix.master.target), avant)
+                         ["La sortie", "Le grave", "La couleur",
+                          "La dynamique", "La largeur", "Le niveau",
+                          "Les crêtes"])
+        self.assertEqual(p.mix.master, avant)
 
-    def test_sans_mesure_trois_points_en_attente(self):
+    def test_sans_l_entree_seules_les_cretes_parlent(self):
+        """Une mesure du morceau sans l'entrée de la chaîne — celle d'un
+        morceau de référence, par exemple : le Deluge et le fichier
+        attendent ; les crêtes, qui se lisent à la sortie, se jugent."""
+        p = morceau("Batterie", "Basse")
+        sans = mixer.SongMeasure(integrated=-14.0, true_peak=-1.0, lra=6.0,
+                                 limiter=6.0, seconds=120.0)
+        attendu = dict.fromkeys(mixing.MASTER_POINTS, "attente")
+        attendu["cretes"] = "voir"
+        self.assertEqual(etats(au_master(p, sans)), attendu)
+
+    def test_sans_mesure_les_points_en_attente(self):
         p = morceau("Batterie", "Basse")
         for rien in (None, mixer.SongMeasure()):
             points = mixing.master_points(p, rien)
@@ -1555,92 +1694,120 @@ class TestLesTroisPointsDuMastering(unittest.TestCase):
         p = morceau("Batterie", "Basse")
         # À moins de trois décibels par décade de la cible : rien.
         for pente in (-7.9, -5.0, -2.1):
-            self.assertEqual(trois(p, entier(pente))["couleur"].state, "ok",
+            self.assertEqual(au_master(p, entier(pente))["couleur"].state, "ok",
                              pente)
-        sourd = trois(p, entier(-8.1))["couleur"].finding
+        sourd = au_master(p, entier(-8.1))["couleur"].finding
         self.assertEqual((sourd.kind, sourd.stage, sourd.verdict),
                          ("master_couleur", 4, guide.LISTEN))
         self.assertIn("8,1", sourd.text)
         self.assertEqual([fix.key for fix in sourd.fixes], ["ton"])
         self.assertTrue(sourd.fixes[0].opinion)
-        # Le ton de la sortie corrige 2,7 dB par décade au plus : ici, il
-        # va à fond vers le brillant.
-        self.assertEqual(guide.preview(p, sourd, "ton").mix.master.tone, 1.0)
-        brillant = trois(p, entier(-1.9))["couleur"].finding
-        self.assertEqual(guide.preview(p, brillant, "ton").mix.master.tone,
-                         -1.0)
-        self.assertNotEqual(sourd.title, brillant.title)
+        # La proposition est celle de l'assistant : les deux plateaux de
+        # l'égaliseur du fichier — l'aigu monte, le grave descend.
+        conseil = mastering.advise(entier(-8.1), p.mix.master)["eq"]
+        essai = guide.preview(p, sourd, "ton").mix.master.audio
+        self.assertEqual((essai.eq_low, essai.eq_high),
+                         (conseil.proposal["eq_low"],
+                          conseil.proposal["eq_high"]))
+        self.assertGreater(essai.eq_high, 0.0)
+        self.assertLess(essai.eq_low, 0.0)
+        brillant = au_master(p, entier(-1.9))["couleur"].finding
+        self.assertLess(guide.preview(p, brillant, "ton").mix.master.audio
+                        .eq_high, 0.0)
+        self.assertEqual((sourd.title, brillant.title),
+                         ("Le morceau sonne sourd", "Le morceau sonne brillant"))
         self.assertNotEqual(sourd.fixes[0].label, brillant.fixes[0].label)
         self.assertNotEqual(sourd.ident, brillant.ident)
-        # Un ton déjà posé : la proposition part de lui, et ne corrige que
-        # ce qu'il faut — 3,5 dB par décade en demandent 1,3.
-        p.mix.master.tone = -0.8
-        self.assertEqual(guide.preview(
-            p, trois(p, entier(-8.5))["couleur"].finding, "ton")
-            .mix.master.tone, 0.5)
-        # Déjà à fond : le guide le dit, et renvoie au mixage.
-        p.mix.master.tone = 1.0
-        butee = trois(p, entier(-8.5))["couleur"].finding
+        # Gardée, la couleur est réglée.
+        guide.apply(p, sourd, "ton")
+        self.assertEqual(au_master(p, entier(-8.1))["couleur"].state, "ok")
+        # Déjà au plus fort que le guide propose : il le dit, et renvoie au
+        # mixage.
+        p.mix.master.audio = mixer.AudioMaster(eq_low=-4.0, eq_high=4.0)
+        butee = au_master(p, entier(-15.0))["couleur"].finding
         self.assertEqual(butee.fixes, [])
         self.assertNotEqual(butee.text, sourd.text)
         self.assertIn("mixage", butee.text)
         # Un spectre qu'on ne peut pas lire ne dit rien.
-        p.mix.master.tone = 0.0
-        vide = entier()
-        vide.spectrum = ((), ())
-        self.assertEqual(trois(p, vide)["couleur"].state, "ok")
+        p.mix.master.audio = mixer.AudioMaster()
+        self.assertEqual(au_master(p, entier(spectrum=((), ())))["couleur"]
+                         .state, "ok")
         # Trop peu de bandes pour y lire une pente : rien non plus.
         court = entier(-9.0)
-        court.spectrum = (court.spectrum[0][:9], court.spectrum[1][:9])
-        self.assertIsNone(mixing.spectrum_slope(court.spectrum))
-        self.assertEqual(trois(p, court)["couleur"].state, "ok")
+        court.input.spectrum = (court.input.spectrum[0][:9],
+                                court.input.spectrum[1][:9])
+        self.assertIsNone(mixing.spectrum_slope(court.input.spectrum))
+        self.assertEqual(au_master(p, court)["couleur"].state, "ok")
         # Les bandes où rien ne sonne ne comptent pas : un morceau sans
         # rien au-dessus de 5 kHz se juge sur ce qu'il a.
         borne = entier(-5.0)
-        borne.spectrum = (borne.spectrum[0], tuple(
+        borne.input.spectrum = (borne.input.spectrum[0], tuple(
             niveau if frequence < 5000.0 else mixer.FLOOR
-            for frequence, niveau in zip(*borne.spectrum)))
-        self.assertAlmostEqual(mixing.spectrum_slope(borne.spectrum), -5.0,
-                               places=6)
-        self.assertEqual(trois(p, borne)["couleur"].state, "ok")
+            for frequence, niveau in zip(*borne.input.spectrum)))
+        self.assertAlmostEqual(mixing.spectrum_slope(borne.input.spectrum),
+                               -5.0, places=6)
+        self.assertEqual(au_master(p, borne)["couleur"].state, "ok")
         # La pente se lit de 50 Hz à 10 kHz : ce qui se passe plus bas ou
         # plus haut n'y change rien…
         dehors = entier(-5.0)
-        dehors.spectrum = (dehors.spectrum[0], tuple(
+        dehors.input.spectrum = (dehors.input.spectrum[0], tuple(
             niveau if 50.0 <= frequence <= 10000.0 else niveau - 40.0
-            for frequence, niveau in zip(*dehors.spectrum)))
-        self.assertAlmostEqual(mixing.spectrum_slope(dehors.spectrum), -5.0,
-                               places=6)
+            for frequence, niveau in zip(*dehors.input.spectrum)))
+        self.assertAlmostEqual(mixing.spectrum_slope(dehors.input.spectrum),
+                               -5.0, places=6)
         # … mais toute la bande compte : un aigu qui s'effondre au-dessus
         # de 1 kHz fait un morceau sourd, même équilibré dessous.
         casse = entier(-5.0)
-        casse.spectrum = (casse.spectrum[0], tuple(
+        casse.input.spectrum = (casse.input.spectrum[0], tuple(
             niveau if frequence <= 1000.0
             else niveau - 14.0 * math.log10(frequence / 1000.0)
-            for frequence, niveau in zip(*casse.spectrum)))
-        self.assertLess(mixing.spectrum_slope(casse.spectrum), -9.0)
-        self.assertEqual(trois(p, casse)["couleur"].finding.title,
+            for frequence, niveau in zip(*casse.input.spectrum)))
+        self.assertLess(mixing.spectrum_slope(casse.input.spectrum), -9.0)
+        self.assertEqual(au_master(p, casse)["couleur"].finding.title,
                          sourd.title)
+        # C'est l'entrée de la chaîne qui se juge, pas ce qui en sort : le
+        # spectre du fichier, déjà égalisé, n'y change rien.
+        redresse = entier(-8.1)
+        redresse.spectrum = entier(-5.0).spectrum
+        self.assertEqual(au_master(p, redresse)["couleur"].state, "voir")
+        # Une bosse du bas-médium, seule, se dit aussi.
+        frequences, niveaux = entier(-5.0).input.spectrum
+        bosse = tuple(niveau + (6.0 if abs(frequence - 315.0) < 20.0 else 0.0)
+                      for frequence, niveau in zip(frequences, niveaux))
+        epais = au_master(p, entier(-5.0, spectrum=(frequences, bosse))
+                          )["couleur"].finding
+        self.assertNotIn(epais.title, (sourd.title, brillant.title))
+        essai = guide.preview(p, epais, "ton").mix.master.audio
+        self.assertLess(essai.eq_lowmid, 0.0)
+        self.assertEqual((essai.eq_low, essai.eq_high), (0.0, 0.0))
+        # Sourd et épais à la fois : un constat, qui dit les deux.
+        frequences, niveaux = entier(-8.1).input.spectrum
+        bosse = tuple(niveau + (6.0 if abs(frequence - 315.0) < 20.0 else 0.0)
+                      for frequence, niveau in zip(frequences, niveaux))
+        les_deux = au_master(p, entier(-8.1, spectrum=(frequences, bosse))
+                             )["couleur"].finding
+        self.assertEqual(les_deux.title, sourd.title)
+        self.assertIn("315 Hz", les_deux.text)
 
     def test_la_couleur_contre_une_reference(self):
         p = morceau("Batterie", "Basse")
         reference = entier(-9.0)
         # Aussi sombre que la référence : rien à dire.
         self.assertEqual(
-            trois(p, entier(-8.5), reference=reference)["couleur"].state,
+            au_master(p, entier(-8.5), reference=reference)["couleur"].state,
             "ok")
         # Un morceau « équilibré » sonne brillant à côté d'elle.
-        constat = trois(p, entier(-5.0), reference=reference)["couleur"] \
+        constat = au_master(p, entier(-5.0), reference=reference)["couleur"] \
             .finding
-        self.assertEqual(guide.preview(p, constat, "ton").mix.master.tone,
-                         -1.0)
+        self.assertLess(guide.preview(p, constat, "ton").mix.master.audio
+                        .eq_high, 0.0)
         self.assertIn("référence", constat.text)
         self.assertNotIn("référence",
-                         trois(p, entier(-1.0))["couleur"].finding.text)
+                         au_master(p, entier(-1.0))["couleur"].finding.text)
         # Une référence dont le spectre ne se lit pas : la cible habituelle.
         reference.spectrum = ((), ())
         self.assertEqual(
-            trois(p, entier(-5.0), reference=reference)["couleur"].state,
+            au_master(p, entier(-5.0), reference=reference)["couleur"].state,
             "ok")
 
     def test_le_ton_propose_regle_la_couleur_pour_de_bon(self):
@@ -1650,14 +1817,20 @@ class TestLesTroisPointsDuMastering(unittest.TestCase):
         self.assertAlmostEqual(
             mixing.spectrum_slope(mesure_du_morceau.spectrum), -9.0,
             delta=0.5)
-        point = trois(p, mesure_du_morceau)["couleur"]
+        point = au_master(p, mesure_du_morceau)["couleur"]
         self.assertEqual(point.state, "voir")
         guide.apply(p, point.finding, "ton")
-        self.assertEqual(p.mix.master.tone, 1.0)
+        self.assertGreater(p.mix.master.audio.eq_high, 0.0)
         apres = remesure(p, pistes)
-        self.assertAlmostEqual(mixing.spectrum_slope(apres.spectrum), -6.3,
-                               delta=0.5)
-        self.assertEqual(trois(p, apres)["couleur"].state, "ok")
+        # Le fichier revient dans la tolérance ; l'entrée de la chaîne, elle,
+        # ne bouge pas — c'est le master du fichier qui a changé.
+        self.assertLessEqual(abs(mixing.spectrum_slope(apres.spectrum)
+                                 - mixing.SLOPE_TARGET), mixing.SLOPE_SLACK)
+        self.assertAlmostEqual(mixing.spectrum_slope(apres.input.spectrum),
+                               mixing.spectrum_slope(
+                                   mesure_du_morceau.input.spectrum),
+                               places=6)
+        self.assertEqual(au_master(p, apres)["couleur"].state, "ok")
         # Un bruit rose : zéro décibel par décade.
         self.assertAlmostEqual(mixing.spectrum_slope(
             remesure(morceau("Mélodie"), {1: bruit_rose(8.0, mono=True)})
@@ -1669,12 +1842,12 @@ class TestLesTroisPointsDuMastering(unittest.TestCase):
         p = morceau("Batterie", "Basse")
         # À moins d'un LU de la cible de la destination (−14 LUFS) : rien.
         for niveau in (-14.9, -14.0, -13.1):
-            self.assertEqual(trois(p, entier(niveau=niveau))["niveau"].state,
+            self.assertEqual(au_master(p, entier(niveau=niveau))["niveau"].state,
                              "ok", niveau)
         for niveau in (-15.1, -12.9):
-            self.assertEqual(trois(p, entier(niveau=niveau))["niveau"].state,
+            self.assertEqual(au_master(p, entier(niveau=niveau))["niveau"].state,
                              "voir", niveau)
-        bas = trois(p, entier(niveau=-17.2))["niveau"].finding
+        bas = au_master(p, entier(niveau=-17.2))["niveau"].finding
         self.assertEqual((bas.kind, bas.stage, bas.verdict),
                          ("master_niveau", 4, guide.LISTEN))
         self.assertIn("-17,2", bas.text)
@@ -1684,70 +1857,70 @@ class TestLesTroisPointsDuMastering(unittest.TestCase):
         self.assertTrue(bas.fixes[0].opinion)
         # Loin du plafond, un décibel poussé est un décibel de niveau : 3,2
         # à pousser, au demi-décibel du bouton.
-        self.assertEqual(guide.preview(p, bas, "atteindre").mix.master.drive,
+        self.assertEqual(guide.preview(p, bas, "atteindre").mix.master.audio.drive,
                          3.0)
         # Trop fort : la même proposition, dans l'autre sens.
-        fort = trois(p, entier(niveau=-11.4))["niveau"].finding
+        fort = au_master(p, entier(niveau=-11.4))["niveau"].finding
         self.assertEqual(guide.preview(p, fort, "atteindre").mix.master
-                         .drive, -2.5)
+                         .audio.drive, -2.5)
         self.assertNotEqual(fort.title, bas.title)
         self.assertNotEqual(fort.ident, bas.ident)
         # Le niveau déjà poussé compte.
-        p.mix.master.drive = 4.0
+        p.mix.master.audio.drive = 4.0
         self.assertEqual(guide.preview(
-            p, trois(p, entier(niveau=-17.2))["niveau"].finding, "atteindre")
-            .mix.master.drive, 7.0)
+            p, au_master(p, entier(niveau=-17.2))["niveau"].finding, "atteindre")
+            .mix.master.audio.drive, 7.0)
 
     def test_le_niveau_calcule_est_la_proposition(self):
         """La page calcule, dans le fil de la mesure, le niveau à pousser
         pour atteindre la cible (``mixer.reach_target``) : c'est lui que le
         guide propose, plutôt que son estimation."""
         p = morceau("Batterie", "Basse")
-        constat = trois(p, entier(niveau=-17.2), drive=4.7)["niveau"].finding
+        constat = au_master(p, entier(niveau=-17.2), drive=4.7)["niveau"].finding
         self.assertEqual(guide.preview(p, constat, "atteindre").mix.master
-                         .drive, 4.7)
+                         .audio.drive, 4.7)
         # Il n'y a rien à pousser de plus : rien à proposer.
-        p.mix.master.drive = 4.7
-        self.assertEqual(trois(p, entier(niveau=-17.2), drive=4.7)["niveau"]
+        p.mix.master.audio.drive = 4.7
+        self.assertEqual(au_master(p, entier(niveau=-17.2), drive=4.7)["niveau"]
                          .finding.fixes, [])
 
     def test_le_niveau_selon_la_destination(self):
         p = morceau("Batterie", "Basse")
         mesure_du_morceau = entier(niveau=-14.0)
         p.mix.master.target = "club"
-        constat = trois(p, mesure_du_morceau)["niveau"].finding
+        constat = au_master(p, mesure_du_morceau)["niveau"].finding
         self.assertEqual(constat.fixes[0].label, "Atteindre -9 LUFS")
         self.assertEqual(guide.preview(p, constat, "atteindre").mix.master
-                         .drive, 5.0)
+                         .audio.drive, 5.0)
         p.mix.master.target = "dynamique"
         self.assertEqual(guide.preview(
-            p, trois(p, mesure_du_morceau)["niveau"].finding, "atteindre")
-            .mix.master.drive, -4.0)
+            p, au_master(p, mesure_du_morceau)["niveau"].finding, "atteindre")
+            .mix.master.audio.drive, -4.0)
         # « Libre » ne vise rien.
         p.mix.master.target = "libre"
         for niveau in (-30.0, -14.0, -5.0):
-            self.assertEqual(trois(p, entier(niveau=niveau))["niveau"].state,
+            self.assertEqual(au_master(p, entier(niveau=niveau))["niveau"].state,
                              "ok")
         # Les deux butées du bouton.
         p.mix.master.target = "streaming"
         self.assertEqual(guide.preview(
-            p, trois(p, entier(niveau=-40.0))["niveau"].finding, "atteindre")
-            .mix.master.drive, mixer.DRIVE_MAX)
+            p, au_master(p, entier(niveau=-40.0))["niveau"].finding, "atteindre")
+            .mix.master.audio.drive, mixer.DRIVE_MAX)
         self.assertEqual(guide.preview(
-            p, trois(p, entier(niveau=5.0))["niveau"].finding, "atteindre")
-            .mix.master.drive, mixer.DRIVE_MIN)
+            p, au_master(p, entier(niveau=5.0))["niveau"].finding, "atteindre")
+            .mix.master.audio.drive, mixer.DRIVE_MIN)
         # En butée : plus rien à proposer, et le guide dit où cela se
         # règle — c'est le mélange qui est bas, sa marge se remonte à
         # l'étape Mixer.
-        avec = trois(p, entier(niveau=-40.0))["niveau"].finding
-        p.mix.master.drive = mixer.DRIVE_MAX
-        butee = trois(p, entier(niveau=-40.0))["niveau"].finding
+        avec = au_master(p, entier(niveau=-40.0))["niveau"].finding
+        p.mix.master.audio.drive = mixer.DRIVE_MAX
+        butee = au_master(p, entier(niveau=-40.0))["niveau"].finding
         self.assertEqual(butee.fixes, [])
         self.assertEqual(len(butee.doubts), len(avec.doubts) + 1)
         self.assertIn("étape Mixer", butee.text)
         self.assertNotIn("étape Mixer", avec.text)
-        p.mix.master.drive = mixer.DRIVE_MIN
-        fort = trois(p, entier(niveau=5.0))["niveau"].finding
+        p.mix.master.audio.drive = mixer.DRIVE_MIN
+        fort = au_master(p, entier(niveau=5.0))["niveau"].finding
         self.assertEqual(fort.fixes, [])
         self.assertIn("étape Mixer", fort.text)
         self.assertNotEqual(fort.text, butee.text)
@@ -1763,14 +1936,14 @@ class TestLesTroisPointsDuMastering(unittest.TestCase):
         renverraient la balle."""
         p = morceau("Batterie", "Basse")
         self.assertEqual(
-            trois(p, entier(niveau=-17.0, limiteur=1.4))["niveau"].state,
+            au_master(p, entier(niveau=-17.0, limiteur=1.4))["niveau"].state,
             "voir")
         self.assertEqual(
-            trois(p, entier(niveau=-17.0, limiteur=1.5))["niveau"].state,
+            au_master(p, entier(niveau=-17.0, limiteur=1.5))["niveau"].state,
             "ok")
         # Trop fort, il se baisse toujours.
         self.assertEqual(
-            trois(p, entier(niveau=-11.0, limiteur=3.0))["niveau"].state,
+            au_master(p, entier(niveau=-11.0, limiteur=3.0))["niveau"].state,
             "voir")
 
     def test_atteindre_la_cible_pour_de_bon(self):
@@ -1778,23 +1951,23 @@ class TestLesTroisPointsDuMastering(unittest.TestCase):
         pistes = {1: bruit_rose(8.0, amplitude=0.15, mono=True)}
         mesure_du_morceau = remesure(p, pistes)
         self.assertLess(mesure_du_morceau.integrated, -20.0)
-        point = trois(p, mesure_du_morceau)["niveau"]
+        point = au_master(p, mesure_du_morceau)["niveau"]
         self.assertEqual(point.state, "voir")
         guide.apply(p, point.finding, "atteindre")
         apres = remesure(p, pistes)
         self.assertAlmostEqual(apres.integrated, -14.0, delta=0.6)
-        self.assertEqual(trois(p, apres)["niveau"].state, "ok")
+        self.assertEqual(au_master(p, apres)["niveau"].state, "ok")
 
     # -- 3. les crêtes ------------------------------------------------------- #
 
     def test_le_limiteur_ecrase_le_morceau(self):
         p = morceau("Batterie", "Basse")
-        p.mix.master.drive = 6.0
+        p.mix.master.audio.drive = 6.0
         # Quatre décibels retenus en moyenne : encore rien.
-        self.assertEqual(trois(p, entier(limiteur=4.0))["cretes"].state, "ok")
-        self.assertEqual(trois(p, entier(limiteur=4.1))["cretes"].state,
+        self.assertEqual(au_master(p, entier(limiteur=4.0))["cretes"].state, "ok")
+        self.assertEqual(au_master(p, entier(limiteur=4.1))["cretes"].state,
                          "voir")
-        constat = trois(p, entier(limiteur=5.8))["cretes"].finding
+        constat = au_master(p, entier(limiteur=5.8))["cretes"].finding
         self.assertEqual((constat.kind, constat.stage, constat.verdict),
                          ("master_cretes", 4, guide.LISTEN))
         self.assertIn("5,8 dB", constat.text)
@@ -1805,20 +1978,20 @@ class TestLesTroisPointsDuMastering(unittest.TestCase):
         # Pousser moins : de quoi ramener le limiteur vers deux décibels et
         # demi, au demi-décibel du dessus.
         self.assertEqual(constat.fixes[0].label, "Pousser 3,5 dB de moins")
-        self.assertEqual(guide.preview(p, constat, "moins").mix.master.drive,
+        self.assertEqual(guide.preview(p, constat, "moins").mix.master.audio.drive,
                          2.5)
         # Une destination moins forte : de l'écoute en ligne (−14 LUFS) au
         # mastering dynamique (−18), et quatre décibels de moins poussés.
         self.assertEqual(constat.fixes[1].label, "Viser -18 LUFS")
         essai = guide.preview(p, constat, "destination").mix.master
-        self.assertEqual((essai.target, essai.drive), ("dynamique", 2.0))
+        self.assertEqual((essai.target, essai.audio.drive), ("dynamique", 2.0))
         # Une plage de niveau très courte se dit, parmi ce qui fait douter.
-        court = trois(p, entier(limiteur=5.8, plage=2.5))["cretes"].finding
+        court = au_master(p, entier(limiteur=5.8, plage=2.5))["cretes"].finding
         self.assertEqual(len(court.doubts), len(constat.doubts) + 1)
         self.assertIn("2,5 LU", court.doubts[-1])
         # Seule, elle ne dit rien : une boucle garde son niveau.
         self.assertEqual(
-            trois(p, entier(limiteur=1.0, plage=1.5))["cretes"].state, "ok")
+            au_master(p, entier(limiteur=1.0, plage=1.5))["cretes"].state, "ok")
 
     def test_les_propositions_des_cretes_selon_la_destination(self):
         p = morceau("Batterie", "Basse")
@@ -1826,63 +1999,182 @@ class TestLesTroisPointsDuMastering(unittest.TestCase):
 
         def cles():
             return [(fix.key, fix.label)
-                    for fix in trois(p, ecrase)["cretes"].finding.fixes]
+                    for fix in au_master(p, ecrase)["cretes"].finding.fixes]
 
         p.mix.master.target = "club"
         self.assertEqual(cles(), [("moins", "Pousser 3,5 dB de moins"),
                                   ("destination", "Viser -14 LUFS")])
-        constat = trois(p, ecrase)["cretes"].finding
+        constat = au_master(p, ecrase)["cretes"].finding
         essai = guide.preview(p, constat, "destination").mix.master
-        self.assertEqual((essai.target, essai.drive), ("streaming", -5.0))
+        self.assertEqual((essai.target, essai.audio.drive), ("streaming", -5.0))
         # Rien de moins fort que « dynamique » ; « libre » ne vise rien.
         for destination in ("dynamique", "libre"):
             p.mix.master.target = destination
             self.assertEqual([cle for cle, _nom in cles()], ["moins"],
                              destination)
         # Le bouton déjà tout en bas : il ne descend plus.
-        p.mix.master.drive = mixer.DRIVE_MIN
+        p.mix.master.audio.drive = mixer.DRIVE_MIN
         self.assertEqual(cles(), [])
         p.mix.master.target = "club"
         self.assertEqual([cle for cle, _nom in cles()], ["destination"])
         self.assertEqual(guide.preview(
-            p, trois(p, ecrase)["cretes"].finding, "destination")
-            .mix.master.drive, mixer.DRIVE_MIN)
+            p, au_master(p, ecrase)["cretes"].finding, "destination")
+            .mix.master.audio.drive, mixer.DRIVE_MIN)
 
     def test_pousser_moins_soulage_le_limiteur_pour_de_bon(self):
         p = morceau("Mélodie")
         pistes = {1: bruit_rose(8.0, amplitude=0.5, mono=True)}
-        p.mix.master.drive = 14.0
+        p.mix.master.audio.drive = 14.0
         p.mix.master.target = "club"
         mesure_du_morceau = remesure(p, pistes)
         self.assertGreater(mesure_du_morceau.limiter, 4.5)
-        points = trois(p, mesure_du_morceau)
+        points = au_master(p, mesure_du_morceau)
         self.assertEqual(points["cretes"].state, "voir")
         guide.apply(p, points["cretes"].finding, "moins")
         apres = remesure(p, pistes)
         self.assertLessEqual(apres.limiter, 4.0)
         self.assertGreater(apres.limiter, 1.5)
-        self.assertEqual(trois(p, apres)["cretes"].state, "ok")
+        self.assertEqual(au_master(p, apres)["cretes"].state, "ok")
 
     def test_les_points_du_mastering_s_acceptent_et_s_apprennent(self):
         p = morceau("Batterie", "Basse")
         mesure_du_morceau = entier(pente=-9.0, niveau=-20.0, limiteur=0.0)
-        points = trois(p, mesure_du_morceau)
-        self.assertEqual(etats(points), {"couleur": "voir", "niveau": "voir",
-                                         "cretes": "ok"})
+        points = au_master(p, mesure_du_morceau)
+        attendu = dict.fromkeys(mixing.MASTER_POINTS, "ok")
+        attendu.update(couleur="voir", niveau="voir")
+        self.assertEqual(etats(points), attendu)
         guide.accept(p, points["couleur"].finding)
-        apres = trois(p, mesure_du_morceau)
-        self.assertEqual(etats(apres), {"couleur": "ok", "niveau": "voir",
-                                        "cretes": "ok"})
+        attendu["couleur"] = "ok"
+        self.assertEqual(etats(au_master(p, mesure_du_morceau)), attendu)
         # La mémoire le dit, comme pour les notes.
         memoire = guide.Memory()
         for _fois in range(3):
             memoire.accept_kind("master_niveau")
-        sans = trois(p, mesure_du_morceau)["niveau"].finding
-        avec = trois(p, mesure_du_morceau, memory=memoire)["niveau"].finding
+        sans = au_master(p, mesure_du_morceau)["niveau"].finding
+        avec = au_master(p, mesure_du_morceau, memory=memoire)["niveau"].finding
         self.assertEqual(len(avec.excuses), len(sans.excuses) + 1)
         self.assertIn("3 fois", avec.excuses[-1])
         # … et pèse le constat autrement.
         self.assertNotEqual(avec.confidence, sans.confidence)
+
+
+    # -- la sortie du Deluge ------------------------------------------------ #
+
+    def test_la_sortie_du_deluge_sature(self):
+        p = morceau("Batterie", "Basse")
+        # Sous la pleine échelle et au-dessus de −18 dBFS : rien.
+        for crete in (-0.1, -6.0, -17.9):
+            self.assertEqual(au_master(p, entier(machine_peak=crete))
+                             ["sortie"].state, "ok", crete)
+        sature = au_master(p, entier(machine_peak=2.4))["sortie"].finding
+        self.assertEqual((sature.kind, sature.stage, sature.verdict),
+                         ("master_sortie", 4, guide.ERROR))
+        self.assertIn("2,4", sature.text)
+        self.assertEqual([fix.key for fix in sature.fixes],
+                         ["marge3", "marge6"])
+        self.assertEqual([fix.opinion for fix in sature.fixes], [True, False])
+        # Trois décibels sous la pleine échelle : 5,4 dB de moins, au
+        # demi-décibel du dessus.
+        self.assertEqual(sature.fixes[0].label,
+                         "Baisser l'ensemble de 5,5 dB")
+        essai = guide.preview(p, sature, "marge3").mix.master
+        self.assertEqual(essai.gain, -5.5)
+        # La marge part avec le morceau : le master du fichier n'y est pas.
+        self.assertEqual(essai.audio, mixer.AudioMaster())
+        # Que le fichier parte de la sortie du Deluge ou du mélange net :
+        # c'est la machine que ce point juge.
+        p.mix.master.machine = True
+        self.assertEqual(au_master(p, entier(machine_peak=2.4))["sortie"]
+                         .state, "voir")
+        # Très basse : la marge remonte, vers −6 dBFS.
+        bas = au_master(p, entier(machine_peak=-24.0))["sortie"].finding
+        self.assertEqual((bas.verdict, [fix.key for fix in bas.fixes]),
+                         (guide.LISTEN, ["monter"]))
+        self.assertEqual(guide.preview(p, bas, "monter").mix.master.gain,
+                         min(18.0, mixer.GAIN_MAX))
+        self.assertNotEqual(bas.title, sature.title)
+        self.assertNotEqual(bas.ident, sature.ident)
+
+    # -- le grave, la dynamique, la largeur du fichier ---------------------- #
+
+    def test_le_grave_du_fichier(self):
+        p = morceau("Batterie", "Basse")
+        mesure_du_morceau = entier(low_side=25.0, dc=2.0)
+        constat = au_master(p, mesure_du_morceau)["grave"].finding
+        self.assertEqual((constat.kind, constat.stage, constat.verdict),
+                         ("master_grave", 4, guide.LISTEN))
+        self.assertIn("25 %", constat.text)
+        self.assertEqual([fix.key for fix in constat.fixes], ["nettoyer"])
+        essai = guide.preview(p, constat, "nettoyer").mix.master.audio
+        self.assertEqual((essai.clean_hpf, essai.mono_below), (25.0, 120.0))
+        guide.apply(p, constat, "nettoyer")
+        self.assertEqual(au_master(p, mesure_du_morceau)["grave"].state, "ok")
+        # Le continu seul, le grave en stéréo seul : deux constats.
+        continu = au_master(morceau("Basse"), entier(dc=2.0))["grave"].finding
+        stereo = au_master(morceau("Basse"),
+                           entier(low_side=25.0))["grave"].finding
+        self.assertEqual(len({continu.title, stereo.title, constat.title}),
+                         3)
+        self.assertNotEqual(continu.ident, stereo.ident)
+
+    def test_la_dynamique(self):
+        p = morceau("Batterie", "Basse")
+        self.assertEqual(au_master(p, entier(ranges=(12.0, 17.0, 12.0)))
+                         ["dynamique"].state, "ok")
+        vivant = entier(ranges=(12.0, 22.0, 12.0))
+        constat = au_master(p, vivant)["dynamique"].finding
+        self.assertEqual((constat.kind, constat.verdict),
+                         ("master_dynamique", guide.LISTEN))
+        self.assertIn("22", constat.text)
+        self.assertEqual([(fix.key, fix.label) for fix in constat.fixes],
+                         [("tenir", "Tenir le médium")])
+        essai = guide.preview(p, constat, "tenir").mix.master.audio
+        self.assertGreater(essai.dyn_mid, 0.0)
+        self.assertEqual((essai.dyn_low, essai.dyn_high), (0.0, 0.0))
+        guide.apply(p, constat, "tenir")
+        self.assertEqual(au_master(p, vivant)["dynamique"].state, "ok")
+
+    def test_la_largeur(self):
+        p = morceau("Batterie", "Basse")
+        etroit = au_master(p, entier(side=2.0))["largeur"].finding
+        self.assertEqual((etroit.kind, [fix.key for fix in etroit.fixes]),
+                         ("master_largeur", ["largeur"]))
+        self.assertEqual(guide.preview(p, etroit, "largeur").mix.master.audio
+                         .width, 1.15)
+        large = au_master(p, entier(corr=0.1))["largeur"].finding
+        self.assertEqual(guide.preview(p, large, "largeur").mix.master.audio
+                         .width, 0.9)
+        self.assertNotEqual(etroit.title, large.title)
+        self.assertNotEqual(etroit.fixes[0].label, large.fixes[0].label)
+        # Un morceau mono n'a pas de largeur à ouvrir.
+        self.assertEqual(au_master(p, entier(side=0.1, corr=1.0))["largeur"]
+                         .state, "ok")
+
+    def test_le_guide_dit_ce_que_dit_l_assistant(self):
+        """Même mesure, même proposition : chaque point du fichier a l'état
+        de son module dans l'assistant, et sa proposition gardée pose
+        exactement les réglages qu'il propose."""
+        modules = {"grave": "clean", "couleur": "eq", "dynamique": "dyn",
+                   "largeur": "width", "niveau": "level"}
+        for mesure_du_morceau in (
+                entier(), entier(-9.0, -20.0), entier(low_side=30.0, dc=3.0),
+                entier(ranges=(20.0, 10.0, 10.0)), entier(side=1.0),
+                entier(corr=0.1, niveau=-10.0),
+                entier(-1.0, -17.0, limiteur=2.0)):
+            p = morceau("Batterie", "Basse")
+            conseils = mastering.advise(mesure_du_morceau, p.mix.master)
+            points = au_master(p, mesure_du_morceau)
+            for cle, module in modules.items():
+                conseil, point = conseils[module], points[cle]
+                self.assertEqual(point.state, conseil.state, cle)
+                if point.finding is None or not point.finding.fixes:
+                    continue
+                avis = next(fix for fix in point.finding.fixes if fix.opinion)
+                essai = guide.preview(p, point.finding, avis.key) \
+                    .mix.master.audio
+                for champ, valeur in conseil.proposal.items():
+                    self.assertEqual(getattr(essai, champ), valeur,
+                                     (cle, champ))
 
 
 # --------------------------------------------------------------------------- #
@@ -1911,7 +2203,7 @@ class TestLeGuideAuxEtapesMixerEtMasteriser(unittest.TestCase):
         self.assertTrue(constat.fixes)
         guide.apply(p, constat, constat.fixes[0].key)
         self.assertEqual(p.mix.strips[4].gain, -9.5)
-        # À l'étape Masteriser : les trois.
+        # À l'étape Masteriser : les sept.
         bilan = guide.analyse(p, stage=4, measure=vu, song=ecrase)
         self.assertEqual([point.key for point in bilan.points],
                          list(mixing.MASTER_POINTS))
@@ -1929,20 +2221,24 @@ class TestLeGuideAuxEtapesMixerEtMasteriser(unittest.TestCase):
                          ["attente"] * 5)
         bilan = guide.analyse(p, stage=4)
         self.assertEqual([point.state for point in bilan.points],
-                         ["attente"] * 3)
+                         ["attente"] * 7)
 
     def test_le_niveau_calcule_et_la_reference_passent(self):
         p = morceau("Batterie", "Basse")
+
+        def point(bilan, cle):
+            return next(pt for pt in bilan.points if pt.key == cle)
+
         bilan = guide.analyse(p, stage=4, song=entier(niveau=-17.2),
                               drive=4.7)
-        niveau = bilan.points[1].finding
+        niveau = point(bilan, "niveau").finding
         self.assertEqual(guide.preview(p, niveau, "atteindre").mix.master
-                         .drive, 4.7)
+                         .audio.drive, 4.7)
         bilan = guide.analyse(p, stage=4, song=entier(-9.0),
                               reference=entier(-9.0))
-        self.assertEqual(bilan.points[0].state, "ok")
-        self.assertEqual(guide.analyse(p, stage=4, song=entier(-9.0))
-                         .points[0].state, "voir")
+        self.assertEqual(point(bilan, "couleur").state, "ok")
+        self.assertEqual(point(guide.analyse(p, stage=4, song=entier(-9.0)),
+                               "couleur").state, "voir")
 
     def test_la_memoire_passe(self):
         p = morceau("Batterie", "Basse")
@@ -1958,12 +2254,14 @@ class TestLeGuideAuxEtapesMixerEtMasteriser(unittest.TestCase):
                          guide.LISTEN)
         for _fois in range(3):
             memoire.accept_kind("master_niveau")
-        constat = guide.analyse(p, stage=4, memory=memoire,
-                                song=entier(niveau=-20.0)).points[1].finding
+        constat = next(
+            point for point in guide.analyse(
+                p, stage=4, memory=memoire, song=entier(niveau=-20.0)).points
+            if point.key == "niveau").finding
         self.assertIn("3 fois", constat.excuses[-1])
 
     def test_l_etat_du_ruban_au_mixage(self):
-        p = morceau("Batterie", "Basse", "Accords", "Mélodie")
+        p = avec_kit(morceau("Batterie", "Basse", "Accords", "Mélodie"))
 
         def mixer_(vu):
             return guide.analyse(p, stage=3, measure=vu).status[3]
@@ -1982,8 +2280,10 @@ class TestLeGuideAuxEtapesMixerEtMasteriser(unittest.TestCase):
             bande.pan = 0.0
         for piste in vu.tracks.values():
             piste.wet = 0.0
+        # Les sons d'essai portent leur écho : éteint, le morceau est sec.
+        au_sec(p)
         self.assertEqual(mixer_(vu), ("0 point sur 5", False))
-        p.mix.strip(4).reverb = 0.1
+        p.mix.strip(4).deluge.echo = 5
         self.assertEqual(mixer_(vu), ("1 point sur 5", False))
         # Un constat déclaré voulu compte comme réglé.
         constat = guide.analyse(p, stage=3, measure=vu).points[4].finding
@@ -2008,15 +2308,25 @@ class TestLeGuideAuxEtapesMixerEtMasteriser(unittest.TestCase):
         self.assertEqual(masteriser(None), ("à mesurer", False))
         self.assertEqual(masteriser(mixer.SongMeasure()),
                          ("à mesurer", False))
+        # Il dit les deux : la sortie du Deluge, puis le fichier.
         self.assertEqual(masteriser(entier(niveau=-14.1)),
-                         ("-14,1 LUFS · prêt", True))
+                         ("Deluge prêt · fichier -14,1 LUFS", True))
         self.assertEqual(masteriser(entier(niveau=-19.8)),
-                         ("-19,8 LUFS · 1 point à voir", False))
+                         ("Deluge prêt · fichier 1 point à voir", False))
         self.assertEqual(masteriser(entier(pente=-9.0, niveau=-19.8)),
-                         ("-19,8 LUFS · 2 points à voir", False))
+                         ("Deluge prêt · fichier 2 points à voir", False))
+        self.assertEqual(masteriser(entier(niveau=-14.1, machine_peak=2.0)),
+                         ("Deluge à voir · fichier -14,1 LUFS", False))
+        # Sans l'entrée de la chaîne, rien ne se dit du Deluge ; un point
+        # qui attend n'est pas « à voir ».
+        sans = mixer.SongMeasure(integrated=-14.1, true_peak=-1.0, lra=6.0,
+                                 limiter=0.5, seconds=120.0)
+        self.assertEqual(masteriser(sans),
+                         ("Deluge à mesurer · fichier -14,1 LUFS", False))
         for etape in range(6):
             self.assertEqual(masteriser(entier(niveau=-14.1), etape),
-                             ("-14,1 LUFS · prêt", True), etape)
+                             ("Deluge prêt · fichier -14,1 LUFS", True),
+                             etape)
 
     def test_l_etat_du_ruban_a_la_sortie(self):
         p = morceau("Batterie", "Basse")

@@ -78,4 +78,12 @@ TEXTS = {
         "on the machine.",
     "%d rangée, jouable.": "%d row, playable.",
     "%d rangées, toutes jouables.": "%d rows, all playable.",
+    # Chantier 4 : le volume par lots
+    "Volume par lots…": "Batch volume…",
+    "Écrit sur la carte, après un aperçu : règle d'un coup le volume des "
+    "kits que la liste montre — ou des lignes choisies. Le volume du kit "
+    "entier : ses rangées gardent leurs écarts":
+        "Writes to the card, after a preview: sets at once the volume of the "
+        "kits the list shows — or of the selected rows. The volume of the "
+        "whole kit: its rows keep their differences",
 }

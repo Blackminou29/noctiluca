@@ -339,6 +339,36 @@ class TestLaMesureAuFilDuSon(unittest.TestCase):
         self.assertAlmostEqual(compteur.true_peak_db(),
                                loudness.true_peak_db(signal), places=9)
 
+    def test_le_niveau_de_chaque_section(self):
+        """Le niveau court moyen de chaque section : celui de ses fenêtres
+        de trois secondes, comme ``short_term`` sur la section seule ; une
+        section plus courte se lit d'une seule fenêtre, une de moins de
+        400 ms n'a pas de niveau ; la dernière s'arrête à ``end``."""
+        son = self._son()       # 12 s fort, 10 s faible, 8 s à demi, 1 s nul
+        debuts = [0, 12 * SR, 22 * SR, 30 * SR]
+        compteur = par_blocs(loudness.Integrator(), son, 2048)
+        niveaux = compteur.section_levels(debuts, end=31 * SR)
+        self.assertEqual(len(niveaux), 4)
+        for rang, (a, b) in enumerate(zip(debuts, debuts[1:])):
+            court = loudness.short_term(son[:, a:b])
+            attendu = float(np.mean(court[np.isfinite(court)]))
+            self.assertAlmostEqual(niveaux[rang], attendu, delta=0.05,
+                                   msg=rang)
+        self.assertEqual(niveaux[3], float("-inf"))
+        # La fin donnée borne la dernière section.
+        self.assertAlmostEqual(compteur.section_levels([0], end=12 * SR)[0],
+                               niveaux[0], places=9)
+        # Une seconde : une seule fenêtre, toute la section.
+        pese = loudness.k_weighted(son[:, :SR])
+        attendu = -0.691 + 10.0 * math.log10(
+            float(np.mean(np.sum(pese * pese, axis=0))))
+        self.assertAlmostEqual(compteur.section_levels([0, SR], end=2 * SR)[0],
+                               attendu, places=6)
+        # Moins de 400 ms : pas de niveau ; sans section, rien.
+        self.assertEqual(compteur.section_levels([0, int(0.3 * SR)],
+                                                 end=SR)[0], float("-inf"))
+        self.assertEqual(compteur.section_levels([]), ())
+
     def test_sans_son_rien_a_dire(self):
         compteur = loudness.Integrator()
         self.assertEqual(compteur.integrated(), float("-inf"))

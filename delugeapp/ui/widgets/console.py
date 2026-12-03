@@ -14,12 +14,14 @@ Le plan de travail des étapes Mixer et Masteriser (conception du chantier 2,
 * :class:`LevelMeter` — deux barres : la crête, qui tient puis retombe, et
   le niveau moyen ;
 * :class:`ConsoleStrip` — la tranche d'une piste : son nom, gauche-droite,
-  l'envoi vers la réverbération, le curseur, les vumètres, M et S ;
-* :class:`ReturnStrip`, :class:`OutputStrip` — les retours et la sortie ;
-* :class:`StripPane` — le volet Tranche : tous les boutons de la piste
-  choisie, ou ceux d'un retour ;
-* :class:`MasterPane` — les réglages de la sortie, à l'étape Masteriser :
-  sa couleur, et quatre boutons ;
+  l'envoi vers la réverbération du Deluge, le curseur, les vumètres, M et
+  S ;
+* :class:`OutputStrip` — la sortie ;
+* :class:`StripPane` — le volet Tranche : la place de la piste choisie,
+  puis les réglages de son instrument sur le Deluge, au cran de la
+  machine ;
+* :class:`DelugeMasterPane` — « Sur le Deluge » : le compresseur maître et
+  la réverbération du morceau, au cran de la machine ;
 * :class:`MixSpectrum` — ce que chaque piste occupe, du grave à l'aigu, et
   en ambre le recouvrement que relève le guide ;
 * :class:`LoudnessMeter` — le niveau du morceau entier contre sa cible.
@@ -41,7 +43,8 @@ from PyQt6.QtGui import (QColor, QFontMetricsF, QLinearGradient, QPainter,
 from PyQt6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel,
                              QSizePolicy, QVBoxLayout, QWidget)
 
-from ...core import mixdsp, mixer
+from ...core import mixer, songmaster
+from ...core import strip as strip_
 from ...i18n import N_, decimal, tr
 from ..theme import (BORDER, BORDER_HI, GOLD, GOLD_HI, GREY_LIGHT, INK,
                      PAD_AMBER, PAD_CYAN, PAD_GREEN, PAD_MINT, PAD_RED,
@@ -54,9 +57,9 @@ from .studio import (FREE_LABEL, _alpha, _FlowButton, _font, _guide_button,
 log = logging.getLogger(__name__)
 
 __all__ = ["fader_db", "fader_position", "db_text", "Fader", "MixKnob",
-           "LevelMeter", "ConsoleStrip", "ReturnStrip", "OutputStrip",
-           "StripPane", "ECHO_ORDER", "MasterPane", "MixSpectrum",
-           "LoudnessMeter", "KNOB_TRAVEL"]
+           "LevelMeter", "ConsoleStrip", "OutputStrip", "StripPane",
+           "DelugeMasterPane", "MixSpectrum", "LoudnessMeter",
+           "KNOB_TRAVEL"]
 
 #: Le fond d'une fente — curseur, vumètre, tracé : presque noir.
 _SLOT = "#0B0E13"
@@ -408,6 +411,12 @@ class MixKnob(QWidget):
         """Ce que règle le bouton, pour son infobulle."""
         self._help = str(text or "")
         self._tell()
+
+    def set_label(self, text: str) -> None:
+        """Le nom du bouton, écrit au-dessus de lui."""
+        self._label = str(text or "")
+        self._tell()
+        self.update()
 
     def set_locked(self, reason: str) -> None:
         """Le bouton ne se règle pas, et son infobulle dit pourquoi ;
@@ -795,7 +804,9 @@ class ConsoleStrip(_Strip):
 
     gainChanged = pyqtSignal(int, float)        # piste (uid), dB
     panChanged = pyqtSignal(int, float)         # −1 à +1
-    sendChanged = pyqtSignal(int, float)        # 0 à 1
+    #: L'envoi vers la réverbération de la machine, au cran ; ``None`` :
+    #: ce que le son porte.
+    sendChanged = pyqtSignal(int, object)
     muteToggled = pyqtSignal(int)
     soloToggled = pyqtSignal(int)
     selected = pyqtSignal(int)
@@ -815,10 +826,14 @@ class ConsoleStrip(_Strip):
                                 step=0.05, diameter=22)
         self.pan_knob.set_help(tr("La place de la piste, de gauche à "
                                   "droite ; un double-clic la recentre"))
-        self.send_knob = MixKnob(minimum=0.0, maximum=1.0, neutral=0.0,
-                                 step=0.05, color=PAD_CYAN, diameter=22)
-        self.send_knob.set_help(tr("Ce que la piste envoie à la "
-                                   "réverbération ; un double-clic l'éteint"))
+        self.send_knob = MixKnob(minimum=0, maximum=50, neutral=0,
+                                 step=1.0, color=PAD_CYAN, diameter=22)
+        self.send_knob.set_help(tr("Ce que le son envoie à la réverbération "
+                                   "du morceau, au cran du Deluge ; un "
+                                   "double-clic rend ce que le son porte"))
+        self._target = None
+        self._carried = 0
+        self._showing = False
         for knob in (self.pan_knob, self.send_knob):
             self._knob_row.addWidget(knob)
         self.pan_knob.valueChanged.connect(self._panned)
@@ -856,13 +871,33 @@ class ConsoleStrip(_Strip):
 
     # -- le mixage ---------------------------------------------------------- #
 
-    def set_strip(self, strip) -> None:
-        """Montre les réglages d'une tranche (:class:`.mixer.Strip`), sans
-        rien demander à la page."""
-        self.fader.set_value(strip.gain)
-        self.pan_knob.set_value(strip.pan)
-        self.send_knob.set_value(strip.reverb)
-        self._describe()
+    def set_strip(self, strip, target=None) -> None:
+        """Montre les réglages d'une tranche (:class:`.mixer.Strip`) d'une
+        piste dont ``target`` est le son ou le kit — ``None`` pour une piste
+        qui ne sonne pas sur le Deluge —, sans rien demander à la page."""
+        self._showing = True
+        try:
+            self.fader.set_value(strip.gain)
+            self.pan_knob.set_value(strip.pan)
+            self._target = target
+            if target is None:
+                self._carried = 0
+                self.send_knob.set_range(0, 50, 0, 1.0)
+                self.send_knob.set_value(0)
+                self.send_knob.set_locked(tr(
+                    "Sur l'ordinateur seulement : cette piste ne sonne pas "
+                    "sur le Deluge"))
+            else:
+                settings = getattr(strip, "deluge", None) \
+                    or mixer.DelugeStrip()
+                self._carried = strip_.carried(target, "reverb")
+                self.send_knob.set_locked("")
+                self.send_knob.set_range(0, 50, self._carried, 1.0)
+                self.send_knob.set_value(strip_.shown(target, settings,
+                                                      "reverb"))
+            self._describe()
+        finally:
+            self._showing = False
 
     def gain_text(self) -> str:
         return self._value.text()
@@ -870,7 +905,10 @@ class ConsoleStrip(_Strip):
     def _describe(self) -> None:
         self._value.setText(db_text(self.fader.value()))
         self.pan_knob.set_text(_pan_text(self.pan_knob.value()))
-        self.send_knob.set_text(_send_text(self.send_knob.value()))
+        level = int(round(self.send_knob.value()))
+        self.send_knob.set_text("" if self._target is None else machine_text(
+            "reverb", level, strip_.describe(
+                self._target, mixer.DelugeStrip(reverb=level), "reverb")))
 
     def _faded(self, db: float) -> None:
         self._describe()
@@ -882,7 +920,11 @@ class ConsoleStrip(_Strip):
 
     def _sent(self, send: float) -> None:
         self._describe()
-        self.sendChanged.emit(self.uid, float(send))
+        if self._showing:
+            return
+        level = int(round(send))
+        self.sendChanged.emit(self.uid, None if level == self._carried
+                              else level)
 
     def set_meters(self, peak_db: float, rms_db: float) -> None:
         self.meter.set_levels(peak_db, rms_db)
@@ -900,44 +942,6 @@ class ConsoleStrip(_Strip):
         self.mute_button.setChecked(self._muted)
         self.solo_button.setChecked(self._solo)
         signal.emit(self.uid)
-
-
-class ReturnStrip(_Strip):
-    """La tranche d'un retour — la réverbération, l'écho : son niveau, et
-    ce qui en revient. Un clic sur son nom montre ses réglages."""
-
-    levelChanged = pyqtSignal(str, float)       # clé du retour, dB
-    selected = pyqtSignal(str)
-
-    def __init__(self, key: str, name: str, color: str = PAD_CYAN,
-                 parent: QWidget | None = None) -> None:
-        super().__init__(name, color,
-                         tr("un clic montre les réglages de ce retour"),
-                         False, parent)
-        self.key = str(key)
-        self._knobs.setVisible(False)
-        self.name_label.clicked.connect(
-            lambda _c=False: self.selected.emit(self.key))
-        self.fader.setToolTip(tr("Le niveau de ce qui revient dans le "
-                                 "mélange, en décibels ; un double-clic le "
-                                 "remet à 0 dB"))
-        self.fader.valueChanged.connect(self._faded)
-        self._value.setText(db_text(self.fader.value()))
-
-    def set_level(self, db: float) -> None:
-        self.fader.set_value(db)
-        self._value.setText(db_text(self.fader.value()))
-
-    def level_text(self) -> str:
-        return self._value.text()
-
-    def _faded(self, db: float) -> None:
-        self._value.setText(db_text(db))
-        self.levelChanged.emit(self.key, float(db))
-
-    def set_meters(self, peak_db: float) -> None:
-        """Un retour n'a qu'une mesure : sa crête."""
-        self.meter.set_levels(peak_db, peak_db)
 
 
 class OutputStrip(_Strip):
@@ -1020,55 +1024,53 @@ class OutputStrip(_Strip):
 # Le volet Tranche
 # --------------------------------------------------------------------------- #
 
-#: Les divisions de l'écho, de la plus courte à la plus longue, et leur nom
-#: sous le bouton.
-ECHO_ORDER = ("1/16", "1/8T", "1/8", "1/8.", "1/4")
-_ECHO_TEXTS = {"1/16": N_("1/16"), "1/8T": N_("1/8 triolet"),
-               "1/8": N_("1/8"), "1/8.": N_("1/8 pointé"), "1/4": N_("1/4")}
-
-#: Les boutons du volet : ``clé, libellé, minimum, maximum, neutre, pas,
-#: course en fréquence, couleur, ce qu'il règle``. La clé est le champ que
-#: le bouton règle — d'une tranche (:class:`.mixer.Strip`) pour les dix
-#: premiers, des retours (:class:`.mixer.Space`) pour les quatre autres.
+#: Les boutons du volet : ``clé, libellé, minimum, maximum, couleur, ce
+#: qu'il règle``. Hors la place — celle du moteur, de −1 à +1 —, chaque clé
+#: est un réglage de la machine (:class:`.mixer.DelugeStrip`), au cran du
+#: Deluge (:mod:`.strip`).
 _PANE_KNOBS = (
-    ("pan", N_("Place"), -1.0, 1.0, 0.0, 0.05, False, GOLD,
+    ("pan", N_("Place"), -1.0, 1.0, GOLD,
      N_("La place de la piste, de gauche à droite ; un double-clic la "
         "recentre")),
-    ("low_cut", N_("Passe-haut"), 20.0, 400.0, 20.0, 5.0, True, GOLD,
-     N_("Retire le grave sous cette fréquence, pour laisser la place à la "
-        "basse et à la grosse caisse ; tout en bas, il est éteint")),
-    ("low", N_("Grave"), -12.0, 12.0, 0.0, 0.5, False, GOLD,
-     N_("Le grave de la piste, autour de 100 Hz : plus de corps, ou moins")),
-    ("mid", N_("Médium"), -12.0, 12.0, 0.0, 0.5, False, GOLD,
-     N_("Le médium de la piste : sa présence, ou un creux qui laisse passer "
-        "une autre piste")),
-    ("mid_freq", N_("Fréq. méd."), 200.0, 6000.0, 1000.0, 50.0, True, GOLD,
-     N_("La fréquence où agit le bouton Médium, de 200 Hz à 6 kHz")),
-    ("high", N_("Aigu"), -12.0, 12.0, 0.0, 0.5, False, GOLD,
-     N_("L'aigu de la piste, au-dessus de 8 kHz : plus d'air, ou moins")),
-    ("comp", N_("Compress."), 0.0, 1.0, 0.0, 0.05, False, GOLD,
-     N_("Resserre les écarts de niveau de la piste : ses notes fortes sont "
-        "retenues, et l'ensemble remonté")),
-    ("duck", N_("Pompe"), 0.0, 1.0, 0.0, 0.05, False, PAD_AMBER,
-     N_("Baisse la piste à chaque coup grave de la batterie, jusqu'à 12 dB : "
-        "la grosse caisse passe, et le reste respire avec elle")),
-    ("reverb", N_("Réverb."), 0.0, 1.0, 0.0, 0.05, False, PAD_CYAN,
-     N_("Ce que la piste envoie à la réverbération ; un double-clic "
-        "l'éteint")),
-    ("echo", N_("Écho"), 0.0, 1.0, 0.0, 0.05, False, PAD_MINT,
-     N_("Ce que la piste envoie à l'écho ; un double-clic l'éteint")),
-    ("reverb_size", N_("Taille"), 0.0, 1.0, 0.5, 0.05, False, PAD_CYAN,
-     N_("La durée de la résonance, de 0,3 à 6 secondes")),
-    ("reverb_tone", N_("Couleur"), 0.0, 1.0, 0.5, 0.05, False, PAD_CYAN,
-     N_("La couleur de la réverbération, de sombre à claire")),
-    ("echo_time", N_("Temps"), 0.0, float(len(ECHO_ORDER) - 1),
-     float(ECHO_ORDER.index(mixdsp.ECHO_DEFAULT)), 1.0, False, PAD_MINT,
-     N_("Le temps entre deux répétitions, calé sur le tempo du morceau")),
-    ("echo_feedback", N_("Répétition"), 0.0, mixdsp.ECHO_FEEDBACK_MAX, 0.35,
-     0.05, False, PAD_MINT,
-     N_("Ce que chaque répétition garde de la précédente : plus il y en a, "
-        "plus l'écho dure")),
+    ("hpf", N_("Passe-haut"), 0, 50, GOLD,
+     N_("Le passe-haut du son sur le Deluge, au cran de la machine : il "
+        "retire le grave sous sa coupure, pour laisser la place à la basse "
+        "et à la grosse caisse ; 0 l'éteint")),
+    ("bass", N_("Grave"), -25, 25, GOLD,
+     N_("Le grave de l'égaliseur du son sur le Deluge, de −25 à +25 : plus "
+        "de corps, ou moins ; 0 n'y touche pas")),
+    ("treble", N_("Aigu"), -25, 25, GOLD,
+     N_("L'aigu de l'égaliseur du son sur le Deluge, de −25 à +25 : plus "
+        "d'air, ou moins ; 0 n'y touche pas")),
+    ("comp", N_("Compress."), 0, 50, GOLD,
+     N_("Le seuil du compresseur du son sur le Deluge : 0 l'éteint ; plus "
+        "haut, il retient davantage ses notes fortes")),
+    ("duck", N_("Pompe"), 0, 50, PAD_AMBER,
+     N_("La pompe du sidechain sur le Deluge : la piste baisse à chaque coup "
+        "de la grosse caisse, et remonte entre deux ; 0 l'éteint")),
+    ("reverb", N_("Réverb."), 0, 50, PAD_CYAN,
+     N_("Ce que le son envoie à la réverbération du morceau, sur le Deluge "
+        "comme à l'écoute ; 0 l'éteint")),
+    ("echo", N_("Écho"), 0, 50, PAD_MINT,
+     N_("La quantité d'écho du son sur le Deluge — ce que chaque répétition "
+        "garde de la précédente ; 0 l'éteint")),
+    ("bass_freq", N_("Fréq. grave"), -25, 25, GOLD,
+     N_("Où agit le bouton Grave : plus bas ou plus haut que ses 200 Hz")),
+    ("treble_freq", N_("Fréq. aigu"), -25, 25, GOLD,
+     N_("Où agit le bouton Aigu : plus bas ou plus haut que ses 2,8 kHz")),
+    ("comp_ratio", N_("Taux"), 0, 127, GOLD,
+     N_("De combien le compresseur du son retient ce qui passe son seuil")),
+    ("comp_attack", N_("Attaque"), 0, 127, GOLD,
+     N_("Le temps que met le compresseur du son à retenir")),
+    ("comp_release", N_("Relâche"), 0, 127, GOLD,
+     N_("Le temps que met le compresseur du son à rendre")),
+    ("echo_time", N_("Temps"), 1, 9, PAD_MINT,
+     N_("Le temps entre deux répétitions de l'écho, calé sur le tempo")),
 )
+
+#: Ce qui se lit au cran nu (« 12 »), et ce qui se lit dans son unité.
+_BARE = ("comp", "duck", "reverb", "echo")
+_UNITS = ("comp_ratio", "comp_attack", "comp_release", "echo_time")
 
 
 def _place_text(pan: float) -> str:
@@ -1077,6 +1079,23 @@ def _place_text(pan: float) -> str:
     if amount == 0:
         return tr("centre")
     return (tr("G %d %%") if pan < 0 else tr("D %d %%")) % amount
+
+
+def machine_text(key: str, level: int, meaning: str) -> str:
+    """Ce qui s'écrit sous un bouton de la machine : le cran, et ce qu'il
+    veut dire quand il tient sous le bouton — « 12 », « éteinte »,
+    « 25 · 805 Hz », « +3 · +1,9 dB », « 4 : 1 »."""
+    meaning = str(meaning or "").replace("≈ ", "")
+    if key in _UNITS:
+        return meaning or str(level)
+    if key in _BARE:
+        return meaning or str(level)
+    if key == "hpf":
+        return meaning if level <= 0 else "%d · %s" % (level, meaning)
+    if not level and key in ("bass", "treble"):
+        return meaning
+    sign = "%+d" % level if level else "0"
+    return "%s · %s" % (sign, meaning) if meaning else sign
 
 
 def _pane_title_qss(color: str) -> str:
@@ -1088,35 +1107,35 @@ def _pane_title_qss(color: str) -> str:
 
 
 class StripPane(QWidget):
-    """Le volet Tranche : tous les boutons de la tranche choisie — sa
-    place, son égaliseur, sa compression, la pompe, ses deux envois — ou,
-    quand on a cliqué le nom d'un retour, ceux de la réverbération ou de
-    l'écho. Chaque bouton dit sa valeur en clair.
+    """Le volet Tranche : la place de la piste choisie, et les réglages de
+    la machine qu'elle règle — passe-haut, égaliseur, compresseur, pompe,
+    envois —, au cran du Deluge. Tant qu'on n'y touche pas, chaque bouton
+    montre ce que le son porte ; son arc part de là.
 
-    Il demande : :attr:`changed` porte le champ réglé et sa valeur, telle
-    que l'attendent :class:`.mixer.Strip` et :class:`.mixer.Space` — 0 pour
-    un passe-haut éteint, « 1/8. » pour un temps d'écho — ; :attr:`pressed`
-    et :attr:`released`, le début et la fin d'un geste de souris. La page
-    dit ce qui vaut (:meth:`set_subject`, :meth:`set_values`)."""
+    Il demande : :attr:`changed` porte la clé et sa valeur — un flottant
+    pour la place, un cran pour un réglage de la machine, ``None`` quand le
+    bouton revient à ce que le son porte ; :attr:`pressed` et
+    :attr:`released`, le début et la fin d'un geste de souris. La page dit
+    ce qui vaut (:meth:`set_subject`, :meth:`set_values`)."""
 
-    changed = pyqtSignal(str, object)           # champ, valeur
+    changed = pyqtSignal(str, object)           # clé, valeur
     pressed = pyqtSignal()
     released = pyqtSignal()
 
-    #: Les boutons d'une piste, ceux de chaque retour, ceux du mode avancé.
-    STRIP_KEYS = ("pan", "low_cut", "low", "mid", "mid_freq", "high", "comp",
-                  "duck", "reverb", "echo")
-    RETURN_KEYS = {"reverb": ("reverb_size", "reverb_tone"),
-                   "echo": ("echo_time", "echo_feedback")}
-    ADVANCED = frozenset(("mid_freq", "reverb_size", "reverb_tone",
-                          "echo_time", "echo_feedback"))
-    #: La largeur qui range les boutons d'une piste en deux rangées de cinq.
+    #: La place, puis les réglages de la machine (:mod:`.strip`).
+    MACHINE_KEYS = strip_.KEYS + strip_.ADVANCED
+    STRIP_KEYS = ("pan",) + MACHINE_KEYS
+    ADVANCED = frozenset(strip_.ADVANCED)
+    #: La largeur qui range les boutons d'une piste par rangées de cinq.
     LARGEUR = 290
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._subject = ""
         self._advanced = False
+        self._target = None
+        self._carried: dict[str, int] = {}
+        self._showing = False
         column = QVBoxLayout(self)
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(6)
@@ -1127,16 +1146,24 @@ class StripPane(QWidget):
         self.hint_label.setStyleSheet("font-size: 8.5pt; color: %s;"
                                       % TEXT_SOFT)
         column.addWidget(self.hint_label)
+        self.busy_label = QLabel(tr("La piste se recalcule : le réglage "
+                                    "s'entend dans un instant."), self)
+        self.busy_label.setWordWrap(True)
+        self.busy_label.setStyleSheet("font-size: 8.5pt; color: %s;"
+                                      % PAD_AMBER)
+        self.busy_label.setVisible(False)
+        column.addWidget(self.busy_label)
         host = QWidget(self)
         # Cinq boutons par rangée, même dans un volet plus large : ils ne
         # changent pas de place quand la fenêtre change de taille.
         host.setMaximumWidth(self.LARGEUR)
         self._flow = RangeeSouple(host, espacement=4)
-        #: Les boutons, par champ.
+        #: Les boutons, par clé.
         self.knobs: dict[str, MixKnob] = {}
-        for key, label, low, high, neutral, step, log_, color, help_ \
-                in _PANE_KNOBS:
-            knob = MixKnob(tr(label), low, high, neutral, step, log_, color,
+        for key, label, low, high, color, help_ in _PANE_KNOBS:
+            step = 0.05 if key == "pan" else 1.0
+            neutral = 0.0 if key == "pan" else float(low)
+            knob = MixKnob(tr(label), low, high, neutral, step, False, color,
                            diameter=28, parent=host)
             knob.set_help(tr(help_))
             knob.valueChanged.connect(lambda _v, k=key: self._turned(k))
@@ -1147,7 +1174,7 @@ class StripPane(QWidget):
         column.addWidget(host)
         column.addStretch(1)
         self.set_subject("", "")
-        self.set_values(mixer.Strip(), mixer.Space())
+        self.set_values(mixer.Strip(), None)
 
     # -- ce que le volet montre --------------------------------------------- #
 
@@ -1156,10 +1183,10 @@ class StripPane(QWidget):
 
     def set_subject(self, kind: str, title: str, color: str = "",
                     hint: str = "") -> None:
-        """Ce que le volet règle : ``"strip"`` — une piste —, ``"reverb"``
-        ou ``"echo"`` — un retour —, ``""`` — rien n'est choisi. ``title``
-        s'écrit en tête, sur ``color`` ; ``hint`` est un mot d'explication,
-        dessous."""
+        """Ce que le volet règle : ``"strip"`` — une piste qui sonne sur le
+        Deluge —, ``"computer"`` — une piste MIDI ou CV, qui n'a que sa
+        place —, ``""`` — rien n'est choisi. ``title`` s'écrit en tête, sur
+        ``color`` ; ``hint`` est un mot d'explication, dessous."""
         self._subject = str(kind or "")
         self.title_label.setText(str(title or ""))
         self.title_label.setStyleSheet(_pane_title_qss(color))
@@ -1168,20 +1195,24 @@ class StripPane(QWidget):
         self._arrange()
 
     def set_advanced(self, advanced: bool) -> None:
-        """Le mode avancé montre la fréquence du médium, et les réglages
-        des retours."""
+        """Le mode avancé montre les fréquences de l'égaliseur, les
+        réglages du compresseur et le temps de l'écho."""
         self._advanced = bool(advanced)
         self._arrange()
 
+    def set_busy(self, busy: bool) -> None:
+        """La piste se recalcule après un réglage : le volet le dit."""
+        self.busy_label.setVisible(bool(busy))
+
     def _arrange(self) -> None:
-        keys = self.STRIP_KEYS if self._subject == "strip" \
-            else self.RETURN_KEYS.get(self._subject, ())
+        keys = {"strip": self.STRIP_KEYS, "computer": ("pan",)}.get(
+            self._subject, ())
         for key, knob in self.knobs.items():
             knob.setVisible(key in keys and (self._advanced
                                              or key not in self.ADVANCED))
 
     def shown_keys(self) -> list[str]:
-        """Les champs dont le bouton est montré, dans l'ordre."""
+        """Les clés dont le bouton est montré, dans l'ordre."""
         return [key for key, knob in self.knobs.items()
                 if not knob.isHidden()]
 
@@ -1192,192 +1223,178 @@ class StripPane(QWidget):
 
     # -- les valeurs -------------------------------------------------------- #
 
-    def set_values(self, strip, space) -> None:
-        """Montre les réglages d'une tranche (:class:`.mixer.Strip`) et des
-        retours (:class:`.mixer.Space`), sans rien demander."""
-        # (Éteint, le passe-haut vaut 0 : son bouton le ramène tout en bas
-        # de sa course.)
-        values = {key: getattr(strip, key) for key in self.STRIP_KEYS}
-        for key in ("reverb_size", "reverb_tone", "echo_feedback"):
-            values[key] = getattr(space, key)
-        time_ = space.echo_time if space.echo_time in ECHO_ORDER \
-            else mixdsp.ECHO_DEFAULT
-        values["echo_time"] = float(ECHO_ORDER.index(time_))
-        for key, value in values.items():
-            self.knobs[key].set_value(value)
-            self._describe(key)
+    def set_values(self, strip, target) -> None:
+        """Montre la tranche ``strip`` (:class:`.mixer.Strip`) d'une piste
+        dont ``target`` est le son ou le kit — ``None`` pour une piste qui
+        ne sonne pas sur le Deluge —, sans rien demander."""
+        self._target = target
+        settings = getattr(strip, "deluge", None) or mixer.DelugeStrip()
+        self._showing = True
+        try:
+            self.knobs["pan"].set_value(float(strip.pan))
+            self._describe("pan")
+            for key in self.MACHINE_KEYS:
+                knob = self.knobs[key]
+                if target is None:
+                    self._carried[key] = int(knob.minimum())
+                    knob.set_range(knob.minimum(), knob.maximum(),
+                                   knob.minimum(), 1.0)
+                    knob.set_value(knob.minimum())
+                    knob.set_text("")
+                    continue
+                carried = strip_.carried(target, key)
+                self._carried[key] = carried
+                knob.set_range(knob.minimum(), knob.maximum(), carried, 1.0)
+                knob.set_value(strip_.shown(target, settings, key))
+                self._describe(key)
+        finally:
+            self._showing = False
 
     def _field(self, key: str):
-        """Ce que le bouton ``key`` donne à son champ."""
-        knob = self.knobs[key]
-        value = knob.value()
-        if key == "low_cut":
-            return 0.0 if value <= knob.minimum() else value
-        if key == "echo_time":
-            return ECHO_ORDER[int(round(value))]
-        return value
+        """Ce que le bouton ``key`` demande : la place ; un cran ; ``None``
+        quand il revient à ce que le son porte."""
+        value = self.knobs[key].value()
+        if key == "pan":
+            return value
+        level = int(round(value))
+        return None if level == self._carried.get(key) else level
 
     def _describe(self, key: str) -> None:
         """La valeur du bouton ``key``, en clair."""
-        value = self._field(key)
+        knob = self.knobs[key]
         if key == "pan":
-            text = _place_text(value)
-        elif key == "low_cut":
-            text = tr("%d Hz") % round(value) if value > 0 else tr("éteint")
-        elif key == "mid_freq":
-            text = tr("%d Hz") % round(value)
-        elif key in ("low", "mid", "high"):
-            text = db_text(value)
-        elif key == "duck":
-            text = db_text(-mixer.DUCK_DB * value) if value >= 0.005 \
-                else tr("éteint")
-        elif key in ("comp", "reverb", "echo"):
-            text = _send_text(value)
-        elif key == "reverb_size":
-            text = tr("%s s") % decimal(mixdsp.reverb_seconds(value), 1)
-        elif key == "echo_time":
-            text = tr(_ECHO_TEXTS[value])
-        else:
-            text = _percent(value)
-        self.knobs[key].set_text(text)
+            knob.set_text(_place_text(knob.value()))
+            return
+        if self._target is None:
+            knob.set_text("")
+            return
+        level = int(round(knob.value()))
+        meaning = strip_.describe(self._target, mixer.DelugeStrip(
+            **{key: level}), key)
+        knob.set_text(machine_text(key, level, meaning))
 
     def _turned(self, key: str) -> None:
         self._describe(key)
-        self.changed.emit(key, self._field(key))
+        if not self._showing:
+            self.changed.emit(key, self._field(key))
 
 
 # --------------------------------------------------------------------------- #
-# Le volet de la sortie
+# Le volet « Sur le Deluge » : le master de la machine
 # --------------------------------------------------------------------------- #
 
-#: Les boutons de la sortie : ``clé, libellé, minimum, maximum, neutre, pas,
-#: ce qu'il règle`` — la clé est un champ de :class:`.mixer.Master`.
-_MASTER_KNOBS = (
-    ("tone", N_("Ton"), -1.0, 1.0, 0.0, 0.05,
-     N_("Le ton d'ensemble du morceau : plus sombre ou plus brillant, de "
-        "trois décibels au plus")),
-    ("glue", N_("Colle"), 0.0, 1.0, 0.0, 0.05,
-     N_("Une compression douce de tout le mélange, qui soude les pistes "
-        "entre elles")),
-    ("width", N_("Largeur"), 0.0, 1.5, 1.0, 0.05,
-     N_("La largeur stéréo du morceau, de mono à élargi ; le grave reste au "
-        "centre")),
-    ("drive", N_("Niveau"), mixer.DRIVE_MIN, mixer.DRIVE_MAX, 0.0, 0.5,
-     N_("Ce qu'on pousse dans le limiteur : le morceau sonne plus fort, au "
-        "prix de ses crêtes")),
+#: Ses boutons : ``clé, libellé, maximum, couleur, ce qu'il règle`` — un
+#: réglage de :class:`.mixer.DelugeMaster`, au cran du Deluge
+#: (:mod:`.songmaster`).
+_DELUGE_MASTER_KNOBS = (
+    ("comp", N_("Colle"), 50, GOLD,
+     N_("Le seuil du compresseur maître du Deluge, qui tient le morceau "
+        "entier : plus haut, il resserre davantage ; il s'écrit dans le "
+        "morceau")),
+    ("room", N_("Taille"), 50, PAD_CYAN,
+     N_("La taille de la réverbération du morceau sur le Deluge — celle où "
+        "chaque piste envoie son bouton Réverb. ; elle s'écrit dans le "
+        "morceau")),
+    ("comp_ratio", N_("Taux"), 127, GOLD,
+     N_("De combien le compresseur maître retient ce qui passe son seuil")),
+    ("comp_attack", N_("Attaque"), 127, GOLD,
+     N_("Le temps que met le compresseur maître à retenir")),
+    ("comp_release", N_("Relâche"), 127, GOLD,
+     N_("Le temps que met le compresseur maître à rendre")),
+    ("comp_hpf", N_("Filtre dét."), 127, GOLD,
+     N_("Le passe-haut de la détection du compresseur maître : le grave "
+        "le fait moins réagir")),
+    ("comp_blend", N_("Dosage"), 127, GOLD,
+     N_("La part compressée du son ; le reste passe tel quel")),
+    ("damping", N_("Amorti"), 50, PAD_CYAN,
+     N_("L'amortissement de la réverbération : plus haut, sa queue est plus "
+        "sombre")),
+    ("width", N_("Largeur"), 50, PAD_CYAN,
+     N_("La largeur de la réverbération — sa diffusion, dans le modèle d'un "
+        "morceau neuf")),
 )
 
 
-def _master_text(key: str, value: float) -> str:
-    """La valeur d'un réglage de la sortie, en clair."""
-    if key == "drive":
-        return db_text(value)
-    if key == "tone":
-        amount = int(round(100.0 * abs(float(value))))
-        if amount == 0:
-            return tr("neutre")
-        return (tr("sombre %d %%") if value < 0 else tr("brillant %d %%")) \
-            % amount
-    if key == "width":
-        amount = int(round(100.0 * float(value)))
-        return tr("mono") if amount == 0 else (
-            tr("tel quel") if amount == 100 else tr("%d %%") % amount)
-    return _percent(value)
+class DelugeMasterPane(QWidget):
+    """« Sur le Deluge » : ce que la machine porte pour le morceau entier —
+    son compresseur maître, sa réverbération —, au cran du Deluge. Tant
+    qu'on n'y touche pas, chaque bouton montre ce que le morceau porte.
 
+    :attr:`changed` porte la clé et un cran — ``None`` quand le bouton
+    revient à ce que le morceau porte."""
 
-class MasterPane(QWidget):
-    """Les réglages de la sortie, à l'étape Masteriser : sa **couleur** —
-    celle du Deluge, aigus adoucis et saturation, ou nette — et quatre
-    boutons : le ton, la colle, la largeur, le niveau poussé dans le
-    limiteur. Chaque bouton dit sa valeur en clair.
-
-    Il demande : :attr:`changed` porte le champ de :class:`.mixer.Master`
-    et sa valeur ; la page dit ensuite ce qui vaut (:meth:`set_values`)."""
-
-    changed = pyqtSignal(str, object)           # champ, valeur
+    changed = pyqtSignal(str, object)
     pressed = pyqtSignal()
     released = pyqtSignal()
 
-    #: La largeur d'un bouton : celle de sa valeur la plus longue,
-    #: « sombre 100 % » (63 px mesurés).
-    PAS = 66
-    #: La largeur du volet : ses quatre boutons côte à côte — le plan de
-    #: travail est bas, deux rangs n'y tiennent pas.
-    LARGEUR = 4 * PAS + 3 * 4
+    KEYS = songmaster.KEYS + songmaster.ADVANCED
+    ADVANCED = frozenset(songmaster.ADVANCED)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self._machine = True
-        self.setFixedWidth(self.LARGEUR)
-        column = QVBoxLayout(self)
-        column.setContentsMargins(0, 0, 0, 0)
-        column.setSpacing(8)
-        # Une rangée qui se replie : le volet n'est jamais plus large que
-        # ses boutons.
-        line = RangeeSouple(espacement=4)
-        label = QLabel(tr("Couleur"), self)
-        label.setStyleSheet("font-size: 8.5pt; color: %s;" % TEXT_SOFT)
-        line.addWidget(label)
-        #: Les deux couleurs de la sortie : avec la sortie du Deluge
-        #: (``True``), ou sans.
-        self.colour_buttons = {
-            True: _guide_button(tr("Deluge"), tr(
-                "La sortie du Deluge : ses aigus adoucis, et sa saturation "
-                "quand le mélange est fort — le morceau sonne comme sur la "
-                "machine")),
-            False: _guide_button(tr("Nette"), tr(
-                "Sans la sortie du Deluge : le mélange tel quel, plus "
-                "clair, sans saturation"))}
-        for machine, button in self.colour_buttons.items():
-            button.setCheckable(True)
-            button.clicked.connect(
-                lambda _c=False, m=machine: self._coloured(m))
-            line.addWidget(button)
-        column.addLayout(line)
-        row = QHBoxLayout()
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(4)
-        #: Les quatre boutons, par champ.
+        self._advanced = False
+        self._song = songmaster.new()
+        self._carried: dict[str, int] = {}
+        self._showing = False
+        # Ses boutons se rangent sur la largeur qu'on lui donne.
+        self._flow = RangeeSouple(self, espacement=4)
         self.knobs: dict[str, MixKnob] = {}
-        for key, name, low, high, neutral, step, help_ in _MASTER_KNOBS:
-            knob = MixKnob(tr(name), low, high, neutral, step)
-            knob.setFixedWidth(self.PAS)
+        for key, label, high, color, help_ in _DELUGE_MASTER_KNOBS:
+            knob = MixKnob(tr(label), 0, high, 0, 1.0, False, color,
+                           diameter=28, parent=self)
             knob.set_help(tr(help_))
-            knob.valueChanged.connect(
-                lambda value, k=key: self._turned(k, value))
+            knob.valueChanged.connect(lambda _v, k=key: self._turned(k))
             knob.pressed.connect(self.pressed)
             knob.released.connect(self.released)
-            row.addWidget(knob)
+            self._flow.addWidget(knob)
             self.knobs[key] = knob
-        column.addLayout(row)
-        column.addStretch(1)
-        self.set_values(mixer.Master())
+        self.set_values(songmaster.new(), mixer.DelugeMaster())
 
-    def set_values(self, master) -> None:
-        """Montre les réglages d'une sortie (:class:`.mixer.Master`), sans
-        rien demander."""
-        self._machine = bool(master.machine)
-        self._show_colour()
+    def set_advanced(self, advanced: bool) -> None:
+        self._advanced = bool(advanced)
         for key, knob in self.knobs.items():
-            value = getattr(master, key)
-            knob.set_value(value)
-            # La valeur du projet, pas celle du bouton : un niveau trouvé au
-            # dixième se dit tel quel.
-            knob.set_text(_master_text(key, value))
+            knob.setVisible(self._advanced or key not in self.ADVANCED)
 
-    def _show_colour(self) -> None:
-        for machine, button in self.colour_buttons.items():
-            button.setChecked(machine == self._machine)
+    def shown_keys(self) -> list[str]:
+        return [key for key, knob in self.knobs.items()
+                if not knob.isHidden()]
 
-    def _coloured(self, machine: bool) -> None:
-        # Le clic a coché le bouton de lui-même : la page dira ce qui vaut.
-        self._show_colour()
-        if machine != self._machine:
-            self.changed.emit("machine", machine)
+    def set_values(self, song, settings) -> None:
+        """Montre ce que le morceau ``song`` (:class:`.songmaster.SongMaster`)
+        porte, réglé comme ``settings`` (:class:`.mixer.DelugeMaster`) le
+        veut, sans rien demander."""
+        self._song = song
+        self._showing = True
+        try:
+            for key in self.KEYS:
+                knob = self.knobs[key]
+                carried = songmaster.carried(song, key)
+                self._carried[key] = carried
+                knob.set_range(0, knob.maximum(), carried, 1.0)
+                knob.set_value(songmaster.shown(song, settings, key))
+                self._describe(key)
+            # En Mutable et en Digital, « width » est la diffusion.
+            self.knobs["width"].set_label(
+                tr("Largeur") if songmaster.model(song) == 0
+                else tr("Diffusion"))
+        finally:
+            self._showing = False
+        self.set_advanced(self._advanced)
 
-    def _turned(self, key: str, value: float) -> None:
-        self.knobs[key].set_text(_master_text(key, value))
-        self.changed.emit(key, value)
+    def _describe(self, key: str) -> None:
+        knob = self.knobs[key]
+        level = int(round(knob.value()))
+        meaning = songmaster.describe(self._song, mixer.DelugeMaster(
+            **{key: level}), key)
+        knob.set_text(meaning or str(level))
+
+    def _turned(self, key: str) -> None:
+        self._describe(key)
+        if self._showing:
+            return
+        level = int(round(self.knobs[key].value()))
+        self.changed.emit(key, None if level == self._carried.get(key)
+                          else level)
 
 
 # --------------------------------------------------------------------------- #
@@ -1403,6 +1420,12 @@ class MixSpectrum(QWidget):
         self._tracks: list[tuple[int, str, list, list]] = []
         self._overlap: tuple[float, float] | None = None
         self._chosen: int | None = None
+        #: La couleur visée (partie D) : ``(pente, tolérance, (f, dB))`` —
+        #: la droite passe par le pivot ; ou ``None``.
+        self._target: tuple | None = None
+        #: La courbe de l'égaliseur du master du fichier : ``(fréquences,
+        #: dB)``, ou ``None``.
+        self._eq: tuple[list, list] | None = None
         self._empty = tr("Le spectre vient avec la première mesure du "
                          "mélange")
         self.setMinimumSize(160, 70)
@@ -1456,6 +1479,44 @@ class MixSpectrum(QWidget):
             return ""
         return tr("%d–%d Hz") % (int(round(self._overlap[0])),
                                  int(round(self._overlap[1])))
+
+    def set_target(self, slope, slack: float = 0.0, pivot=None) -> None:
+        """La couleur visée : une droite de ``slope`` dB par décade qui passe
+        par ``pivot`` — ``(fréquence, dB)`` —, et sa tolérance, ``slack`` dB
+        par décade de part et d'autre, en bande grisée. ``None`` l'efface."""
+        if slope is None or pivot is None:
+            self._target = None
+        else:
+            self._target = (float(slope), float(slack),
+                            (float(pivot[0]), float(pivot[1])))
+        self.update()
+
+    def target(self) -> tuple | None:
+        return self._target
+
+    def target_band(self, freq: float) -> tuple[float, float]:
+        """Le haut et le bas de la tolérance de la cible à ``freq``, en
+        dB."""
+        slope, slack, (f0, d0) = self._target
+        decades = math.log10(float(freq) / f0)
+        ends = (d0 + (slope + slack) * decades, d0 + (slope - slack) * decades)
+        return max(ends), min(ends)
+
+    def set_eq_curve(self, freqs, levels=None) -> None:
+        """La réponse de l'égaliseur du master du fichier, en dB, tracée
+        sur la même échelle que le spectre, autour du milieu ; ``None``
+        l'efface."""
+        if freqs is None or levels is None:
+            self._eq = None
+        else:
+            pairs = [(float(f), float(d)) for f, d in zip(freqs, levels)
+                     if float(f) > 0 and math.isfinite(float(d))]
+            self._eq = ([f for f, _d in pairs], [d for _f, d in pairs]) \
+                if pairs else None
+        self.update()
+
+    def eq_curve(self) -> tuple[list, list] | None:
+        return self._eq
 
     # -- la géométrie ------------------------------------------------------- #
 
@@ -1516,6 +1577,32 @@ class MixSpectrum(QWidget):
                 left, right = (self.x_of(f) for f in self._overlap)
                 p.fillRect(QRectF(left, plot.top(), max(2.0, right - left),
                                   plot.height()), _alpha(PAD_AMBER, 0.20))
+            if self._target is not None:
+                # La tolérance, en bande grisée ; la droite visée, en
+                # pointillé doré.
+                steps = [self.F_MIN * (self.F_MAX / self.F_MIN) ** (k / 24.0)
+                         for k in range(25)]
+                band = QPainterPath()
+                for rank, f in enumerate(steps):
+                    point = QPointF(self.x_of(f), self.y_of(
+                        self.target_band(f)[0]))
+                    if rank == 0:
+                        band.moveTo(point)
+                    else:
+                        band.lineTo(point)
+                for f in reversed(steps):
+                    band.lineTo(QPointF(self.x_of(f), self.y_of(
+                        self.target_band(f)[1])))
+                band.closeSubpath()
+                p.fillPath(band, _alpha(GREY_LIGHT, 0.18))
+                slope, _slack, (f0, d0) = self._target
+                pen = QPen(QColor(GOLD_HI), 1.2, Qt.PenStyle.DashLine)
+                p.setPen(pen)
+                p.drawLine(
+                    QPointF(self.x_of(self.F_MIN), self.y_of(
+                        d0 + slope * math.log10(self.F_MIN / f0))),
+                    QPointF(self.x_of(self.F_MAX), self.y_of(
+                        d0 + slope * math.log10(self.F_MAX / f0))))
             ordered = sorted(self._tracks,
                              key=lambda track: track[0] == self._chosen)
             for uid, color, freqs, levels in ordered:
@@ -1526,6 +1613,24 @@ class MixSpectrum(QWidget):
                               1.6 if front else 1.1))
                 p.setBrush(Qt.BrushStyle.NoBrush)
                 p.drawPath(path)
+            if self._eq is not None:
+                # L'égaliseur : autour du milieu du tracé, sur l'échelle du
+                # spectre — six décibels y font un dixième de la hauteur.
+                middle = plot.center().y()
+                scale = plot.height() / self.RANGE_DB
+                p.setPen(QPen(_alpha(GOLD, 0.45), 1.0, Qt.PenStyle.DotLine))
+                p.drawLine(QPointF(plot.left(), middle),
+                           QPointF(plot.right(), middle))
+                curve = QPainterPath()
+                for rank, (f, d) in enumerate(zip(*self._eq)):
+                    point = QPointF(self.x_of(f), middle - d * scale)
+                    if rank == 0:
+                        curve.moveTo(point)
+                    else:
+                        curve.lineTo(point)
+                p.setPen(QPen(QColor(GOLD), 1.8))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawPath(curve)
             p.restore()
             if self._overlap is not None:
                 p.setFont(_font(7.5, 700))
@@ -1576,11 +1681,15 @@ class LoudnessMeter(QWidget):
         self._limiter: float | None = None
         self._live: float | None = None
         self._stale = False
-        # Le niveau, sa barre et, au plus long, cinq lignes : « à
-        # remesurer », la cible, la crête vraie, la plage, le limiteur.
+        #: Le morceau avant le master du fichier : ``(LUFS, crête vraie)``,
+        #: ou ``None``.
+        self._before: tuple[float, float] | None = None
+        # Le niveau, sa barre et, au plus long, six lignes : « à
+        # remesurer », la cible, la crête vraie, la plage, le limiteur,
+        # avant le master.
         step = QFontMetricsF(_font(8.0, 500)).height() + 1.0
         self.setMinimumSize(170, math.ceil(
-            self._BAR_BOTTOM + self._GAP + 5 * step))
+            self._BAR_BOTTOM + self._GAP + 6 * step))
         self.setToolTip(tr("Le niveau du morceau entier (LUFS intégré) "
                            "contre la cible de sa destination, sa crête "
                            "vraie, sa plage, et ce que le limiteur retient "
@@ -1602,6 +1711,17 @@ class LoudnessMeter(QWidget):
         self._range = number(lra)
         self._limiter = number(limiter)
         self._stale = False
+        self.update()
+
+    def set_before(self, integrated, true_peak) -> None:
+        """Les chiffres d'avant le master du fichier — ce qui entre dans sa
+        chaîne : niveau intégré (LUFS) et crête vraie (dBTP) —, à côté de
+        ceux d'après ; ``None`` les efface."""
+        if integrated is None or true_peak is None \
+                or not math.isfinite(float(integrated)):
+            self._before = None
+        else:
+            self._before = (float(integrated), float(true_peak))
         self.update()
 
     def set_live(self, short) -> None:
@@ -1652,6 +1772,10 @@ class LoudnessMeter(QWidget):
         if self._integrated is not None and self._limiter is not None \
                 and self._limiter >= self.LIMITER_FLOOR:
             lines.append(tr("limiteur -%s dB") % decimal(self._limiter, 1))
+        if self._integrated is not None and self._before is not None:
+            lines.append(tr("avant %s LUFS, crête %s dB")
+                         % (decimal(self._before[0], 1),
+                            decimal(self._before[1], 1)))
         return lines
 
     def _x_of(self, lufs: float, bar: QRectF) -> float:

@@ -111,6 +111,15 @@ class KitsPage(Page):
         export.clicked.connect(self.guard(self._export_midi))
         actions.addWidget(export)
 
+        self._batch_button = avance(tool_button(
+            tr("Volume par lots…"), "levels",
+            tr("Écrit sur la carte, après un aperçu : règle d'un coup le "
+               "volume des kits que la liste montre — ou des lignes "
+               "choisies. Le volume du kit entier : ses rangées gardent "
+               "leurs écarts")))
+        self._batch_button.clicked.connect(self.guard(self._batch_volume))
+        actions.addWidget(self._batch_button)
+
         row = QHBoxLayout()
         self._search = SearchBar(tr("Rechercher un kit…"))
         self._search.searchChanged.connect(self.guard(lambda _t: self._reload()))
@@ -518,6 +527,15 @@ class KitsPage(Page):
         import copy
 
         self.toAtelier.emit({"kit": copy.deepcopy(self._kit)})
+
+    # -- volume par lots ---------------------------------------------------- #
+
+    def _batch_volume(self) -> None:
+        """[Volume par lots…] : le volume des kits affichés, ou choisis. Le
+        kit ouvert à droite est relu ensuite."""
+        from ..batchrun import open_batch
+
+        open_batch(self, "kit", done=self._on_kit_selected)
 
     # -- rafraîchissement --------------------------------------------------- #
 

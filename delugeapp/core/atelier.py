@@ -40,11 +40,12 @@ import re
 import threading
 import uuid
 import xml.etree.ElementTree as ET
+from collections.abc import MutableMapping
 from dataclasses import dataclass, field
 
 from ..i18n import N_, plural, tr
-from . import (accomp, automation, conditions, rhythm, sketch, synthgen,
-               theory, variation)
+from . import (accomp, automation, conditions, rhythm, sketch, songmaster,
+               synthgen, theory, variation)
 from .accomp import STEPS_PER_BAR, NoteEvent
 from .mixer import Mix
 
@@ -61,7 +62,8 @@ __all__ = [
     "live_notes", "listen_sounds", "insertion_plan", "clone_project",
     "edit_sound", "FEELS", "feels_for", "toggle_hit", "groove_clip",
     "add_euclid", "fullest_section", "arrangement_parts", "export_midi",
-    "part_for", "use_preset", "use_kit", "toggle_note", "dump_draft",
+    "part_for", "use_preset", "use_kit", "toggle_note", "move_note",
+    "resize_note", "set_note_velocity", "SHORTEST_NOTE", "dump_draft",
     "load_draft", "DRAFT_FORMAT", "MAX_BARS", "LEVELS", "empty_clip",
     "duplicate_clip", "double_clip", "transpose_clip", "accent_hit",
     "accent_note", "duplicate_section", "context_parts", "track_volume",
@@ -1094,6 +1096,129 @@ def toggle_note(project: Project, uid: int, key: str, note: int, step: int,
     return True
 
 
+#: La plus courte note qu'on puisse laisser en la raccourcissant, en pas.
+SHORTEST_NOTE = 0.25
+
+
+def _synth_clip(project: Project, uid: int, key: str
+                ) -> tuple[AtelierTrack, AtelierClip]:
+    """La piste et son clip de notes ; ``ValueError`` pour une batterie ou
+    un clip inconnu."""
+    track = project.track(uid)
+    clip = track.clip(key) if track is not None else None
+    if clip is None or track.is_drums or clip.pattern is not None:
+        raise ValueError(tr("clip inconnu"))
+    return track, clip
+
+
+def _note_in_cell(clip: AtelierClip, note: int, step: int):
+    """La note de hauteur ``note`` présente dans la case ``step`` : celle
+    qui y part, sinon celle qui y sonne encore. Une note hors de la grille
+    — partie à 2,37 pas — est dans la case 2 dès son départ."""
+    step = int(step)
+    found = [e for e in clip.events if int(e.note) == int(note)
+             and float(e.start) < step + 1
+             and float(e.start) + float(e.length) > step]
+    if not found:
+        return None
+    starting = [e for e in found if float(e.start) >= step]
+    return min(starting or found, key=lambda e: float(e.start))
+
+
+def _room_after(track: AtelierTrack, clip: AtelierClip, event, start: float,
+                note: int) -> float:
+    """Jusqu'où peut durer une note partie à ``start`` : la fin du clip, ou
+    le départ de la note suivante de même hauteur — de la note suivante tout
+    court sur une piste à une voix, qui n'en tient qu'une."""
+    limit = float(clip.steps)
+    for other in clip.events:
+        if other is event or not start < float(other.start) < limit:
+            continue
+        if track.mono or int(other.note) == int(note):
+            limit = float(other.start)
+    return limit
+
+
+def move_note(project: Project, uid: int, key: str, note: int, step: int,
+              to_note: int, to_step: int) -> NoteEvent | None:
+    """Déplace la note de hauteur ``note`` présente dans la case ``step`` :
+    son départ avance de ``to_step − step`` pas entiers — une note hors de
+    la grille garde son écart —, sa hauteur devient ``to_note``. Rend la
+    note, ou ``None`` si rien ne bouge.
+
+    Elle reste dans le clip (premier pas, dernier pas, hauteurs 0 à 127) ;
+    sa durée est gardée, coupée à la fin du clip et au départ de la note
+    suivante de même hauteur. Elle ne se pose pas **dans** une autre note de
+    sa hauteur : le Deluge ignorerait la seconde. Sur une piste à une voix,
+    les notes qu'elle recouvre sont retirées, comme quand on en pose une.
+    """
+    track, clip = _synth_clip(project, uid, key)
+    event = _note_in_cell(clip, note, step)
+    if event is None:
+        return None
+    start = float(event.start)
+    offset = start - math.floor(start)
+    target = start + (int(to_step) - int(step))
+    target = min(max(target, offset), float(clip.steps - 1) + offset)
+    pitch = min(max(int(to_note), 0), 127)
+    if target == start and pitch == int(event.note):
+        return None
+    for other in clip.events:
+        if other is not event and int(other.note) == pitch \
+                and float(other.start) <= target \
+                < float(other.start) + float(other.length):
+            return None
+    # Sur une piste à une voix, ce qui suit sera retiré : seule la fin du
+    # clip et les notes de sa hauteur la raccourcissent.
+    limit = float(clip.steps)
+    for other in clip.events:
+        if other is not event and int(other.note) == pitch \
+                and target < float(other.start) < limit:
+            limit = float(other.start)
+    event.start, event.note = target, pitch
+    event.length = min(float(event.length), limit - target)
+    if track.mono:
+        end = target + float(event.length)
+        clip.events[:] = [e for e in clip.events if e is event
+                          or float(e.start) + float(e.length) <= target
+                          or float(e.start) >= end]
+    clip.events.sort(key=lambda e: (float(e.start), int(e.note)))
+    return event
+
+
+def resize_note(project: Project, uid: int, key: str, note: int, step: int,
+                length: float) -> NoteEvent | None:
+    """Donne ``length`` pas à la note de hauteur ``note`` présente dans la
+    case ``step`` — un quart de pas au moins, et jamais au-delà de la fin
+    du clip ni du départ de la note suivante de même hauteur (de la note
+    suivante, sur une piste à une voix). Rend la note, ou ``None`` s'il n'y
+    en a pas là ou si sa durée ne change pas."""
+    track, clip = _synth_clip(project, uid, key)
+    event = _note_in_cell(clip, note, step)
+    if event is None:
+        return None
+    start = float(event.start)
+    room = _room_after(track, clip, event, start, int(event.note)) - start
+    wanted = min(max(SHORTEST_NOTE, float(length)), room)
+    if wanted == float(event.length):
+        return None
+    event.length = wanted
+    return event
+
+
+def set_note_velocity(project: Project, uid: int, key: str, note: int,
+                      step: int, velocity: int) -> int | None:
+    """Pose une force exacte, de 1 à 100, sur la note de hauteur ``note``
+    présente dans la case ``step``. Rend la force posée, ou ``None`` s'il
+    n'y a pas de note là."""
+    _track, clip = _synth_clip(project, uid, key)
+    event = _note_in_cell(clip, note, step)
+    if event is None:
+        return None
+    event.velocity = max(1, min(100, int(velocity)))
+    return event.velocity
+
+
 def groove_clip(project: Project, uid: int, key: str, groove: str,
                 swing: float = 0.0) -> AtelierClip:
     """Pose un groove — et un swing de 0 à 1 — sur un clip de batterie.
@@ -1775,20 +1900,44 @@ class Passage:
     #: La piste dont le grave commande la pompe du mixage : la première
     #: batterie qui s'entend.
     source: int | None = None
+    #: La réverbération du morceau — celle qu'il porte, réglée comme la
+    #: sortie le veut (:mod:`.songmaster`).
+    reverb: object | None = None
+    #: Sa pompe, élue sur toutes les pistes du passage
+    #: (:func:`.render.reverb_pump`) : chaque piste rendue seule la suit,
+    #: comme la réverbération unique de la machine. ``None`` : elle ne pompe
+    #: pas.
+    reverb_pump: object | None = None
 
 
 def passage(project: Project, parts, bars: int = 0) -> Passage:
     """Le passage que décrivent ``parts`` (:func:`section_parts`,
     :func:`clip_parts`, :func:`song_parts`…), prêt à partir dans un fil :
     notes, courbes, sons et kits y sont copiés."""
-    from . import songwriter
+    from . import mixer, render, songwriter
+    from . import strip as strip_
 
+    def wanted(uid: int):
+        """Ce que la tranche de la piste veut des réglages de la machine —
+        rien pour une piste MIDI ou CV, qui sonne hors du Deluge (un
+        brouillon d'avant converti peut en porter : ni l'écoute ni
+        l'écriture ne les jouent)."""
+        owner = project.track(uid)
+        if owner is not None and owner.kind in ("midi", "cv"):
+            return mixer.DelugeStrip()
+        found = mix.strips.get(uid) if mix is not None else None
+        return getattr(found, "deluge", None) or mixer.DelugeStrip()
+
+    mix = getattr(project, "mix", None)
     sounds = listen_sounds(project)
     kits = getattr(parts, "kits", None) or {}
     curves = getattr(parts, "automation", None) or {}
     out = Passage(bpm=project.style.tempo(), bars=int(bars),
                   song_key=songwriter.key_of(project.style.root,
-                                             project.style.scale))
+                                             project.style.scale),
+                  reverb=songmaster.reverb_settings(
+                      getattr(mix, "song", None) or songmaster.new(),
+                      getattr(getattr(mix, "master", None), "deluge", None)))
     for track in project.tracks:
         key = _part_key(track)
         if track.is_drums:
@@ -1799,9 +1948,8 @@ def passage(project: Project, parts, bars: int = 0) -> Passage:
             if track.kit is not None:
                 # Un kit dont ni les rangées ni le volume ne bougeront
                 # sous le calcul.
-                kit = copy.copy(track.kit)
-                kit.rows = list(track.kit.rows)
-                kit.params = dict(track.kit.params or {})
+                # … réglé comme sa tranche le veut (:mod:`.strip`).
+                kit = strip_.applied(track.kit, wanted(track.uid))
             out.tracks.append(PassageTrack(
                 track.uid, track_label(track), "kit", key,
                 pattern=copy.deepcopy(pattern), kit=kit))
@@ -1810,10 +1958,44 @@ def passage(project: Project, parts, bars: int = 0) -> Passage:
         elif parts.get(key) and sounds.get(key) is not None:
             out.tracks.append(PassageTrack(
                 track.uid, track_label(track), "synth", key,
-                events=[dataclasses.replace(e, velocity=_heard_velocity(e))
-                        for e in parts[key]],
+                events=[_heard_note(e) for e in parts[key]],
                 curves=copy.deepcopy(curves.get(key) or {}),
-                sound=copy.deepcopy(sounds[key])))
+                # La copie réglée : ce que la tranche veut, sur le son.
+                sound=strip_.applied(sounds[key], wanted(track.uid))))
+    # Une tranche demande une pompe et aucune rangée de la batterie ne la
+    # déclenche : la batterie source s'en charge (:func:`.strip.pump_source`)
+    # — à l'écriture aussi (:func:`_armed_source`). Une pompe que le son
+    # porte, la tranche n'y touchant pas, reste ce qu'elle est sur la
+    # machine : sans rangée qui l'envoie, elle ne bat pas. La question se
+    # pose au kit, pas aux coups du passage : une section sans coup de la
+    # rangée qui envoie s'écoute comme le morceau écrit la jouera.
+    if any((wanted(t.uid).duck or 0) > 0 for t in out.tracks) \
+            and not any(row.sound.side_chain_send
+                        for t in out.tracks
+                        if t.kind == "kit" and t.kit is not None
+                        for row in t.kit.rows):
+        for t in out.tracks:
+            if t.uid == out.source and t.kit is not None:
+                t.kit = strip_.pump_source(t.kit)
+    out.reverb_pump = render.reverb_pump(
+        _reverberating(out), getattr(getattr(mix, "song", None),
+                                     "reverb_compressor", None))
+    return out
+
+
+def _reverberating(passage_: Passage) -> list:
+    """Ce qui peut envoyer vers la réverbération, dans l'ordre des pistes :
+    le son d'un synthé — sauf si son envoi est automatisé —, l'étage d'un
+    kit puis ses rangées (``getThingWithMostReverb``)."""
+    out: list = []
+    for track in passage_.tracks:
+        if track.kind == "synth" and track.sound is not None:
+            if "reverbAmount" not in (track.curves or {}):
+                out.append(track.sound)
+        elif track.kit is not None:
+            out.append(track.kit)
+            out.extend(row.sound for row in track.kit.rows
+                       if getattr(row, "sound", None) is not None)
     return out
 
 
@@ -1838,6 +2020,21 @@ def _kit_rows(kit) -> dict:
     for index, (label, row) in enumerate(zip(labels, rows)):
         out.setdefault(label.upper(), (index, row))
     return out
+
+
+def _heard_note(event):
+    """Une note telle que le morceau écrit la portera : sa vélocité
+    (:func:`_heard_velocity`), son départ et sa longueur au tic près
+    (:func:`.songwriter.events_to_rows`) — une note de 1,6 pas s'écrit 38
+    tics. Sans cela, mêmes notes et mêmes réglages sonnaient jusqu'à un
+    décibel autrement une fois écrits : la longueur d'une note entre dans
+    la graine du hasard de sa voix (:func:`.render._voice_task`)."""
+    from .songwriter import STEP
+
+    start = round(float(event.start) * STEP) / float(STEP)
+    length = max(1, int(round(float(event.length) * STEP))) / float(STEP)
+    return dataclasses.replace(event, start=start, length=length,
+                               velocity=_heard_velocity(event))
 
 
 def _heard_velocity(item) -> int:
@@ -1911,13 +2108,21 @@ def _raw_kit(track: PassageTrack, passage_: Passage, hits, sd, cache,
         sounds[key] = found[1].sound
     audio = None
     if parts:
-        audio = render.render_parts(
+        rendered = render.render_parts(
             parts, sounds, bpm=passage_.bpm, sr=sr, sd=sd,
             should_stop=should_stop, normalize=False, sidechain_hits=hits,
-            cache=cache, output=False, song_key=passage_.song_key)
-        if audio is None:
+            cache=cache, output=False, song_key=passage_.song_key,
+            split=True)
+        if rendered is None:
             return None
-        audio = audio * (render.kit_gain(track.kit) * dsp.OUTPUT_GAIN)
+        # Les rangées, puis l'étage du kit — son volume, ses filtres, son
+        # égaliseur, son écho, sa pompe, sa place, son compresseur —, comme
+        # la machine (:func:`.render.kit_stage`).
+        dry, send, frames = rendered
+        staged = render.kit_stage(track.kit, dry, send, passage_.bpm,
+                                  hits=hits, reverb=passage_.reverb,
+                                  pump=passage_.reverb_pump)
+        audio = render._resampled(staged.T, frames) * dsp.OUTPUT_GAIN
     if loose:
         tempo = max(20.0, float(passage_.bpm))
         step_s = 60.0 / tempo / 4.0
@@ -1947,6 +2152,22 @@ def _raw_kit(track: PassageTrack, passage_: Passage, hits, sd, cache,
     return audio
 
 
+#: Ce que l'étage d'un kit lit hors de ses paramètres
+#: (:func:`.render.kit_stage`).
+_KIT_STAGE_FIELDS = ("lpf_mode", "hpf_mode", "filter_route", "mod_fx_type",
+                     "mod_fx_current_param", "clipping_amount",
+                     "delay_ping_pong", "delay_analog", "delay_sync_level",
+                     "comp_attack", "comp_release", "comp_sync_level")
+
+
+def _kit_stage_print(kit) -> tuple:
+    """Les réglages de l'étage d'un kit qui ne sont pas dans ``params``."""
+    if kit is None:
+        return ()
+    return (tuple(getattr(kit, name, None) for name in _KIT_STAGE_FIELDS),
+            sorted((getattr(kit, "compressor", None) or {}).items()))
+
+
 def _track_print(track: PassageTrack, passage_: Passage, hits,
                  sr: int) -> str:
     """L'empreinte de tout ce qui fait le son d'une piste brute : ses notes
@@ -1960,18 +2181,23 @@ def _track_print(track: PassageTrack, passage_: Passage, hits,
         content = (notes,
                    [(row.name, row.sound)
                     for row in getattr(track.kit, "rows", None) or []],
-                   sorted((getattr(track.kit, "params", None) or {}).items()))
+                   sorted((getattr(track.kit, "params", None) or {}).items()),
+                   # L'étage du kit hors de ses paramètres : son
+                   # compresseur, son écho, sa pompe, ses modes.
+                   _kit_stage_print(track.kit))
     else:
         content = ([(float(e.start), float(e.length), int(e.note),
                      int(e.velocity)) for e in track.events],
                    track.sound, track.curves)
     return hashlib.sha1(pickle.dumps(
         (content, round(float(passage_.bpm), 6), passage_.song_key, hits,
-         int(sr)), protocol=4)).hexdigest()
+         int(sr), passage_.reverb, passage_.reverb_pump),
+        protocol=4)).hexdigest()
 
 
 def raw_tracks(passage_: Passage, sd=None, cache=None, should_stop=None,
-               progress=None, sr: int = 44100, store=None) -> dict | None:
+               progress=None, sr: int = 44100, store=None,
+               only=None) -> dict | None:
     """Les pistes brutes d'un passage, ``{uid: (n, 2) float32}`` dans
     l'unité du moteur de mixage (1,0 = la pleine échelle de la sortie de la
     machine) : leur somme, passée par :func:`.dsp.output_stage`, est ce que
@@ -1985,7 +2211,9 @@ def raw_tracks(passage_: Passage, sd=None, cache=None, should_stop=None,
 
     ``store(uid, audio)`` range ailleurs chaque piste qui vient d'être
     rendue — sur le disque, pour un morceau entier (:class:`SongTracks`) —
-    et rend le tableau à garder à sa place.
+    et rend le tableau à garder à sa place. ``only`` : les seules pistes
+    (``uid``) à rendre — les coups de sidechain restent ceux du passage
+    entier.
 
     Les tableaux rendus ne s'écrivent pas : ils sont ceux du cache."""
     import numpy as np
@@ -1998,6 +2226,8 @@ def raw_tracks(passage_: Passage, sd=None, cache=None, should_stop=None,
     for rank, track in enumerate(passage_.tracks, 1):
         if should_stop is not None and should_stop():
             return None
+        if only is not None and track.uid not in only:
+            continue
         if progress is not None:
             progress(tr("Piste %d sur %d : %s") % (rank, total, track.label))
         name = "piste#%d" % track.uid
@@ -2019,7 +2249,8 @@ def raw_tracks(passage_: Passage, sd=None, cache=None, should_stop=None,
                 normalize=False, sidechain_hits=hits,
                 automation={track.key: track.curves} if track.curves
                 else None, cache=cache, output=False,
-                song_key=passage_.song_key)
+                song_key=passage_.song_key, reverb=passage_.reverb,
+                pump=passage_.reverb_pump)
             if audio is not None:
                 audio = audio * dsp.OUTPUT_GAIN
         if audio is not None and audio.size:
@@ -2034,6 +2265,119 @@ def raw_tracks(passage_: Passage, sd=None, cache=None, should_stop=None,
     if should_stop is not None and should_stop():
         return None
     return out
+
+
+class CacheView(MutableMapping):
+    """Une vue d'un cache de rendus qui y **lit tout** — chaque entrée
+    porte son empreinte, que le rendu vérifie avant de la reprendre — mais
+    n'**écrit que chez elle**, sous ``(préfixe, clé)`` dans le même
+    dictionnaire : ce qu'elle rend ne chasse rien de ce que l'écoute garde.
+    Elle lit d'abord ce qu'elle a rangé, puis le cache partagé.
+
+    Servent ainsi : la mesure du guide (la section la plus pleine, quand la
+    boucle en joue une autre — avant, l'une et l'autre refaisaient toutes
+    leurs voix à chaque bouton), la copie qu'une proposition fait entendre,
+    le rendu sans pompe (:func:`unpumped_tracks`). Vider le cache partagé
+    vide la vue."""
+
+    def __init__(self, shared, prefix: str) -> None:
+        self._shared = shared
+        self._prefix = str(prefix)
+
+    def _own(self, key):
+        return (self._prefix, key)
+
+    def get(self, key, default=None):
+        mine = self._shared.get(self._own(key))
+        if mine is not None:
+            return mine
+        return self._shared.get(key, default)
+
+    def __getitem__(self, key):
+        found = self.get(key)
+        if found is None:
+            raise KeyError(key)
+        return found
+
+    def __contains__(self, key) -> bool:
+        return self.get(key) is not None
+
+    def __setitem__(self, key, value) -> None:
+        self._shared[self._own(key)] = value
+
+    def __delitem__(self, key) -> None:
+        del self._shared[self._own(key)]
+
+    def __iter__(self):
+        return iter([key[1] for key in list(self._shared)
+                     if isinstance(key, tuple) and len(key) == 2
+                     and key[0] == self._prefix])
+
+    def __len__(self) -> int:
+        return sum(1 for _key in self)
+
+
+def unpumped_tracks(passage_: Passage, sd=None, cache=None, should_stop=None,
+                    sr: int = 44100) -> dict | None:
+    """Les pistes du passage qui pompent, rendues sans leur pompe :
+    ``{uid: (n, 2)}`` — rien quand rien ne pompe. Le guide y lit leur
+    niveau (:func:`measure_mix`) : lu après la pompe, une basse se lisait
+    cinq décibels trop bas, « l'équilibre » la remontait, et le grave se
+    disputait de nouveau (décision 107 du chantier 2).
+
+    ``cache`` : celui de l'écoute — les voix s'y reprennent, ce qui est
+    rendu sans pompe s'y range à part (:class:`CacheView`). ``None`` si
+    l'arrêt est demandé."""
+    from . import mixer
+    from . import strip as strip_
+
+    if not _passage_hits(passage_):
+        return {}
+    silent = mixer.DelugeStrip(duck=0)
+    tracks, pumping = [], set()
+    for track in passage_.tracks:
+        target = track.sound if track.kind == "synth" else track.kit
+        if target is not None and strip_.carried(target, "duck") > 0:
+            pumping.add(track.uid)
+            track = dataclasses.replace(
+                track, **{"sound" if track.kind == "synth" else "kit":
+                          strip_.applied(target, silent)})
+        tracks.append(track)
+    if not pumping:
+        return {}
+    return raw_tracks(dataclasses.replace(passage_, tracks=tracks), sd=sd,
+                      cache=CacheView(cache, "sans-pompe")
+                      if cache is not None else None,
+                      should_stop=should_stop, sr=sr, only=pumping)
+
+
+def measure_mix(passage_: Passage, mix, sd=None, cache=None, roles=None,
+                wet=None, audible=None, section: int = -1, bars: int = 0,
+                should_stop=None):
+    """La mesure du mélange pour le guide (:func:`.mixanalysis.measure`) :
+    les pistes brutes du passage — celles de l'écoute, ``cache`` les
+    garde —, passées par la console, le niveau de celles qui pompent lu
+    avant leur pompe (:func:`unpumped_tracks`). ``None`` si rien ne sonne,
+    ou si l'arrêt est demandé.
+
+    La mesure lit le cache de l'écoute et range ses rendus à part
+    (:class:`CacheView`) : la boucle peut jouer une autre section que la
+    plus pleine, et l'une ne chasse pas l'autre."""
+    from . import mixanalysis
+
+    if cache is not None:
+        cache = CacheView(cache, "guide")
+    tracks = raw_tracks(passage_, sd=sd, cache=cache, should_stop=should_stop)
+    if not tracks:
+        return None
+    unpumped = unpumped_tracks(passage_, sd=sd, cache=cache,
+                               should_stop=should_stop)
+    if unpumped is None:
+        return None
+    return mixanalysis.measure(
+        tracks, mix, passage_.bpm, roles or {}, audible=audible,
+        source=passage_.source, wet=wet, section=section, bars=bars,
+        should_stop=should_stop, unducked=unpumped)
 
 
 def song_passage(project: Project) -> Passage:
@@ -2273,6 +2617,33 @@ def export_files(project: Project, path, stems: str = "", audible=None
     return [target] + _stem_paths(target, kept)
 
 
+#: Le nom de chaque module du master du fichier, dans une phrase.
+_FILE_MODULES = {"clean": N_("nettoyer"), "eq": N_("égaliser"),
+                 "dyn": N_("la dynamique"), "warmth": N_("la chaleur"),
+                 "width": N_("la largeur"), "level": N_("le niveau")}
+
+
+def file_contents(project: Project) -> str:
+    """Ce que contient le fichier fini, en une phrase pour son plan : le
+    mixage, la sortie du Deluge ou le mélange net, et les modules du master
+    du fichier qui sont réglés (partie D)."""
+    from . import mixer
+
+    master = project.mix.master
+    start = tr("la sortie du Deluge") if master.machine \
+        else tr("le mélange net")
+    neutral = mixer.AudioMaster()
+    modules = [tr(_FILE_MODULES[module])
+               for module, fields in mixer.MODULES.items()
+               if any(getattr(master.audio, field) != getattr(neutral, field)
+                      for field in fields)]
+    if not modules:
+        return tr("Contient : le mixage, %s, le master audio au neutre — le "
+                  "limiteur seul.") % start
+    return tr("Contient : le mixage, %s, le master audio — %s.") % (
+        start, ", ".join(modules))
+
+
 def export_master(project: Project, path, sd=None, bits: int = 24,
                   stems: str = "", audible=None, should_stop=None,
                   progress=None, store=None) -> ExportResult | None:
@@ -2348,10 +2719,11 @@ def export_master(project: Project, path, sd=None, bits: int = 24,
             return result
         # Les pistes : chacune seule dans la console, la sortie réduite à sa
         # marge — ni sortie du Deluge, ni ton, ni colle, ni limiteur.
-        alone = mixer.Mix(strips=project.mix.strips, space=project.mix.space,
+        alone = mixer.Mix(strips=project.mix.strips, song=project.mix.song,
                           master=mixer.Master(gain=project.mix.master.gain,
                                               machine=False,
-                                              ceiling=_NO_CEILING))
+                                              audio=mixer.AudioMaster(
+                                                  ceiling=_NO_CEILING)))
         for track, out in zip(kept, _stem_paths(target, kept)):
             if should_stop is not None and should_stop():
                 result.complete = False
@@ -2487,8 +2859,8 @@ def _deluge_place(pan: float) -> tuple[float, float]:
 class _Reported:
     """Ce que la console donne à une piste sur le Deluge : son volume (au
     cran de la machine — l'ancien, le neuf exact, et s'il butait au
-    maximum) et sa place (l'ancienne, la neuve ; ``None`` pour une
-    batterie, dont la place reste sur l'ordinateur)."""
+    maximum), sa place (l'ancienne, la neuve), et les réglages de la
+    machine que sa tranche change (:func:`.strip.changes`)."""
 
     track: AtelierTrack
     old: int
@@ -2496,8 +2868,10 @@ class _Reported:
     capped: bool
     pan_old: int | None
     pan_new: int | None
-    #: La tranche d'une batterie a une place, qui ne se reporte pas.
-    pan_kept: bool = False
+    #: ``(bouton, avant, après)`` — :func:`.strip.changes`.
+    machine: list = field(default_factory=list)
+    #: Les réglages de la tranche, à poser sur le son écrit.
+    settings: object | None = None
 
     @property
     def level(self) -> int:
@@ -2505,7 +2879,31 @@ class _Reported:
 
     @property
     def changed(self) -> bool:
-        return self.level != self.old or self.pan_new != self.pan_old
+        return self.level != self.old or self.pan_new != self.pan_old \
+            or bool(self.machine)
+
+
+def _stage(track: AtelierTrack):
+    """Ce que la tranche d'une piste règle : le son d'un synthé, le kit
+    d'une batterie."""
+    if track.kind == "synth":
+        return track.preset.sound if track.preset is not None else None
+    return track.kit
+
+
+def strip_target(project: Project, uid):
+    """Ce que règle sur le Deluge la tranche de la piste ``uid`` : le son
+    d'un synthé — celui qu'on entend, même généré —, le kit d'une
+    batterie ; ``None`` pour une piste MIDI ou CV, qui sonne ailleurs."""
+    track = project.track(uid) if project is not None and uid is not None \
+        else None
+    if track is None or track.kind in ("midi", "cv"):
+        return None
+    if track.kind == "kit":
+        return track.kit
+    if track.preset is not None:
+        return track.preset.sound
+    return listen_sounds(project).get(_part_key(track))
 
 
 def _reported(project: Project) -> list[_Reported]:
@@ -2514,6 +2912,8 @@ def _reported(project: Project) -> list[_Reported]:
     le Deluge. Une piste MIDI ou CV sonne ailleurs ; une piste qui ne joue
     dans aucune section ne s'écrit pas."""
     from . import mixer, soundedit
+    from . import strip as strip_
+    from .fixedpoint import to_display
 
     out = []
     for track in project.tracks:
@@ -2523,18 +2923,57 @@ def _reported(project: Project) -> list[_Reported]:
             continue
         strip = project.mix.strips.get(track.uid) or mixer.Strip()
         shift = float(strip.gain) + float(project.mix.master.gain)
-        pan_old = pan_new = None
+        more, place = _deluge_place(strip.pan)
+        shift += more
         if track.kind == "synth":
-            more, place = _deluge_place(strip.pan)
-            shift += more
             pan_old = int(soundedit.value(track.preset.sound, "pan"))
-            pan_new = max(-25, min(25, pan_old + int(round(25.0 * place))))
+        else:
+            # La place de l'étage du kit (:func:`.render.kit_stage`).
+            pan_old = int(to_display(int((track.kit.params or {}).get(
+                "pan", 0)), bipolar=True))
+        pan_new = max(-25, min(25, pan_old + int(round(25.0 * place))))
         # La loi du volume de la machine : (cran / 25)² — 40 dB par décade.
         wanted = 0.0 if strip.gain <= mixer.GAIN_FLOOR \
             else level * 10.0 ** (shift / 40.0)
+        settings = getattr(strip, "deluge", None) or mixer.DelugeStrip()
         out.append(_Reported(track, int(level), min(50.0, wanted),
                              wanted > 50.5, pan_old, pan_new,
-                             track.kind == "kit" and bool(strip.pan)))
+                             strip_.changes(_stage(track), settings),
+                             settings))
+    return out
+
+
+#: Le mot de chaque bouton de la tranche, dans le plan d'écriture.
+_KNOB_WORDS = {
+    "hpf": N_("passe-haut"), "bass": N_("grave"), "treble": N_("aigu"),
+    "comp": N_("compression"), "duck": N_("pompe"),
+    "reverb": N_("réverbération"), "echo": N_("écho"),
+    "bass_freq": N_("fréquence du grave"),
+    "treble_freq": N_("fréquence de l'aigu"), "comp_ratio": N_("taux"),
+    "comp_attack": N_("attaque"), "comp_release": N_("relâche"),
+    "echo_time": N_("temps de l'écho")}
+#: Les boutons qui se disent dans leur unité, pas au cran.
+_SPOKEN = ("comp_ratio", "comp_attack", "comp_release", "echo_time")
+
+
+def _machine_phrase(target, settings, changes) -> list[str]:
+    """« passe-haut 0 → 12 », « taux 4 : 1 → 9,1 : 1 »… pour chaque
+    réglage que la tranche change."""
+    from . import mixer
+    from . import strip as strip_
+
+    out = []
+    for key, before, after in changes:
+        if key in _SPOKEN:
+            before_text = strip_.describe(target, mixer.DelugeStrip(
+                **{key: before}), key)
+            after_text = strip_.describe(target, settings, key)
+        elif key in ("bass", "treble", "bass_freq", "treble_freq"):
+            before_text, after_text = _signed(before), _signed(after)
+        else:
+            before_text, after_text = str(before), str(after)
+        out.append(tr("%s %s → %s") % (tr(_KNOB_WORDS[key]), before_text,
+                                        after_text))
     return out
 
 
@@ -2550,13 +2989,13 @@ def mix_report(project: Project
     volume ou la place changerait — ``None`` pour ce qui ne change pas.
 
     Le niveau de la tranche et la marge de la sortie deviennent le volume
-    de la piste, au cran de la machine ; sa place, son panoramique. Le
-    reste — égaliseur, compression, pompe, retours, mastering — vit sur
-    l'ordinateur ; la place d'une batterie aussi, et la phrase le dit.
-    Vide quand il n'y a rien à reporter."""
+    de la piste, au cran de la machine ; sa place, son panoramique — celui
+    du son d'un synthé, celui de l'étage d'un kit ; chaque autre bouton de
+    la tranche, le réglage de la machine qu'il est. Seul le mastering
+    audio reste sur l'ordinateur. Vide quand il n'y a rien à reporter."""
     out = []
     for item in _reported(project):
-        if not item.changed and not item.pan_kept:
+        if not item.changed:
             continue
         parts = []
         if item.level != item.old:
@@ -2567,10 +3006,9 @@ def mix_report(project: Project
         if item.pan_new != item.pan_old:
             parts.append(tr("place %s → %s") % (_signed(item.pan_old),
                                                 _signed(item.pan_new)))
+        parts.extend(_machine_phrase(_stage(item.track), item.settings,
+                                     item.machine))
         text = ", ".join(parts)
-        if item.pan_kept:
-            text = (text + " ; " if text else "") \
-                + tr("sa place reste sur l'ordinateur")
         out.append((item.track.uid,
                     item.level if item.level != item.old else None,
                     item.pan_new if item.pan_new != item.pan_old else None,
@@ -2578,21 +3016,73 @@ def mix_report(project: Project
     return out
 
 
-def _report_on(source, item: _Reported):
+def _armed_source(project: Project) -> int | None:
+    """La batterie que l'écoute du morceau entier arme pour la pompe — une
+    tranche pompe et rien ne la déclenche (:func:`passage`) —, ou rien."""
+    if not project.sections:
+        return None
+    listened = song_passage(project)
+    for track in listened.tracks:
+        if track.uid != listened.source or track.kit is None:
+            continue
+        original = project.track(track.uid)
+        before = getattr(original, "kit", None)
+        if any(row.sound.side_chain_send for row in track.kit.rows) \
+                and not any(row.sound.side_chain_send
+                            for row in getattr(before, "rows", ()) or ()):
+            return track.uid
+    return None
+
+
+def master_report(project: Project) -> list[str]:
+    """Ce que la sortie change au master du Deluge — sa colle, la taille de
+    sa réverbération… —, en une phrase du plan ; vide sans changement."""
+    from . import songmaster as master_
+
+    carried = getattr(project.mix, "song", None) or master_.new()
+    changes = master_.changes(carried, project.mix.master.deluge)
+    if not changes:
+        return []
+    words = {"comp": N_("colle"), "room": N_("taille de la réverbération"),
+             "damping": N_("amortissement"), "width": N_("largeur"),
+             "comp_ratio": N_("taux"), "comp_attack": N_("attaque"),
+             "comp_release": N_("relâche"),
+             "comp_hpf": N_("filtre de détection"), "comp_blend": N_("dosage")}
+    parts = [tr("%s %s → %s") % (tr(words[key]), before, after)
+             for key, before, after in changes]
+    return [tr("Sortie du Deluge : %s") % ", ".join(parts)]
+
+
+def reportable(project: Project) -> bool:
+    """La console a-t-elle quelque chose que le morceau écrit pourrait
+    porter : un volume, une place, un réglage de tranche, le master du
+    Deluge ?"""
+    return bool(mix_report(project) or master_report(project))
+
+
+def _report_on(source, item: _Reported, arm: bool = False):
     """Une **copie** du son d'une piste — son preset, son kit —, au volume
-    et à la place que la console lui donne. Le volume s'écrit exact, plus
-    fin qu'un cran : la machine l'affiche au cran le plus proche."""
+    et à la place que la console lui donne, réglée comme sa tranche le veut
+    (:func:`.strip.applied`). Le volume s'écrit exact, plus fin qu'un cran :
+    la machine l'affiche au cran le plus proche. ``arm`` : le kit
+    déclenche la pompe (:func:`.strip.pump_source`)."""
+    from . import strip as strip_
     from .fixedpoint import from_display, from_unit
 
     copied = copy.deepcopy(source)
     volume = from_unit(item.exact / 50.0)
     if item.track.kind == "kit":
         copied.params["volume"] = volume
-        return copied
+        if item.pan_new != item.pan_old:
+            copied.params["pan"] = from_display(item.pan_new, bipolar=True)
+        return strip_.applied(copied, item.settings, source=arm) \
+            if item.settings is not None else copied
     copied.sound.set_param("volume", volume)
     if item.pan_new != item.pan_old:
         copied.sound.set_param("pan", from_display(item.pan_new,
                                                    bipolar=True))
+    if item.settings is not None:
+        copied.sound = strip_.applied(copied.sound, item.settings)
     return copied
 
 
@@ -2620,8 +3110,13 @@ def to_song_spec(project: Project, name: str, sd=None, lib=None,
     """
     from . import songwriter
 
+    from . import strip as strip_
+
     reported = {item.track.uid: item for item in _reported(project)
                 if item.changed} if report_mix else {}
+    # La batterie que l'écoute arme pour la pompe l'est aussi dans le
+    # morceau écrit (:func:`passage`).
+    armed = _armed_source(project) if reported else None
 
     if not project.sections:
         raise ValueError(tr("ajoutez au moins une section"))
@@ -2639,8 +3134,11 @@ def to_song_spec(project: Project, name: str, sd=None, lib=None,
         if track.kind == "synth":
             preset = track.preset
             if preset is None:
+                # La graine de l'écoute (:func:`listen_sounds`) : le son
+                # écrit est celui qu'on entend.
                 _opts, preset = _sound_for(project.style, track.part,
-                                           track.uid)
+                                           int(project.style.seed)
+                                           + track.uid)
             # L'arpégiateur est celui du son — celui qu'on entend à
             # l'écoute : éteint pour un son fait ici (:func:`_generate`),
             # gardé pour le son d'un morceau ou un preset de la carte.
@@ -2666,7 +3164,10 @@ def to_song_spec(project: Project, name: str, sd=None, lib=None,
             if lost:
                 log.info("pistes de batterie sans son : %s", ", ".join(lost))
             if track.uid in reported:
-                kit = _report_on(kit, reported[track.uid])
+                kit = _report_on(kit, reported[track.uid],
+                                 arm=track.uid == armed)
+            elif track.uid == armed:
+                kit = strip_.pump_source(kit)
             built = songwriter.kit_track(kit, sd=sd)
             row_maps[track.uid] = mapping
         elif track.kind == "midi":
@@ -2726,18 +3227,40 @@ def to_song_spec(project: Project, name: str, sd=None, lib=None,
         if source_kept(track):
             line += tr(" — son du morceau")
         summary.append(line)
-    if reported:
+    if report_mix and reportable(project):
         summary.append(tr("Mixage reporté sur le Deluge :"))
         summary.extend(phrase for _uid, _level, _pan, phrase
                        in mix_report(project))
-        summary.append(tr("Restent sur l'ordinateur : l'égaliseur, la "
-                          "compression, la pompe, les retours et le "
-                          "mastering."))
+        summary.extend(master_report(project))
+        armed = _armed_source(project)
+        if armed is not None:
+            drums = project.track(armed)
+            row = next((r.name for r in strip_.pump_source(drums.kit).rows
+                        if r.sound.side_chain_send), "")
+            summary.append(tr("%s : sa rangée « %s » déclenche la pompe")
+                           % (track_label(drums), row))
+        summary.append(tr("Contient : le mixage et le master du Deluge. Ne "
+                          "contient pas : le master audio — il n'est que "
+                          "dans le fichier exporté —, ni le niveau et la "
+                          "place des pistes MIDI et CV."))
+    elif report_mix:
+        # Une console au neutre : rien à reporter, rien de moins.
+        summary.append(tr("Ne contient pas : le master audio — il n'est que "
+                          "dans le fichier exporté."))
+    else:
+        summary.append(tr("Ne contient pas : le mixage de la console, ni le "
+                          "master audio."))
+    # Ce que le morceau porte pour le morceau entier s'écrit toujours — un
+    # morceau rebâti garde sa réverbération ; ce que la sortie y change,
+    # quand le mixage se reporte.
+    carried = getattr(project.mix, "song", None) or songmaster.new()
+    master = songmaster.applied(carried, project.mix.master.deluge) \
+        if report_mix else carried
     return songwriter.SongSpec(
         name=name, bpm=project.style.tempo(), root=key_root, mode_notes=mode,
         tracks=tracks, clips=clips, summary=summary,
         sections=[songwriter.SectionSpec(s.name, int(s.bars) * songwriter.BAR)
-                  for s in project.sections])
+                  for s in project.sections], master=master)
 
 
 # --------------------------------------------------------------------------- #
@@ -3074,6 +3597,10 @@ def from_song(song, sd=None) -> Project:
     ticks = float(max(1, song.ticks_per_bar))
     per_step = ticks / STEPS_PER_BAR
     doc_root = song.doc.root if song.doc is not None else None
+    if doc_root is not None:
+        # Sa réverbération et son compresseur maître, tels que son fichier
+        # les porte : c'est avec eux que la machine le joue.
+        project.mix.song = songmaster.read(doc_root)
     sources = _song_sources(song)
 
     groups: dict[tuple, list[tuple[int, object]]] = {}
@@ -3498,8 +4025,10 @@ def _additions(project: Project) -> bool:
 WRITINGS = ("new", "patch", "complete", "rewrite")
 
 
-def writing_mode(project: Project) -> str:
-    """L'écriture la plus fidèle qui dise tout le projet :
+def writing_mode(project: Project, report: bool = False) -> str:
+    """L'écriture la plus fidèle qui dise tout le projet — ``report`` : son
+    mixage compris (:func:`reportable`), qui fait rebâtir un morceau de la
+    carte :
 
     * ``"new"`` — le projet ne part pas d'un morceau : il s'écrit à neuf
       (:func:`to_song_spec`) ;
@@ -3516,7 +4045,7 @@ def writing_mode(project: Project) -> str:
     """
     if not project.song_rel:
         return "new"
-    if writing_notes(project):
+    if writing_notes(project, report):
         return "rewrite"
     if _additions(project):
         return "complete"
@@ -3526,17 +4055,20 @@ def writing_mode(project: Project) -> str:
     return "complete"
 
 
-def untouched(project: Project) -> bool:
+def untouched(project: Project, report: bool = False) -> bool:
     """Le projet vient-il d'un morceau de la carte **sans rien y avoir
     changé** ? Il n'y a alors rien à écrire : le morceau est déjà là, tel
-    quel."""
+    quel. ``report`` : le mixage à reporter compte comme un changement."""
     # « complete » ne se dit que d'un morceau de la carte.
-    return writing_mode(project) == "complete" and not _additions(project)
+    return writing_mode(project, report) == "complete" \
+        and not _additions(project)
 
 
-def writing_notes(project: Project) -> list[str]:
+def writing_notes(project: Project, report: bool = False) -> list[str]:
     """Pourquoi le morceau doit être récrit plutôt que retouché ou
-    complété — vide quand il ne le doit pas."""
+    complété — vide quand il ne le doit pas. ``report`` : un mixage à
+    reporter en est une raison — la retouche et le complément gardent les
+    sons du morceau tels quels."""
     from . import dxml, songinsert
 
     if not project.song_rel:
@@ -3548,6 +4080,8 @@ def writing_notes(project: Project) -> list[str]:
         out.append(tr("le morceau date du firmware %s : lui ajouter des "
                       "pistes ou des sections demande de le récrire")
                    % (firmware or "?"))
+    if report and reportable(project):
+        out.append(tr("le mixage de la console se reporte sur le Deluge"))
     return out
 
 
@@ -3646,8 +4180,10 @@ def insertion_plan(project: Project, sd, lib=None, name: str = ""):
         if track.kind == "synth":
             preset = track.preset
             if preset is None:
+                # La graine de l'écoute (:func:`listen_sounds`).
                 _opts, preset = _sound_for(project.style, track.part,
-                                           track.uid)
+                                           int(project.style.seed)
+                                           + track.uid)
             built = songwriter.synth_track(preset, arp=None)
         elif track.kind == "kit":
             names = sorted({n for c in track.clips if c.pattern is not None
@@ -3802,7 +4338,20 @@ def load_draft(data: bytes) -> tuple[Project, dict]:
         raise ValueError(tr("brouillon d'une autre version"))
     project = payload["project"]
     bare = "mix" not in getattr(project, "__dict__", {})
+    mix = getattr(project, "__dict__", {}).get("mix")
+    # Une console d'avant le chantier 4 : ses tranches réglaient le studio
+    # de l'ordinateur, et ne savaient rien de la machine.
+    studio = mix is not None and any(
+        "deluge" not in getattr(strip, "__dict__", {})
+        for strip in getattr(mix, "strips", {}).values()) \
+        or (mix is not None and "song" not in getattr(mix, "__dict__", {}))
     _fill_defaults(project)
+    _convert_master(project.mix.master)
+    meta = dict(payload.get("meta") or {})
+    if studio:
+        note = _convert_mix(project.mix)
+        if note:
+            meta["converted"] = note
     if bare and project.tracks \
             and all(track.existing is None for track in project.tracks):
         # Un brouillon d'avant le chantier 2, composé ici : il se rouvre au
@@ -3810,7 +4359,95 @@ def load_draft(data: bytes) -> tuple[Project, dict]:
         # il sonne comme la machine le joue.
         project.mix = starting_mix()
     _adopt_origin(project)
-    return project, dict(payload.get("meta") or {})
+    return project, meta
+
+
+#: Les réglages de la sortie d'avant la partie D, à même le master.
+_OLD_OUTPUT = ("tone", "glue", "width", "drive", "ceiling")
+
+
+def _convert_master(master) -> None:
+    """La sortie d'un brouillon d'avant la partie D — ton, colle, largeur,
+    niveau poussé, plafond, à même le master (lus dans ``__dict__`` : la
+    classe ne les a plus) — passe dans le master du fichier. Le ton devient
+    la bascule de son égaliseur (:meth:`.mixer.AudioMaster.tilted` : les
+    deux plateaux de la bascule d'avant, exactement) ; le son ne change
+    pas, rien n'est à dire."""
+    old = getattr(master, "__dict__", {})
+    if not any(name in old for name in _OLD_OUTPUT):
+        return
+    audio = master.audio
+    tone = float(old.pop("tone", 0.0) or 0.0)
+    if tone:
+        audio = audio.tilted(tone)
+    for name in _OLD_OUTPUT[1:]:
+        if name in old:
+            setattr(audio, name, float(old.pop(name)))
+    master.audio = audio
+
+
+def _convert_mix(mix) -> str:
+    """Convertit une console d'avant le chantier 4 : niveaux et places à
+    l'identique ; passe-haut, grave, aigu, compression, pompe et envois au
+    plus proche réglage de la machine ; le médium et les deux retours de
+    l'ordinateur s'en vont. Rend ce qu'il faut en dire une fois — rien
+    quand il n'y avait rien à convertir."""
+    from . import mixer
+    from .guide import mixing as guide_mixing
+
+    converted = dropped = False
+
+    def cran(value: float, low: int, high: int) -> int:
+        return max(low, min(high, int(round(value))))
+
+    def old(strip, name: str) -> float:
+        """Un champ du studio d'avant, tel que le brouillon le porte."""
+        try:
+            return float(strip.__dict__.pop(name, 0.0) or 0.0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    for strip in mix.strips.values():
+        machine = strip.deluge
+        low_cut = old(strip, "low_cut")
+        if low_cut > 0:
+            machine.hpf = guide_mixing.hpf_level(low_cut)
+        for name, key in (("low", "bass"), ("high", "treble")):
+            db = old(strip, name)
+            if abs(db) > 0.05:
+                # La loi de l'égaliseur du Deluge : 40·log10(1 + c/25) dB.
+                setattr(machine, key, cran(
+                    25.0 * (10.0 ** (db / 40.0) - 1.0), -25, 25))
+        comp = old(strip, "comp")
+        if comp > 0:
+            machine.comp = cran(40.0 * comp, 1, 50)
+        duck = old(strip, "duck")
+        if duck > 0:
+            depth = mixer.DUCK_DB * min(1.0, duck)
+            machine.duck = min(range(1, 51), key=lambda k: abs(
+                guide_mixing.pump_cut_db(k) - depth))
+        reverb = old(strip, "reverb")
+        if reverb > 0:
+            machine.reverb = cran(80.0 * reverb, 1, 50)
+        echo = old(strip, "echo")
+        if echo > 0:
+            machine.echo = cran(48.0 * echo, 1, 50)
+        if not machine.neutral():
+            converted = True
+        if abs(old(strip, "mid")) > 0.05:
+            dropped = True
+        old(strip, "mid_freq")
+    # Les deux retours de l'ordinateur s'en vont ; un réglé, c'est dit.
+    space = mix.__dict__.pop("space", None)
+    if space is not None and space != mixer.Space():
+        dropped = True
+    if not (converted or dropped):
+        return ""
+    return tr("Ce brouillon date d'avant que la console règle le Deluge : "
+              "son passe-haut, son égaliseur, sa compression, sa pompe et "
+              "ses envois ont été convertis au plus proche réglage de la "
+              "machine ; le médium et les deux retours de l'ordinateur sont "
+              "partis.")
 
 
 def _fill_defaults(root) -> None:

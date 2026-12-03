@@ -1376,8 +1376,9 @@ def _boucle(libelles: list[str]) -> QImage:
 
 
 def _console(libelles: list[str]) -> QImage:
-    """La console de l'étape Mixer : le spectre, une tranche par piste, les
-    deux retours, la sortie — et le guide, ses cinq points en tête."""
+    """La console de l'étape Mixer : le spectre, une tranche par piste — son
+    envoi vers la réverbération du Deluge —, la sortie, et le guide, ses
+    cinq points en tête."""
     largeur, hauteur = 1000.0, 356.0
     parties = (PAD_GREEN, PAD_BLUE, PAD_PURPLE, PAD_ORANGE)
     with _Toile(largeur, hauteur) as (p, _t):
@@ -1385,7 +1386,7 @@ def _console(libelles: list[str]) -> QImage:
         _boite(p, ecran, CARTOUCHE, rayon=12)
         spectre = QRectF(ecran.left() + 12, ecran.top() + 12, 138,
                          ecran.height() - 24)
-        console = QRectF(spectre.right() + 8, spectre.top(), 250,
+        console = QRectF(spectre.right() + 8, spectre.top(), 200,
                          spectre.height())
         guide = QRectF(console.right() + 8, spectre.top(),
                        ecran.right() - 12 - console.right() - 8,
@@ -1425,9 +1426,9 @@ def _console(libelles: list[str]) -> QImage:
 
         def tranche(x: float, couleur: str, niveau: float,
                     piste: bool = True) -> QRectF:
-            """Une tranche : son nom, ses deux boutons, son curseur et ses
-            vumètres, M et S — un retour ou la sortie n'ont que le curseur
-            et un vumètre."""
+            """Une tranche : son nom, ses deux boutons — la place, l'envoi —,
+            son curseur et ses vumètres, M et S — la sortie n'a que le
+            curseur et un vumètre."""
             haut = console.top() + 10
             art.paint_pad(p, QRectF(x, haut, 27, 12), couleur, glow=0.0,
                           radius=3, sheen=False)
@@ -1467,10 +1468,7 @@ def _console(libelles: list[str]) -> QImage:
         pistes = [tranche(gauche + rang * 31, couleur, niveau)
                   for rang, (couleur, niveau) in enumerate(
                       zip(parties, (0.74, 0.62, 0.48, 0.58)))]
-        retours = [tranche(gauche + 132 + rang * 31, couleur, 0.5,
-                           piste=False)
-                   for rang, couleur in enumerate((PAD_CYAN, PAD_MAGENTA))]
-        sortie = tranche(gauche + 204, GOLD, 0.66, piste=False)
+        sortie = tranche(gauche + 154, GOLD, 0.66, piste=False)
 
         # Le guide : son orbe, ses cinq points — réglé, à voir, pas encore
         # mesuré —, puis la carte du point à voir.
@@ -1523,7 +1521,8 @@ def _console(libelles: list[str]) -> QImage:
         reperes = (
             (spectre.right() - 6, spectre.top() + 6),
             (pistes[1].center().x(), pistes[1].center().y() + 26),
-            (retours[0].right() + 2, retours[0].center().y() + 26),
+            # L'envoi : le second bouton de la dernière piste.
+            (pistes[3].left() + 39, pistes[3].top() + 25),
             (sortie.center().x() - 2, sortie.center().y() + 26),
             (guide.right() - 6, guide.top() + 6))
         for rang, (x, y) in enumerate(reperes):

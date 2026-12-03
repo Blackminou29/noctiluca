@@ -3,8 +3,12 @@
 
 Les morceaux sont la seule chose qu'on ne peut pas refaire : un preset se
 regénère, un échantillon se retélécharge, mais un morceau est du travail. La
-page est donc **entièrement en lecture seule** — rien ici n'écrit dans un
-fichier de morceau, conformément au choix pris dans
+page ne réécrit donc un morceau que d'une façon : [Volume par lots…] (niveau
+avancé, depuis le 3 décembre 2026, à sa demande), qui remplace ses seuls
+volumes de piste dans le texte du fichier, après la preuve qu'aucun autre
+octet ne change, l'original gardé hors de la carte
+(:mod:`delugeapp.core.batch`). Rien d'autre ici n'écrit dans un fichier de
+morceau, conformément au choix pris dans
 :class:`delugeapp.core.model.Song`.
 
 Elle répond à deux questions pratiques : « qu'y a-t-il dans ce morceau » et
@@ -131,7 +135,7 @@ class SongsPage(Page):
         actions.addWidget(self._open_button)
 
         # Écouter avant d'ouvrir : le même calcul que l'atelier, sur
-        # l'ordinateur, la page restant en lecture seule.
+        # l'ordinateur, sans rien écrire.
         self._listen_song_button = tool_button(
             tr("Écouter le morceau"), "play",
             tr("Calculer le morceau entier sur l'ordinateur, sur son "
@@ -163,6 +167,17 @@ class SongsPage(Page):
                                     tr("Enregistrer une fiche du morceau")))
         report.clicked.connect(self.guard(self._export_report))
         actions.addWidget(report)
+
+        # Le seul geste de la page qui réécrit un morceau — en place, ses
+        # volumes de piste seuls (3 décembre 2026, à sa demande).
+        self._batch_button = avance(tool_button(
+            tr("Volume par lots…"), "levels",
+            tr("Écrit sur la carte, après un aperçu : règle d'un coup le "
+               "volume des pistes de synthé et de kit des morceaux que la "
+               "liste montre — ou des lignes choisies —, en place : seul le "
+               "volume change dans chaque morceau")))
+        self._batch_button.clicked.connect(self.guard(self._batch_volume))
+        actions.addWidget(self._batch_button)
 
         reveal = tool_button(tr("Dans l'explorateur"), "folder")
         reveal.clicked.connect(self.guard(self._reveal))
@@ -309,6 +324,16 @@ class SongsPage(Page):
             (tr("Mesures"), get("bars"), 75, right,
              lambda v: f"{v:.0f}" if v else "—"),
         ]
+
+    # -- volume par lots ---------------------------------------------------- #
+
+    def _batch_volume(self) -> None:
+        """[Volume par lots…] : le volume des pistes de synthé et de kit des
+        morceaux affichés, ou choisis — en place. Le morceau ouvert à droite
+        est relu ensuite."""
+        from ..batchrun import open_batch
+
+        open_batch(self, "song", done=self._on_selected)
 
     # -- chargement --------------------------------------------------------- #
 

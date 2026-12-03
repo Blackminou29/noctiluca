@@ -147,6 +147,14 @@ class SynthsPage(Page):
         duplicate.clicked.connect(self.guard(self._duplicate))
         actions.addWidget(duplicate)
 
+        self._batch_button = avance(tool_button(
+            tr("Volume par lots…"), "levels",
+            tr("Écrit sur la carte, après un aperçu : règle d'un coup le "
+               "volume des presets que la liste montre — ou des lignes "
+               "choisies — du même écart, ou au même cran")))
+        self._batch_button.clicked.connect(self.guard(self._batch_volume))
+        actions.addWidget(self._batch_button)
+
         row = QHBoxLayout()
         row.setSpacing(6)
         self._search = SearchBar(tr("Rechercher un preset…"))
@@ -662,6 +670,16 @@ class SynthsPage(Page):
         _index_written(self, [target])
         self.say(tr("Copie créée : %s") % target.name)
         self._refresh()
+
+    # -- volume par lots ---------------------------------------------------- #
+
+    def _batch_volume(self) -> None:
+        """[Volume par lots…] : le volume des presets affichés, ou choisis.
+        Le preset ouvert à droite est relu ensuite : l'écouter joue le
+        nouveau volume."""
+        from ..batchrun import open_batch
+
+        open_batch(self, "synth", done=self._on_selected)
 
     # -- rafraîchissement --------------------------------------------------- #
 

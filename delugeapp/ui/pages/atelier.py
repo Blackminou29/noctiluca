@@ -42,6 +42,8 @@ jouer. Tout rendu audio part dans un fil.
 from __future__ import annotations
 
 import copy
+import dataclasses
+import functools
 import json
 import logging
 import math
@@ -50,6 +52,7 @@ import random
 import time
 from pathlib import Path
 
+import numpy as np
 from PyQt6.QtCore import QEvent, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QIcon, QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
@@ -77,8 +80,9 @@ from PyQt6.QtWidgets import (
 )
 
 from ...core import (atelier, atelierstore, automation, conditions,
-                     genres as genres_mod, guide as guide_mod, mixanalysis,
-                     mixer, rhythm, theory, variation)
+                     genres as genres_mod, guide as guide_mod, loudness,
+                     mastering as mastering_core, mixanalysis, mixdsp, mixer,
+                     rhythm, songmaster, theory, variation)
 from ...i18n import (N_, counted, decimal, language, plural, tr,
                      untranslated)
 from ..theme import (GREY_LIGHT, PAD, PAD_CYAN, PAD_GREEN, PAD_MINT,
@@ -87,9 +91,12 @@ from ..widgets.atelierviews import ClipView, SectionMatrix, part_color
 from ..widgets.common import (Card, EmptyState, GrilleAdaptative,
                               RangeeSouple, SectionTitle, hint_in_list,
                               pad_dot)
-from ..widgets.console import (ConsoleStrip, LoudnessMeter, MasterPane,
-                               MixSpectrum, OutputStrip, ReturnStrip,
+from ..widgets.console import (ConsoleStrip, DelugeMasterPane,
+                               LoudnessMeter, MixSpectrum, OutputStrip,
                                StripPane)
+from ..widgets.mastering import (MODULE_TITLES, AudioMasterPane,
+                                 CorrelationMeter, GainReduction,
+                                 LevelTimeline)
 from ..widgets.piano import PianoKeys
 from ..widgets.studio import GuidePanel, SongBar, StageRibbon, Zone
 from .base import Page, _sans_accents, avance, tool_button
@@ -158,29 +165,54 @@ MIX_BOTH_OVER = 400
 #: tranches.
 MIX_PANE_MAX = 460
 
-#: Les gestes de la console, pour [Défaire] : ce que règle chaque champ d'une
-#: tranche (:class:`mixer.Strip`), des retours (:class:`mixer.Space`), et la
-#: marge de la sortie.
+#: Les gestes de la console, pour [Défaire] : ce que règle chaque bouton
+#: d'une tranche — sa place, et les réglages de la machine
+#: (:class:`mixer.DelugeStrip`) —, la marge de la sortie, et le master du
+#: Deluge (:class:`mixer.DelugeMaster`, clés ``song_…``).
 MIX_GESTURES: dict[str, str] = {
     "gain": N_("niveau de la piste"), "pan": N_("place de la piste"),
-    "low_cut": N_("passe-haut"), "low": N_("égaliseur"),
-    "mid": N_("égaliseur"), "mid_freq": N_("égaliseur"),
-    "high": N_("égaliseur"), "comp": N_("compression"), "duck": N_("pompe"),
+    "hpf": N_("passe-haut"), "bass": N_("égaliseur"),
+    "treble": N_("égaliseur"), "bass_freq": N_("égaliseur"),
+    "treble_freq": N_("égaliseur"), "comp": N_("compression"),
+    "comp_ratio": N_("compression"), "comp_attack": N_("compression"),
+    "comp_release": N_("compression"), "duck": N_("pompe"),
     "reverb": N_("envoi vers la réverbération"),
-    "echo": N_("envoi vers l'écho"),
-    "reverb_level": N_("niveau de la réverbération"),
-    "echo_level": N_("niveau de l'écho"),
-    "reverb_size": N_("réverbération"), "reverb_tone": N_("réverbération"),
-    "echo_time": N_("écho"), "echo_feedback": N_("écho"),
+    "echo": N_("écho"), "echo_time": N_("écho"),
+    "song_comp": N_("colle du Deluge"),
+    "song_comp_ratio": N_("colle du Deluge"),
+    "song_comp_attack": N_("colle du Deluge"),
+    "song_comp_release": N_("colle du Deluge"),
+    "song_comp_hpf": N_("colle du Deluge"),
+    "song_comp_blend": N_("colle du Deluge"),
+    "song_room": N_("réverbération du Deluge"),
+    "song_damping": N_("réverbération du Deluge"),
+    "song_width": N_("réverbération du Deluge"),
     "master": N_("marge de la sortie"),
     "target": N_("destination du morceau"),
-    "machine": N_("couleur de la sortie"), "tone": N_("ton de la sortie"),
-    "glue": N_("colle de la sortie"), "width": N_("largeur de la sortie"),
-    "drive": N_("niveau de la sortie"),
+    "machine": N_("couleur de la sortie"),
     "reference": N_("morceau de référence"),
     # Une proposition du guide gardée : des réglages de console, d'un geste.
     "guide": N_("proposition de mixage"),
+    # Le master du fichier (partie D) : toute la chaîne proposée, ou la
+    # proposition d'un module.
+    "propose": N_("mastering proposé"),
+    "audio_module": N_("proposition de l'assistant"),
 }
+#: Le nom d'un geste sur chaque module du master du fichier ; ses champs
+#: font les clés ``audio_…`` de :data:`MIX_GESTURES`.
+_AUDIO_GESTURES = {"clean": N_("nettoyage du fichier"),
+                   "eq": N_("égaliseur du fichier"),
+                   "dyn": N_("dynamique du fichier"),
+                   "warmth": N_("chaleur du fichier"),
+                   "width": N_("largeur du fichier"),
+                   "level": N_("niveau du fichier")}
+MIX_GESTURES.update(("audio_" + field, _AUDIO_GESTURES[module])
+                    for module, fields in mixer.MODULES.items()
+                    for field in fields)
+#: Le nom d'une proposition de [Proposer un mastering], selon sa force.
+_STRENGTH_NAMES = {"leger": N_("Proposition légère"),
+                   "equilibre": N_("Proposition équilibrée"),
+                   "appuye": N_("Proposition appuyée")}
 #: Les réglages de la sortie qui ne changent rien au son : les toucher ne
 #: périme pas la mesure du morceau.
 MIX_SILENT = ("target", "reference")
@@ -211,16 +243,10 @@ MASTER_TARGETS: tuple[tuple[str, str, str], ...] = (
      N_("Aucune cible : le niveau du morceau se lit, sans verdict")),
 )
 
-#: Ce que le volet Tranche dit d'un retour dont on a cliqué le nom.
-RETURN_HINTS: dict[str, str] = {
-    "reverb": N_("Un seul espace pour tout le morceau : chaque piste y "
-                 "envoie ce que règle son bouton Réverb., et le curseur de "
-                 "cette tranche dose ce qui en revient. C'est la "
-                 "réverbération de l'ordinateur, en plus de celle des sons."),
-    "echo": N_("Des répétitions calées sur le tempo : chaque piste y envoie "
-               "ce que règle son bouton Écho, au volet Tranche, et le "
-               "curseur de cette tranche dose ce qui en revient."),
-}
+#: Les réglages du master du Deluge qui changent les pistes elles-mêmes —
+#: la réverbération du morceau est dans leur calcul — ; les autres, le
+#: compresseur maître, le moteur les prend en jouant.
+SONG_RECOMPUTE = ("room", "damping", "width")
 
 
 def stage_of(view: int) -> int:
@@ -422,6 +448,10 @@ class AtelierPage(Page):
         #: l'autre : un geste ne refait que ce qu'il change
         #: (:func:`render.render_parts`).
         self._render_cache: dict = {}
+        #: Ce qui joue vient-il de la copie du projet qu'une proposition du
+        #: guide qui règle la machine fait entendre ? Elle se rend dans le
+        #: même cache, à part (:class:`atelier.CacheView`).
+        self._preview_rendered = False
         self._section = 0
         self._variants: list = []
         self._genre = "techno"
@@ -529,16 +559,16 @@ class AtelierPage(Page):
         #: commande la pompe ; ``_heard_rule`` : ce qui s'entend, muettes et
         #: solo comptés, redemandé à chaque geste.
         self._engine: mixer.Engine | None = None
+        #: L'éditeur de clip — le rouleau en grand, dans une fenêtre à part
+        #: (:mod:`..clipeditor`) ; ``None`` tant qu'on ne l'a pas ouvert.
+        self._clip_editor = None
         self._live = False
         self._live_refused = False
         self._live_source: int | None = None
         self._heard_rule = None
-        #: La console : le retour dont le volet Tranche montre les réglages
-        #: (« reverb », « echo » — vide : il montre la piste choisie) ; la
-        #: piste que le volet montrait ; un curseur ou un bouton que la
-        #: souris tient — tout ce qu'elle en fait jusqu'à le lâcher n'est
-        #: qu'un geste.
-        self._chosen_return = ""
+        #: La console : la piste que le volet Tranche montrait ; un curseur
+        #: ou un bouton que la souris tient — tout ce qu'elle en fait
+        #: jusqu'à le lâcher n'est qu'un geste.
         self._shown_uid: int | None = None
         self._mix_held = False
         #: Le volet demandé (0 le spectre, 1 la tranche) ; et si la console
@@ -591,6 +621,36 @@ class AtelierPage(Page):
         #: moteur le joue à la place de celui du projet — jusqu'à « Tel
         #: quel », un geste de console, une autre écoute, ou l'arrêt.
         self._preview_mix: mixer.Mix | None = None
+        #: Ce qu'on entend (partie D) : ``"fichier"`` — la chaîne du master
+        #: du fichier, ce que sera l'export — ou ``"deluge"`` — la sortie de
+        #: la machine, ce que jouera le morceau écrit. Un état de la page,
+        #: pas du projet.
+        self._listen_mode = "fichier"
+        #: L'écoute de contrôle — ``"mono"``, ``"phone"`` — ou rien.
+        self._check: str | None = None
+        #: Ce que l'assistant dit de chaque module, d'après la mesure.
+        self._module_advice: dict | None = None
+        #: La chaîne que l'assistant propose, qu'on écoute avant de la
+        #: garder ; d'où elle vient — ``"propose"`` ou un module —, les
+        #: réglages qu'elle pose (tous pour [Proposer un mastering], ceux du
+        #: module sinon : le reste de la chaîne reste celui du projet), sa
+        #: force, et son niveau intégré, mesuré à part pour l'écoute à niveau
+        #: égal — ``None`` tant qu'il n'est pas mesuré avec la mesure
+        #: d'aujourd'hui.
+        self._candidate: mixer.AudioMaster | None = None
+        self._candidate_from = ""
+        self._candidate_fields: tuple[str, ...] = ()
+        self._candidate_strength = "equilibre"
+        self._candidate_level: float | None = None
+        self._candidate_serial = 0
+        self._candidate_worker = None
+        #: La copie du projet qu'on fait entendre avec la proposition : on
+        #: l'écoute tant que le moteur la joue (:attr:`_hearing_candidate`).
+        self._candidate_twin: mixer.Mix | None = None
+        #: La force de [Proposer un mastering].
+        self._strength = "equilibre"
+        #: Une proposition demandée avant la mesure : elle la suit.
+        self._propose_pending = False
         #: Où commence, dans le morceau, ce qu'on écoute — en secondes.
         self._heard_start = 0.0
         self._play_timer = QTimer(self)
@@ -648,6 +708,10 @@ class AtelierPage(Page):
             raccourci.setContext(
                 Qt.ShortcutContext.WidgetWithChildrenShortcut)
             raccourci.activated.connect(self.guard(geste))
+        # F11 : le clip en grand — tant que l'atelier est la page montrée.
+        agrandir = QShortcut(QKeySequence(Qt.Key.Key_F11), self)
+        agrandir.setContext(Qt.ShortcutContext.WindowShortcut)
+        agrandir.activated.connect(self.guard(self._open_clip_editor))
         outer.addWidget(barre)
 
         # Les six étapes : un clic demande, la page montre.
@@ -799,6 +863,31 @@ class AtelierPage(Page):
         self._whole_button = tool_button(tr("Morceau entier"), "play")
         self._whole_button.clicked.connect(self.guard(self._listen_whole))
         zone.header().addWidget(self._whole_button)
+        # Ce qu'on entend, aux étapes Mixer, Masteriser et Sortir : la
+        # sortie de la machine ou le fichier.
+        self._listen_bar = QWidget()
+        bar = QHBoxLayout(self._listen_bar)
+        bar.setContentsMargins(0, 0, 0, 0)
+        bar.setSpacing(4)
+        label = QLabel(tr("À l'écoute :"))
+        label.setProperty("role", "hint")
+        bar.addWidget(label)
+        #: L'interrupteur d'écoute, par mode.
+        self._listen_buttons = {
+            "deluge": tool_button(tr("Deluge"), ""),
+            "fichier": tool_button(tr("Fichier"), "")}
+        self._listen_buttons["deluge"].setToolTip(tr(
+            "Écouter la sortie du Deluge : ce que jouera le morceau écrit "
+            "sur la carte, sans le master du fichier"))
+        self._listen_buttons["fichier"].setToolTip(tr(
+            "Écouter le fichier : ce que sera l'export, avec le master du "
+            "fichier"))
+        for mode, button in self._listen_buttons.items():
+            button.setCheckable(True)
+            button.clicked.connect(self.guard(
+                lambda _c=False, m=mode: self._set_listen(m)))
+            bar.addWidget(button)
+        zone.header().addWidget(self._listen_bar)
         # Les deux volets de l'étape Développer : les notes de la piste
         # choisie, et son son.
         self._notes_tab = tool_button(tr("Notes"), "")
@@ -1368,6 +1457,11 @@ class AtelierPage(Page):
         self._live_button.setCheckable(True)
         self._live_button.clicked.connect(self.guard(self._toggle_live))
         line.addWidget(self._live_button)
+        # Le rouleau en grand, dans une fenêtre à part.
+        self._expand_button = tool_button(tr("Agrandir"), "expand")
+        self._expand_button.clicked.connect(
+            self.guard(self._open_clip_editor))
+        line.addWidget(self._expand_button)
         clips.body().addLayout(line)
 
         # Le pinceau des conditions : un clic gauche pose une probabilité,
@@ -1388,11 +1482,7 @@ class AtelierPage(Page):
         clips.body().addWidget(self._brush_tools)
 
         self._clip_view = ClipView()
-        self._clip_view.hitToggled.connect(self.guard(self._hit_toggled))
-        self._clip_view.noteToggled.connect(self.guard(self._note_toggled))
-        self._clip_view.noteDrawn.connect(self.guard(self._note_drawn))
-        self._clip_view.hitAccented.connect(self.guard(self._hit_accented))
-        self._clip_view.noteAccented.connect(self.guard(self._note_accented))
+        self._wire_clip_view(self._clip_view)
         clips.body().addWidget(self._clip_view, 1)
         self._clip_info = QLabel("")
         self._clip_info.setProperty("role", "subtitle")
@@ -1677,11 +1767,11 @@ class AtelierPage(Page):
         column.setSpacing(PAD)
 
         finished = Card(tr("Le fichier fini"))
-        hint = QLabel(tr("Le morceau mixé et masterisé, tel que vous "
-                         "l'entendez ici, dans un fichier audio hors de la "
-                         "carte : de quoi l'écouter partout, l'envoyer, le "
-                         "publier. Son plan dit sa durée et son niveau avant "
-                         "d'écrire."))
+        hint = QLabel(tr("Le morceau mixé et masterisé, tel que l'écoute "
+                         "« Fichier » le fait entendre, dans un fichier audio "
+                         "hors de la carte : de quoi l'écouter partout, "
+                         "l'envoyer, le publier. Son plan dit sa durée et son "
+                         "niveau avant d'écrire."))
         hint.setProperty("role", "subtitle")
         hint.setWordWrap(True)
         finished.body().addWidget(hint)
@@ -1827,14 +1917,6 @@ class AtelierPage(Page):
         self._mix_empty.setMinimumWidth(160)
         self._mix_row.addWidget(self._mix_empty)
         self._mix_row.addStretch(1)
-        #: Les deux retours, et la sortie.
-        self._return_strips: dict[str, ReturnStrip] = {
-            "reverb": ReturnStrip("reverb", tr("Réverb."), PAD_CYAN),
-            "echo": ReturnStrip("echo", tr("Écho"), PAD_MINT)}
-        for retour in self._return_strips.values():
-            retour.levelChanged.connect(self.guard(self._return_level))
-            retour.selected.connect(self.guard(self._return_chosen))
-            self._mix_row.addWidget(retour)
         # Défilante : douze pistes ne tiennent pas dans la fenêtre — et,
         # dans une fenêtre très basse, une tranche se fait défiler plutôt
         # que de perdre ses touches sous le bord.
@@ -1846,16 +1928,18 @@ class AtelierPage(Page):
         self._output_strip = OutputStrip()
         self._output_strip.gainChanged.connect(self.guard(self._master_gain))
         row.addWidget(self._output_strip)
-        for tranche in (*self._return_strips.values(), self._output_strip):
-            tranche.fader.pressed.connect(self._mix_press)
-            tranche.fader.released.connect(self._mix_release)
+        self._output_strip.fader.pressed.connect(self._mix_press)
+        self._output_strip.fader.released.connect(self._mix_release)
         self._show_mix_pane(0)
         return host
 
     def _build_master_step(self) -> QWidget:
-        """Masteriser : la destination du morceau, son niveau mesuré contre
-        la cible, l'équilibre de son spectre, et la sortie — sa couleur, son
-        ton, sa colle, sa largeur, son niveau."""
+        """Masteriser : la destination du morceau, puis deux volets — « Sur
+        le Deluge », ce que la machine porte, qui part avec le morceau ; et
+        « Fichier audio », le master du fichier : son niveau, son équilibre
+        contre sa cible, le niveau de chaque section, ce que retient chaque
+        étage, la corrélation, [Proposer un mastering] et ses six
+        modules. Le volet qu'on regarde règle ce qu'on entend."""
         host = QWidget()
         column = QVBoxLayout(host)
         column.setContentsMargins(0, 0, 0, 0)
@@ -1895,6 +1979,97 @@ class AtelierPage(Page):
         line.addWidget(self._reference_clear_button)
         column.addLayout(line)
 
+        # Les deux masterings : deux volets, et la phrase qui dit ce qu'on
+        # y règle.
+        volets = RangeeSouple()
+        #: Les deux volets, par mode d'écoute.
+        self._master_volets = {
+            "deluge": tool_button(tr("Sur le Deluge"), ""),
+            "fichier": tool_button(tr("Fichier audio"), "")}
+        self._master_volets["deluge"].setToolTip(tr(
+            "Ce que la machine porte pour le morceau entier — son compresseur "
+            "maître, sa réverbération, la marge : ils partent avec le "
+            "morceau écrit ; on entend alors la sortie du Deluge"))
+        self._master_volets["fichier"].setToolTip(tr(
+            "Le master du fichier — nettoyer, égaliser, la dynamique, la "
+            "chaleur, la largeur, le niveau : il n'est que dans le fichier "
+            "exporté ; on entend alors le fichier"))
+        for mode, button in self._master_volets.items():
+            button.setCheckable(True)
+            button.clicked.connect(self.guard(
+                lambda _c=False, m=mode: self._set_listen(m)))
+            volets.addWidget(button)
+        self._volet_phrase = QLabel("")
+        self._volet_phrase.setProperty("role", "hint")
+        volets.addWidget(self._volet_phrase)
+        #: Les écoutes de contrôle (mode avancé) : dans cette rangée, qui
+        #: passe à la ligne — dans l'en-tête du plan de travail, elles
+        #: écrasaient ses boutons à 980 px.
+        self._check_buttons = {
+            "mono": tool_button(tr("Mono"), ""),
+            "phone": tool_button(tr("Petit haut-parleur"), "")}
+        self._check_buttons["mono"].setToolTip(tr(
+            "Écouter en mono : ce qui s'annule entre la gauche et la droite "
+            "s'entend — pour l'oreille seule, rien n'en passe dans le "
+            "morceau ni dans le fichier"))
+        self._check_buttons["phone"].setToolTip(tr(
+            "Écouter comme sur un téléphone : en mono, rien sous 150 Hz ni "
+            "au-dessus de 6 kHz — pour l'oreille seule, rien n'en passe "
+            "dans le morceau ni dans le fichier"))
+        for check, button in self._check_buttons.items():
+            button.setCheckable(True)
+            button.clicked.connect(self.guard(
+                lambda _c=False, c=check: self._set_check(c)))
+            volets.addWidget(button)
+        column.addLayout(volets)
+
+        self._master_stack = QStackedWidget()
+        self._master_stack.addWidget(self._build_deluge_volet())
+        self._master_stack.addWidget(self._build_file_volet())
+        column.addWidget(self._master_stack, 1)
+        # Défilante : dans une fenêtre basse, l'étape se fait défiler plutôt
+        # que de perdre ses boutons sous le bord.
+        self._master_scroll = QScrollArea()
+        self._master_scroll.setWidgetResizable(True)
+        self._master_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        self._master_scroll.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._master_scroll.setWidget(host)
+        return self._master_scroll
+
+    def _build_deluge_volet(self) -> QWidget:
+        """« Sur le Deluge » : la crête de la sortie de la machine sur le
+        morceau entier, et ce qu'elle porte pour lui."""
+        host = QWidget()
+        column = QVBoxLayout(host)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(6)
+        column.addWidget(SectionTitle(tr("Sur le Deluge"), color=self.color))
+        self._machine_peak_label = QLabel("")
+        self._machine_peak_label.setWordWrap(True)
+        self._machine_peak_label.setProperty("role", "hint")
+        column.addWidget(self._machine_peak_label)
+        self._deluge_master_pane = DelugeMasterPane()
+        self._deluge_master_pane.setToolTip(tr(
+            "Le compresseur maître et la réverbération du morceau, tels que "
+            "la machine les jouera : ils s'écrivent dans le morceau quand "
+            "vous reportez le mixage"))
+        self._deluge_master_pane.changed.connect(
+            self.guard(self._song_master_set))
+        self._deluge_master_pane.pressed.connect(self._mix_press)
+        self._deluge_master_pane.released.connect(self._mix_release)
+        #: Les boutons du master du Deluge, par réglage.
+        self._deluge_master_knobs = self._deluge_master_pane.knobs
+        column.addWidget(self._deluge_master_pane)
+        column.addStretch(1)
+        return host
+
+    def _build_file_volet(self) -> QWidget:
+        """« Fichier audio » : ce qu'on mesure du fichier, et son master."""
+        host = QWidget()
+        column = QVBoxLayout(host)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(8)
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(12)
@@ -1912,53 +2087,152 @@ class AtelierPage(Page):
         self._balance.set_empty_text(tr(
             "Le spectre du morceau vient avec sa mesure"))
         self._balance.setToolTip(tr(
-            "L'équilibre du morceau entier, du grave à l'aigu ; en gris, "
-            "celui du morceau de référence, ramené au même niveau"))
+            "L'équilibre du morceau entier, du grave à l'aigu ; en pointillé, "
+            "la pente d'un morceau équilibré — ou de la référence — et, en "
+            "gris, sa tolérance ; en doré, la courbe de l'égaliseur du "
+            "fichier ; en gris clair, le morceau de référence, ramené au "
+            "même niveau"))
         balance_column.addWidget(self._balance, 1)
         row.addLayout(balance_column, 1)
-        side = QVBoxLayout()
-        side.setSpacing(6)
-        # « Master », comme la tranche de la console : « Sortie » est le
-        # nom d'une section du morceau.
-        side.addWidget(SectionTitle(tr("Master"), color=self.color))
-        self._master_pane = MasterPane()
+        column.addLayout(row)
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(12)
+        time_column = QVBoxLayout()
+        time_column.setSpacing(4)
+        time_column.addWidget(SectionTitle(tr("Dans le temps"),
+                                           color=self.color))
+        self._sections_view = LevelTimeline()
+        time_column.addWidget(self._sections_view, 1)
+        row.addLayout(time_column, 1)
+        stage_column = QVBoxLayout()
+        stage_column.setSpacing(4)
+        stage_column.addWidget(SectionTitle(tr("Ce que retient chaque étage"),
+                                            color=self.color))
+        self._reduction = GainReduction()
+        stage_column.addWidget(self._reduction)
+        self._correlation = CorrelationMeter()
+        stage_column.addWidget(self._correlation)
+        row.addLayout(stage_column)
+        column.addLayout(row)
+
+        # « Master », comme la tranche de la console : « Sortie » est le nom
+        # d'une section du morceau.
+        column.addWidget(SectionTitle(tr("Master du fichier"),
+                                      color=self.color))
+        line = RangeeSouple()
+        self._propose_button = tool_button(tr("Proposer un mastering"),
+                                           "wand", primary=True)
+        self._propose_button.setToolTip(tr(
+            "Remplit toute la chaîne du fichier d'après la mesure du morceau, "
+            "sa destination et sa référence : une proposition, qui s'écoute "
+            "avant de se garder"))
+        self._propose_button.clicked.connect(self.guard(self._propose))
+        line.addWidget(self._propose_button)
+        #: Les trois forces d'une proposition.
+        self._strength_buttons = {}
+        for key, name, tip in (
+                ("leger", N_("Léger"), N_(
+                    "Une proposition légère : chaque correction à moitié, ni "
+                    "colle ni chaleur")),
+                ("equilibre", N_("Équilibré"), N_(
+                    "Une proposition équilibrée : chaque correction entière, "
+                    "un peu de colle")),
+                ("appuye", N_("Appuyé"), N_(
+                    "Une proposition appuyée : des corrections plus fortes, "
+                    "plus de colle, un peu de chaleur"))):
+            button = tool_button(tr(name), "")
+            button.setCheckable(True)
+            button.setToolTip(tr(tip))
+            button.clicked.connect(self.guard(
+                lambda _c=False, k=key: self._set_strength(k)))
+            line.addWidget(button)
+            self._strength_buttons[key] = button
+        column.addLayout(line)
+        # La proposition qu'on écoute : avec elle, ou tel quel — à niveau
+        # égal —, puis la garder ou la laisser.
+        self._candidate_bar = QWidget()
+        bar = RangeeSouple(self._candidate_bar)
+        self._candidate_label = QLabel("")
+        self._candidate_label.setProperty("role", "hint")
+        bar.addWidget(self._candidate_label)
+        self._with_button = tool_button(tr("Avec"), "play")
+        self._with_button.setToolTip(tr(
+            "Écouter le morceau avec la proposition — sur une copie, rien "
+            "n'est changé"))
+        self._as_is_button = tool_button(tr("Tel quel"), "play")
+        self._as_is_button.setToolTip(tr(
+            "Écouter le morceau tel qu'il est, ramené au niveau de la "
+            "proposition : à niveau égal, on entend ce qu'elle change "
+            "vraiment"))
+        self._keep_candidate_button = tool_button(tr("Garder"), "",
+                                                  primary=True)
+        self._keep_candidate_button.setToolTip(tr(
+            "Pose la proposition dans le master du fichier ; [Défaire] la "
+            "rend (rien n'est écrit sur la carte)"))
+        self._drop_candidate_button = tool_button(tr("Laisser"), "")
+        self._drop_candidate_button.setToolTip(tr(
+            "Oublie la proposition : le master du fichier reste tel quel"))
+        for button in (self._with_button, self._as_is_button):
+            button.setCheckable(True)
+        self._with_button.clicked.connect(
+            self.guard(lambda: self._hear_candidate(True)))
+        self._as_is_button.clicked.connect(
+            self.guard(lambda: self._hear_candidate(False)))
+        self._keep_candidate_button.clicked.connect(
+            self.guard(self._keep_candidate))
+        self._drop_candidate_button.clicked.connect(
+            self.guard(self._drop_candidate))
+        for button in (self._with_button, self._as_is_button,
+                       self._keep_candidate_button,
+                       self._drop_candidate_button):
+            bar.addWidget(button)
+        column.addWidget(self._candidate_bar)
+        self._master_pane = AudioMasterPane()
         self._master_pane.changed.connect(self.guard(self._master_changed))
         self._master_pane.pressed.connect(self._mix_press)
         self._master_pane.released.connect(self._mix_release)
-        #: La couleur de la sortie et ses quatre boutons, par champ.
+        self._master_pane.listen.connect(self.guard(self._listen_module))
+        self._master_pane.keep.connect(self.guard(self._keep_module))
+        #: D'où part la chaîne, et ses boutons, par champ.
         self._colour_buttons = self._master_pane.colour_buttons
         self._master_knobs = self._master_pane.knobs
-        side.addWidget(self._master_pane)
-        side.addStretch(1)
-        row.addLayout(side)
-        column.addLayout(row, 1)
-        # Défilante : dans une fenêtre basse, l'étape se fait défiler plutôt
-        # que de perdre ses boutons sous le bord.
-        self._master_scroll = QScrollArea()
-        self._master_scroll.setWidgetResizable(True)
-        self._master_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
-        self._master_scroll.setHorizontalScrollBarPolicy(
-            Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self._master_scroll.setWidget(host)
-        return self._master_scroll
+        column.addWidget(self._master_pane)
+        column.addStretch(1)
+        return host
 
     def _show_master(self) -> None:
         """L'étape Masteriser montre la sortie du projet — sa destination,
-        sa couleur, ses boutons — et la mesure du morceau contre sa
-        cible."""
+        les deux volets, ce qu'on entend —, la mesure du morceau contre sa
+        cible, et ce que l'assistant dit de chaque module du fichier."""
         project = self._project
         master = project.mix.master if project is not None \
             else mixer.Master()
         for key, button in self._target_buttons.items():
             button.setChecked(key == master.target)
-        self._master_pane.set_values(master)
+        self._show_listen()
+        self._deluge_master_pane.set_advanced(self.advanced())
+        self._deluge_master_pane.set_values(
+            project.mix.song if project is not None else songmaster.new(),
+            master.deluge)
         measure = self._song_measure
+        seen = measure.input if measure is not None else None
+        self._machine_peak_label.setText(
+            tr("Sur le morceau entier, la sortie du Deluge monte à %s dBFS "
+               "— au-dessus de 0, la machine écrête.")
+            % decimal(seen.machine_peak, 1) if seen is not None
+            else tr("La crête de la sortie du Deluge vient avec la mesure du "
+                    "morceau."))
         self._loudness.set_reading(
             measure.integrated if measure is not None else None,
             mixer.TARGETS.get(master.target),
             measure.true_peak if measure is not None else None,
             measure.lra if measure is not None else None,
             measure.limiter if measure is not None else None)
+        self._loudness.set_before(seen.integrated if seen is not None
+                                  else None,
+                                  seen.true_peak if seen is not None
+                                  else None)
         self._loudness.set_stale(self._measure_stale)
         curves = []
         if measure is not None:
@@ -1976,10 +2250,52 @@ class AtelierPage(Page):
             curves.append((1, GREY_LIGHT, reference.spectrum[0], levels))
         self._balance.set_tracks(curves)
         self._balance.set_chosen(0)
+        # La couleur visée et sa tolérance, autour du spectre du morceau ;
+        # la courbe de l'égaliseur du fichier par-dessus.
+        pivot = _pivot(measure.spectrum) if measure is not None else None
+        slope, _compared = mastering_core.target_slope(reference)
+        self._balance.set_target(slope if pivot is not None else None,
+                                 mastering_core.SLOPE_SLACK, pivot)
+        audio = master.audio
+        coefs = mixdsp.eq4(audio.eq_low, audio.eq_lowmid, audio.eq_highmid,
+                           audio.eq_high, audio.eq_low_hz, audio.eq_lowmid_hz,
+                           audio.eq_highmid_hz, audio.eq_high_hz,
+                           audio.eq_lowmid_q, audio.eq_highmid_q)
+        bands = [float(f) for f in loudness.BANDS]
+        response = mixdsp.response_db(coefs, bands)
+        # Un égaliseur à plat ne se dessine pas : une ligne droite à travers
+        # le spectre ne dirait rien.
+        self._balance.set_eq_curve(
+            bands, response if float(np.max(np.abs(response))) > 0.05
+            else None)
+        self._sections_view.set_sections(
+            self._section_levels(project, measure),
+            mixer.TARGETS.get(master.target))
+        self._correlation.set_value(seen.corr if seen is not None else None)
+        self._module_advice = mastering_core.advise(
+            measure, master, reference, self._reach_drive) \
+            if measure is not None else None
+        self._master_pane.set_values(master)
+        self._master_pane.set_advanced(self.advanced())
+        self._master_pane.set_advice(self._module_advice)
+        self._show_candidate()
         self._reference_clear_button.setVisible(
             bool(master.reference) and self.advanced())
         if self._tabs.currentIndex() == MASTER:
             self._wake_reference()
+
+    def _section_levels(self, project, measure) -> list:
+        """``[(nom, début en s, durée en s, LUFS)]`` : le niveau de chaque
+        section du morceau mesuré, à la sortie."""
+        if project is None or measure is None or not measure.sections:
+            return []
+        out = []
+        for rank, (section, level) in enumerate(zip(project.sections,
+                                                    measure.sections)):
+            start = atelier.section_frames(project, rank) / mixer.SR
+            end = atelier.section_frames(project, rank + 1) / mixer.SR
+            out.append((tr(section.name), start, end - start, level))
+        return out
 
     def _master_reference(self):
         """La mesure du morceau de référence du projet, ou ``None``. La
@@ -1990,22 +2306,365 @@ class AtelierPage(Page):
         return self._reference if path and path == self._reference_path \
             else None
 
+    # -- ce qu'on entend : la machine ou le fichier ------------------------- #
+
+    def _show_listen(self) -> None:
+        """L'interrupteur d'écoute, les deux volets, les écoutes de
+        contrôle : ce qu'on entend, partout pareil."""
+        mode = self._listen_mode
+        for key, button in self._listen_buttons.items():
+            button.setChecked(key == mode)
+        for key, button in self._master_volets.items():
+            button.setChecked(key == mode)
+        self._master_stack.setCurrentIndex(0 if mode == "deluge" else 1)
+        self._volet_phrase.setText(
+            tr("Ces réglages partent avec le morceau.") if mode == "deluge"
+            else tr("Ces réglages ne sont que dans le fichier exporté."))
+        for key, button in self._check_buttons.items():
+            button.setChecked(key == self._check)
+            button.setVisible(self.advanced())
+
+    def _resend(self) -> None:
+        """Ce qu'on entend a changé — l'écoute, le contrôle, le niveau égal :
+        le moteur le reprend à sa tranche suivante."""
+        if self._engine is not None:
+            self._send_mix()
+
+    def _set_listen(self, mode: str, quiet: bool = False) -> None:
+        """Ce qu'on entend : la sortie du Deluge, ou le fichier — choisi au
+        volet de l'étape Masteriser ou à l'interrupteur, le même état.
+        ``quiet`` : une étape sans interrupteur le remet, sans le dire."""
+        changed = mode != self._listen_mode
+        self._listen_mode = mode
+        self._show_listen()
+        if not changed:
+            return
+        # Le niveau égal ne vaut qu'à l'écoute du fichier : il suit.
+        self._resend()
+        if quiet:
+            return
+        self.say(tr("Écoute : la sortie du Deluge — ce que jouera le morceau "
+                    "écrit sur la carte.") if mode == "deluge"
+                 else tr("Écoute : le fichier — ce que sera l'export, avec "
+                         "son master."))
+
+    def _set_check(self, check: str) -> None:
+        """Une écoute de contrôle — un second clic la retire. Pour l'oreille
+        seule : ni le projet, ni le fichier n'en savent rien."""
+        self._check = None if self._check == check else check
+        self._show_listen()
+        self._resend()
+
+    def _end_checks(self) -> bool:
+        """Les écoutes de contrôle ne valent qu'à l'étape Masteriser, en
+        mode avancé, où on les voit : ailleurs, elles s'éteignent — on ne
+        mixe pas en mono sans rien qui le dise. Rend vrai si l'une
+        s'éteint."""
+        if self._check is None or (self._tabs.currentIndex() == MASTER
+                                   and self.advanced()):
+            return False
+        self._check = None
+        self._show_listen()
+        return True
+
+    @property
+    def _hearing_candidate(self) -> bool:
+        """Entend-on la proposition ? Tant que le moteur joue sa copie du
+        projet — un geste, l'arrêt, une autre écoute la lui retirent, et
+        la barre le dit (:meth:`_show_candidate`)."""
+        twin = self._candidate_twin
+        return self._candidate is not None and twin is not None \
+            and self._preview_mix is twin
+
+    def _comparing(self) -> bool:
+        """Compare-t-on la proposition au morceau tel quel, à niveau égal ?
+        Seulement à l'étape Masteriser, à l'écoute du fichier, le projet ou
+        sa copie avec la proposition au moteur — pas celle d'une carte du
+        guide —, et les deux niveaux mesurés avec la mesure
+        d'aujourd'hui."""
+        measure, level = self._song_measure, self._candidate_level
+        return self._candidate is not None and level is not None \
+            and math.isfinite(float(level)) and measure is not None \
+            and not self._measure_stale \
+            and math.isfinite(float(measure.integrated)) \
+            and self._listen_mode == "fichier" \
+            and self._tabs.currentIndex() == MASTER \
+            and (self._preview_mix is None or self._hearing_candidate)
+
+    def _match_db(self) -> float:
+        """Le gain de ce qu'on entend quand on compare la proposition au
+        morceau tel quel : le plus fort des deux est baissé au niveau de
+        l'autre — on entend ce qu'elle change, pas qu'elle est plus forte.
+        Rien n'est jamais monté : aucun limiteur ne suit (relecture finale).
+        0 hors de la comparaison (:meth:`_comparing`)."""
+        if not self._comparing():
+            return 0.0
+        gap = float(self._candidate_level) \
+            - float(self._song_measure.integrated)
+        return min(0.0, -gap if self._hearing_candidate else gap)
+
+    # -- ce que propose l'assistant ----------------------------------------- #
+
+    def _set_strength(self, key: str) -> None:
+        """Une force de [Proposer un mastering] ; une proposition déjà là se
+        refait à cette force — et s'entend, si on l'écoutait."""
+        self._strength = key
+        if self._candidate is not None and self._candidate_from == "propose" \
+                and key != self._candidate_strength:
+            hearing = self._hearing_candidate
+            self._propose()
+            if hearing and self._candidate is not None \
+                    and self._candidate_strength == key:
+                self._hear_candidate(True)
+        self._show_candidate()
+
+    def _propose(self) -> None:
+        """[Proposer un mastering] : toute la chaîne du fichier, d'après la
+        mesure du morceau — qui part d'abord, s'il n'est pas mesuré."""
+        project = self._project
+        if project is None:
+            return
+        measure = self._song_measure
+        if measure is None or self._measure_stale or measure.input is None:
+            self._propose_pending = True
+            if self._measure_worker is None:
+                self._measure()
+            self.say(tr("Je mesure le morceau d'abord : la proposition "
+                        "suit."))
+            return
+        self._propose_pending = False
+        self._set_candidate(mastering_core.propose(
+            measure, project.mix.master, self._strength,
+            self._master_reference(), self._reach_drive), "propose")
+
+    def _module_proposal(self, module: str):
+        """La chaîne du projet avec la proposition de l'assistant pour
+        ``module`` — ou ``None`` s'il ne propose rien."""
+        advice = (self._module_advice or {}).get(module)
+        if advice is None or not advice.proposal or self._project is None:
+            return None
+        audio = copy.deepcopy(self._project.mix.master.audio)
+        for field, value in advice.proposal.items():
+            setattr(audio, field, float(value))
+        return audio
+
+    def _set_candidate(self, audio, source: str, fields=None) -> None:
+        """Une proposition à écouter avant de la garder — ``fields`` : les
+        réglages qu'elle pose (tous, à défaut). Celle qu'on écoutait part :
+        on entend le morceau tel quel, et la barre le dit. Son niveau se
+        mesure à part, pour l'écoute à niveau égal."""
+        if self._hearing_candidate:
+            self._preview_mix = None
+        self._candidate_twin = None
+        self._candidate = audio
+        self._candidate_from = source
+        self._candidate_fields = tuple(
+            item.name for item in dataclasses.fields(mixer.AudioMaster)) \
+            if fields is None else tuple(fields)
+        self._candidate_strength = self._strength
+        self._measure_candidate()
+        self._resend()
+        self._show_candidate()
+        self.say(tr("%s : [Avec] la fait entendre, [Tel quel] le morceau — à "
+                    "niveau égal ; [Garder] la pose.")
+                 % self._candidate_name())
+
+    def _candidate_audio(self):
+        """La chaîne qu'on entend avec la proposition, et que [Garder] pose :
+        celle du projet, avec les réglages de la proposition — pour un
+        module, les siens seulement ; ce qu'on a tourné depuis ailleurs
+        reste."""
+        audio = copy.deepcopy(self._project.mix.master.audio)
+        for field in self._candidate_fields:
+            setattr(audio, field, getattr(self._candidate, field))
+        return audio
+
+    def _candidate_mix(self):
+        """Une copie du mixage du projet, avec la proposition."""
+        twin = copy.deepcopy(self._project.mix)
+        twin.master.audio = self._candidate_audio()
+        return twin
+
+    def _measure_candidate(self) -> None:
+        """Le niveau de la proposition, mesuré à part sur le morceau entier,
+        avec le mixage d'aujourd'hui : jusque-là, pas de niveau égal."""
+        self._forget_candidate_worker()
+        self._candidate_level = None
+        project = self._project
+        if self._candidate is None or project is None:
+            return
+        passage = atelier.song_passage(project)
+        if not passage.tracks:
+            return
+        serial = self._candidate_serial
+        self._candidate_worker = self.run(
+            _measure_level, self._song_tracks, passage, self._candidate_mix(),
+            self.sd if self.ctx.has_card else None, self._kept_tracks(),
+            on_result=self.guard(
+                lambda level, n=serial: self._candidate_measured(level, n)),
+            on_error=self.guard(
+                lambda message, n=serial: self._candidate_failed(message, n)),
+            title=tr("Mesure de la proposition"), quiet=True)
+
+    def _forget_candidate_worker(self) -> None:
+        self._candidate_serial += 1
+        worker, self._candidate_worker = self._candidate_worker, None
+        if worker is not None:
+            try:
+                worker.cancel()
+            except RuntimeError:        # le fil a fini, Qt l'a déjà rendu
+                pass
+
+    def _candidate_measured(self, level, serial: int) -> None:
+        if serial != self._candidate_serial:
+            return                      # une autre proposition depuis
+        self._candidate_worker = None
+        self._candidate_level = level
+        self._show_candidate()
+        self._resend()
+
+    def _candidate_failed(self, message: str, serial: int) -> None:
+        """Sans ce niveau, la comparaison se fait sans le rattrapage."""
+        log.warning("niveau de la proposition non mesuré : %s", message)
+        if serial == self._candidate_serial:
+            self._candidate_worker = None
+
+    def _candidate_name(self) -> str:
+        if self._candidate_from == "propose":
+            return tr(_STRENGTH_NAMES[self._candidate_strength])
+        return tr("Proposition de l'assistant : %s") % tr(
+            MODULE_TITLES.get(self._candidate_from, ""))
+
+    def _set_preview(self, mix) -> None:
+        """Le mixage que le moteur joue à la place de celui du projet — une
+        copie avec une proposition, du guide ou de l'assistant —, ou
+        ``None`` : la barre de la proposition suit."""
+        self._preview_mix = mix
+        self._show_candidate()
+
+    def _show_candidate(self) -> None:
+        """La barre de la proposition qu'on écoute, et ce qu'on en
+        entend."""
+        for key, button in self._strength_buttons.items():
+            button.setChecked(key == self._strength)
+        shown = self._candidate is not None
+        hearing = self._hearing_candidate
+        self._candidate_bar.setVisible(shown)
+        if shown:
+            level = tr("à niveau égal") \
+                if self._candidate_level is not None \
+                and not self._measure_stale else tr("mesure de son niveau…")
+            self._candidate_label.setText("%s — %s" % (self._candidate_name(),
+                                                       level))
+            self._with_button.setChecked(hearing)
+            self._as_is_button.setChecked(not hearing)
+        self._master_pane.set_listening(
+            self._candidate_from if shown and hearing
+            and self._candidate_from != "propose" else None)
+
+    def _hear_candidate(self, with_it: bool) -> None:
+        """[Avec] ou [Tel quel] : la proposition, sur une copie, ou le
+        morceau — à niveau égal. Sans écoute en cours, le morceau entier se
+        met à jouer."""
+        if self._candidate is None or self._project is None:
+            return
+        twin = self._candidate_mix() if with_it else None
+        self._candidate_twin = twin
+        if self._live_playing():
+            self._preview_mix = twin
+            self._send_mix()
+        else:
+            self._listen_whole()
+            # Le moteur la recevra en partant.
+            self._preview_mix = twin
+        self._show_candidate()
+        self.say(tr("Avec « %s » — sur une copie, rien n'est changé.")
+                 % self._candidate_name() if with_it
+                 else tr("Tel quel : le master du fichier du morceau, au "
+                         "niveau de la proposition."))
+
+    def _keep_candidate(self) -> None:
+        """[Garder] : la proposition devient la chaîne du fichier — un geste
+        que [Défaire] rend."""
+        if self._candidate is None or self._project is None:
+            return
+        audio = self._candidate_audio()
+        gesture = "propose" if self._candidate_from == "propose" \
+            else "audio_module"
+        self._drop_candidate(quiet=True)
+        self._mix_edit(gesture, gesture,
+                       lambda mix: setattr(mix.master, "audio", audio),
+                       coalesce=False)
+        self.say(tr("Gardé : la proposition est dans le master du fichier. "
+                    "[Défaire] la rend."))
+
+    def _drop_candidate(self, quiet: bool = False) -> None:
+        """[Laisser] : la proposition s'oublie ; le morceau joue tel
+        quel."""
+        self._forget_candidate_worker()
+        if self._hearing_candidate:
+            self._preview_mix = None
+        self._candidate = None
+        self._candidate_from = ""
+        self._candidate_fields = ()
+        self._candidate_level = None
+        self._candidate_twin = None
+        self._resend()
+        self._show_candidate()
+        if not quiet:
+            self.say(tr("Proposition laissée : le master du fichier n'a pas "
+                        "changé."))
+
+    def _listen_module(self, module: str) -> None:
+        """[Écouter] d'un module : sa proposition, sur la chaîne du projet ;
+        un second clic rend le morceau tel quel."""
+        if self._candidate_from == module and self._hearing_candidate:
+            self._hear_candidate(False)
+            return
+        audio = self._module_proposal(module)
+        if audio is None:
+            return
+        self._set_candidate(audio, module,
+                            tuple(self._module_advice[module].proposal))
+        self._hear_candidate(True)
+
+    def _keep_module(self, module: str) -> None:
+        """[Garder] d'un module : sa proposition, d'un geste."""
+        audio = self._module_proposal(module)
+        if audio is None:
+            return
+        self._drop_candidate(quiet=True)
+        self._mix_edit("audio_module", ("audio_module", module),
+                       lambda mix: setattr(mix.master, "audio", audio),
+                       coalesce=False)
+        self.say(tr("Gardé : %s. [Défaire] le rend.")
+                 % tr(MODULE_TITLES[module]))
+
     # -- la sortie : destination, couleur, boutons ----------------------------- #
 
     def _set_target(self, key: str) -> None:
-        """La destination du morceau : la cible de son niveau."""
+        """La destination du morceau : la cible de son niveau. Le niveau à
+        pousser visait l'ancienne : il se recalcule."""
         if key != self._project.mix.master.target:
             self._mix_edit("target", "target",
                            lambda mix: setattr(mix.master, "target", key),
                            coalesce=False)
+            self._forget_reach()
+            self._reach()
         # Le clic a pu décocher le bouton de lui-même.
         self._show_master()
 
     def _master_changed(self, key: str, value) -> None:
-        """La couleur de la sortie, ou l'un de ses quatre boutons."""
-        self._mix_edit(key, key,
-                       lambda mix: setattr(mix.master, key, value),
-                       coalesce=key != "machine")
+        """D'où part la chaîne du fichier, ou l'un de ses boutons — un champ
+        de :class:`mixer.AudioMaster`."""
+        if key == "machine":
+            self._mix_edit("machine", "machine",
+                           lambda mix: setattr(mix.master, "machine", value),
+                           coalesce=False)
+        else:
+            self._mix_edit("audio_" + key, ("audio", key),
+                           lambda mix: setattr(mix.master.audio, key,
+                                               float(value)))
 
     # -- mesurer le morceau entier ---------------------------------------------- #
 
@@ -2033,9 +2692,13 @@ class AtelierPage(Page):
             self._measured(mixer.SongMeasure(), self._measure_serial)
             return
         serial = self._measure_serial
+        # Où commence chaque section : le niveau de chacune se lit au
+        # passage.
+        starts = [atelier.section_frames(project, rank)
+                  for rank in range(len(project.sections))]
         self._measure_worker = self.run(
-            _measure_song, self._song_tracks, passage,
-            copy.deepcopy(project.mix),
+            functools.partial(_measure_song, sections=starts),
+            self._song_tracks, passage, copy.deepcopy(project.mix),
             self.sd if self.ctx.has_card else None, self._kept_tracks(),
             on_result=self.guard(
                 lambda measure, n=serial: self._measured(measure, n)),
@@ -2057,15 +2720,24 @@ class AtelierPage(Page):
         """Une mesure en cours ne vaut plus : son résultat sera jeté — et
         avec elle le niveau à pousser qu'on en tirait."""
         self._measure_serial += 1
+        worker, self._measure_worker = self._measure_worker, None
+        if worker is not None:
+            try:
+                worker.cancel()
+            except RuntimeError:        # le fil a fini, Qt l'a déjà rendu
+                pass
+        self._forget_reach()
+
+    def _forget_reach(self) -> None:
+        """Le niveau à pousser ne vaut plus — une autre mesure, une autre
+        destination — : le calcul en cours est jeté."""
         self._reach_drive = None
-        workers = (self._measure_worker, self._reach_worker)
-        self._measure_worker = self._reach_worker = None
-        for worker in workers:
-            if worker is not None:
-                try:
-                    worker.cancel()
-                except RuntimeError:    # le fil a fini, Qt l'a déjà rendu
-                    pass
+        worker, self._reach_worker = self._reach_worker, None
+        if worker is not None:
+            try:
+                worker.cancel()
+            except RuntimeError:        # le fil a fini, Qt l'a déjà rendu
+                pass
 
     def _measured(self, measure, serial: int) -> None:
         if serial != self._measure_serial or measure is None:
@@ -2074,8 +2746,9 @@ class AtelierPage(Page):
         self._measure_stale = False
         if not math.isfinite(measure.integrated):
             self._song_measure = None
-            # Rien à exporter non plus.
+            # Rien à exporter non plus — ni à proposer.
             self._export_request = None
+            self._propose_pending = False
             self._show_master()
             self._guide_now()
             self.say(tr("Rien ne sonne dans ce morceau : placez des clips "
@@ -2092,6 +2765,16 @@ class AtelierPage(Page):
         # niveau à pousser s'il a de quoi le proposer.
         self._guide_now()
         self._reach()
+        if self._propose_pending:
+            # [Proposer un mastering] attendait cette mesure.
+            self._propose()
+        elif self._candidate is not None and self._candidate_level is None \
+                and self._candidate_worker is None:
+            # Le morceau a changé sous la proposition : son niveau se
+            # remesure avec lui, pour l'écoute à niveau égal.
+            self._measure_candidate()
+        self._show_candidate()
+        self._resend()
         if self._export_request is not None:
             # Un export attendait cette mesure : son plan peut se dire.
             self._export_plan()
@@ -2120,25 +2803,31 @@ class AtelierPage(Page):
         if niveau is None or niveau.finding is None \
                 or not niveau.finding.fixes:
             return
-        serial = self._measure_serial
+        serial, target = self._measure_serial, project.mix.master.target
         self._reach_worker = self.run(
             _reach_target, self._song_tracks, atelier.song_passage(project),
-            copy.deepcopy(project.mix),
-            float(mixer.TARGETS[project.mix.master.target]),
+            copy.deepcopy(project.mix), float(mixer.TARGETS[target]),
             self.sd if self.ctx.has_card else None, self._kept_tracks(),
             on_result=self.guard(
-                lambda drive, n=serial: self._drive_reached(drive, n)),
+                lambda drive, n=serial, t=target: self._drive_reached(
+                    drive, n, t)),
             on_error=self.guard(
                 lambda message, n=serial: self._reach_failed(message, n)),
             title=tr("Calcul du niveau à pousser"), quiet=True)
 
-    def _drive_reached(self, drive, serial: int) -> None:
+    def _drive_reached(self, drive, serial: int, target: str | None = None
+                       ) -> None:
         if serial != self._measure_serial or self._measure_stale:
             return                      # la mesure dont il venait ne vaut plus
+        if target is not None and self._project is not None \
+                and target != self._project.mix.master.target:
+            return                      # il visait une autre destination
         self._reach_worker = None
         if drive is None:
             return
         self._reach_drive = float(drive)
+        # L'assistant et le guide disent le même niveau : le calculé.
+        self._show_master()
         self._guide_now()
 
     def _reach_failed(self, message: str, serial: int) -> None:
@@ -2158,8 +2847,16 @@ class AtelierPage(Page):
         ses chiffres restent, dits « à remesurer ». ``again`` : un réglage
         de la console ou de la sortie, fait à l'étape Masteriser ; la mesure
         repart d'elle-même une seconde après le dernier. Celle du mélange,
-        que le guide juge à l'étape Mixer, est périmée du même coup."""
+        que le guide juge à l'étape Mixer, est périmée du même coup — et le
+        niveau d'une proposition, mesuré avec l'ancien morceau."""
         self._mix_outdated()
+        if self._candidate is not None:
+            self._forget_candidate_worker()
+            self._candidate_level = None
+            self._show_candidate()
+            # Plus de niveau égal tant qu'il n'est pas remesuré : le moteur
+            # le perd dès ce geste.
+            self._resend()
         if self._export_request is not None:
             # Le plan d'un export attendait la mesure du morceau d'avant.
             self._export_request = None
@@ -2425,7 +3122,7 @@ class AtelierPage(Page):
                 tranche.panChanged.connect(self.guard(
                     lambda u, v: self._strip_set(u, "pan", v)))
                 tranche.sendChanged.connect(self.guard(
-                    lambda u, v: self._strip_set(u, "reverb", v)))
+                    lambda u, v: self._machine_set(u, "reverb", v)))
                 tranche.muteToggled.connect(self.guard(self._toggle_mute))
                 tranche.soloToggled.connect(self.guard(self._toggle_solo))
                 tranche.selected.connect(self.guard(self._strip_chosen))
@@ -2451,25 +3148,33 @@ class AtelierPage(Page):
         neutre = mixer.Strip()
         for uid, tranche in self._strips.items():
             # ``get``, pas ``strip`` : montrer une tranche ne la crée pas.
-            tranche.set_strip(mix.strips.get(uid, neutre))
-        for key, tranche in self._return_strips.items():
-            tranche.set_level(getattr(mix.space, key + "_level"))
+            tranche.set_strip(mix.strips.get(uid, neutre),
+                              self._strip_target(uid))
         self._output_strip.set_gain(mix.master.gain)
         self._show_chosen_strip()
         self._show_master()
 
+    def _strip_target(self, uid):
+        """Ce que règle la tranche de la piste ``uid`` sur le Deluge : le
+        son d'un synthé — celui qu'on entend, même généré —, le kit d'une
+        batterie ; ``None`` pour une piste MIDI ou CV, qui sonne ailleurs."""
+        return atelier.strip_target(self._project, uid)
+
     def _show_chosen_strip(self) -> None:
-        """Le volet Tranche : les boutons de la piste choisie dans la grille
-        — ou du retour dont on a cliqué le nom."""
+        """Le volet Tranche : les boutons de la piste choisie dans la
+        grille — sa place, et les réglages de la machine qu'elle règle."""
         project = self._project
         mix = project.mix if project is not None else mixer.Mix()
         track = self._track()
         uid = track.uid if track is not None else None
         pane = self._strip_pane
-        retour = self._return_strips.get(self._chosen_return)
-        if retour is not None:
-            pane.set_subject(retour.key, retour.name(), retour.color(),
-                             tr(RETURN_HINTS[retour.key]))
+        target = self._strip_target(uid)
+        if track is not None and target is None:
+            pane.set_subject("computer", atelier.track_label(track),
+                             part_color(track.part), tr(
+                                 "Sur l'ordinateur seulement : cette piste "
+                                 "sonne hors du Deluge — sa tranche n'a que "
+                                 "son niveau et sa place, à l'écoute."))
         elif track is not None:
             pane.set_subject("strip", atelier.track_label(track),
                              part_color(track.part))
@@ -2477,27 +3182,25 @@ class AtelierPage(Page):
             pane.set_subject("", tr("Aucune piste choisie"), hint=tr(
                 "Un clic sur le nom d'une tranche montre ses réglages."))
         pane.set_advanced(self.advanced())
-        pane.set_values(mix.strips.get(uid, mixer.Strip()), mix.space)
+        pane.set_values(mix.strips.get(uid, mixer.Strip()), target)
         pane.set_duck_locked(self._duck_lock(track))
         for cle, tranche in self._strips.items():
-            tranche.set_chosen(retour is None and cle == uid)
-        for tranche in self._return_strips.values():
-            tranche.set_chosen(tranche is retour)
+            tranche.set_chosen(cle == uid)
         self._spectrum.set_chosen(uid)
 
     def _duck_lock(self, track) -> str:
-        """Pourquoi la pompe de ``track`` ne se règle pas — ou rien. La
-        pompe suit la première batterie du morceau, qui ne se pompe pas
-        elle-même."""
+        """Pourquoi la pompe de ``track`` ne se règle pas — ou rien. Sur le
+        Deluge, la pompe suit les coups d'une batterie : sans elle, il n'y
+        a rien à suivre."""
         project = self._project
-        source = next((t.uid for t in project.tracks if t.is_drums), None) \
+        source = next((t for t in project.tracks if t.is_drums), None) \
             if project is not None else None
         if source is None:
             return tr("Ce morceau n'a pas de batterie : la pompe n'a rien à "
                       "suivre.")
-        if track is not None and track.uid == source:
-            return tr("C'est la batterie qui commande la pompe des autres "
-                      "pistes.")
+        if source.kit is None:
+            return tr("La batterie n'a pas encore de kit : rien ne déclenche "
+                      "la pompe sur le Deluge.")
         return ""
 
     def _show_mix_pane(self, index: int) -> None:
@@ -2539,19 +3242,18 @@ class AtelierPage(Page):
         self._select_track(uid)
         self._show_mix_pane(1)
 
-    def _return_chosen(self, key: str) -> None:
-        """Un clic sur le nom d'un retour : le volet Tranche montre ses
-        réglages à lui."""
-        self._chosen_return = key
-        self._show_chosen_strip()
-        self._show_mix_pane(1)
-
     def _level_changed(self, advanced: bool) -> None:
         # Le volet Tranche règle lui-même ce qu'il montre : la fréquence du
         # médium et les réglages des retours ne paraissent qu'en avancé ;
         # [Sans référence], avec la référence.
         self._show_chosen_strip()
         self._show_master()
+        if self._clip_editor is not None:
+            self._clip_editor.set_advanced(advanced)
+        # Le mode simple ne montre pas les écoutes de contrôle : il les
+        # éteint.
+        if self._end_checks():
+            self._resend()
 
     # -- les gestes de la console -------------------------------------------- #
 
@@ -2566,51 +3268,70 @@ class AtelierPage(Page):
         self._mix_held = False
 
     def _mix_edit(self, field: str, key, change,
-                  coalesce: bool = True) -> None:
+                  coalesce: bool = True, recompute: bool = False) -> None:
         """Un geste de console : le point de retour — un seul pour un
         curseur qu'on tire, ou pour une suite rapide du même réglage ;
         ``coalesce`` faux : un bouton qu'on clique, chaque clic compte —, le
-        réglage, puis le son."""
+        réglage, puis le son. ``recompute`` : le réglage change les pistes
+        elles-mêmes — un réglage de la machine —, qui se recalculent."""
         self._checkpoint(MIX_GESTURES[field], coalesce=coalesce, key=key,
                          listen=False, held=self._mix_held)
         change(self._project.mix)
-        self._mix_changed(heard=field not in MIX_SILENT)
+        self._mix_changed(heard=field not in MIX_SILENT, recompute=recompute)
 
-    def _mix_changed(self, heard: bool = True) -> None:
+    def _mix_changed(self, heard: bool = True,
+                     recompute: bool = False) -> None:
         """Le mixage du projet a changé : la console le montre ; en direct,
         le moteur le prend à sa tranche de calcul suivante, sans que rien
         ne soit recalculé — sinon la boucle se refait. ``heard`` : le son a
-        changé, et la mesure du morceau avec lui."""
+        changé, et la mesure du morceau avec lui. ``recompute`` : les pistes
+        changent — un réglage de la machine — : une boucle qui tourne les
+        recalcule en fond, sans s'arrêter, et le volet le dit."""
         # Une proposition du guide qu'on écoutait est lâchée : c'est le
-        # mixage du projet qu'on règle.
+        # mixage du projet qu'on règle — celle de l'assistant aussi.
         self._preview_mix = None
+        self._show_candidate()
         self._show_mix()
         if self._live_playing():
             self._send_mix()
+            if recompute:
+                self._relisten()
+                self._strip_pane.set_busy(self._looping()
+                                          or self._whole_playing())
         else:
             self._relisten()
         if heard:
             self._measure_outdated(again=True)
 
     def _strip_set(self, uid: int, field: str, value) -> None:
-        """Un réglage de la tranche de la piste ``uid``."""
+        """Un réglage de la tranche de la piste ``uid`` dans le moteur : son
+        niveau, sa place."""
         self._mix_edit(field, (uid, field),
                        lambda mix: setattr(mix.strip(uid), field, value))
 
+    def _machine_set(self, uid: int, key: str, value) -> None:
+        """Un réglage de la machine que la tranche de la piste ``uid`` veut
+        (:class:`mixer.DelugeStrip`) — ``None`` : ce que le son porte."""
+        self._mix_edit(key, (uid, "deluge", key),
+                       lambda mix: setattr(mix.strip(uid).deluge, key, value),
+                       recompute=True)
+
     def _pane_changed(self, key: str, value) -> None:
-        """Un bouton du volet Tranche : un réglage de la piste choisie, ou
-        d'un retour."""
-        if key in StripPane.STRIP_KEYS:
+        """Un bouton du volet Tranche : la place de la piste choisie, ou un
+        réglage de la machine."""
+        if key == "pan":
             self._strip_set(self._uid, key, value)
         else:
-            self._mix_edit(key, key,
-                           lambda mix: setattr(mix.space, key, value))
+            self._machine_set(self._uid, key, value)
 
-    def _return_level(self, key: str, db: float) -> None:
-        """Le curseur d'un retour : ce qui en revient dans le mélange."""
-        field = key + "_level"
-        self._mix_edit(field, field,
-                       lambda mix: setattr(mix.space, field, db))
+    def _song_master_set(self, key: str, value) -> None:
+        """Un bouton de « Sur le Deluge » : le master de la machine
+        (:class:`mixer.DelugeMaster`). La réverbération du morceau est dans
+        le calcul des pistes ; le compresseur maître, le moteur le prend en
+        jouant."""
+        self._mix_edit("song_" + key, ("song", key),
+                       lambda mix: setattr(mix.master.deluge, key, value),
+                       recompute=key in SONG_RECOMPUTE)
 
     def _master_gain(self, db: float) -> None:
         """Le curseur de la sortie : la marge."""
@@ -2630,13 +3351,14 @@ class AtelierPage(Page):
             repos = (mixer.FLOOR, mixer.FLOOR)
             for uid, tranche in self._strips.items():
                 tranche.set_meters(*meters.strips.get(uid, repos))
-            for rang, tranche in enumerate(self._return_strips.values()):
-                tranche.set_meters(meters.returns[rang])
             sortie = self._output_strip
             sortie.set_meters(meters.master_peak, meters.momentary)
             sortie.set_loudness(meters.short)
             sortie.set_limiter(meters.limiter)
             self._loudness.set_live(meters.short)
+            # Ce que retient chaque étage du master du fichier.
+            self._reduction.set_values(meters.bands, meters.glue,
+                                       meters.limiter)
             # Le même chiffre, pour la barre du haut — tant qu'il y en a un.
             self._reading = sortie.loudness_text() \
                 if math.isfinite(meters.short) else ""
@@ -2646,12 +3368,12 @@ class AtelierPage(Page):
     def _rest_meters(self) -> None:
         """Plus rien ne joue : les vumètres retombent, et la sortie ne dit
         plus de niveau."""
-        for tranche in (*self._strips.values(),
-                        *self._return_strips.values(), self._output_strip):
+        for tranche in (*self._strips.values(), self._output_strip):
             tranche.meter.reset()
         self._output_strip.set_loudness(None)
         self._output_strip.set_limiter(0.0)
         self._loudness.set_live(None)
+        self._reduction.set_values((0.0, 0.0, 0.0), 0.0, 0.0)
         self._reading = ""
 
     # -- les étapes --------------------------------------------------------- #
@@ -2709,6 +3431,18 @@ class AtelierPage(Page):
         self._show_mix_tabs()
         self._compose_button.setVisible(index == STYLE)
         self._whole_button.setVisible(index in (MIX, MASTER))
+        # Ce qu'on entend se dit aux étapes Mixer, Masteriser et Sortir ;
+        # ailleurs, sans interrupteur, on entend le fichier. Les écoutes de
+        # contrôle ne valent qu'à l'étape Masteriser ; le niveau égal aussi :
+        # le moteur reprend ce qu'on entend.
+        shown = index in (DELUGE, MIX, MASTER)
+        self._listen_bar.setVisible(shown)
+        if not shown:
+            self._set_listen("fichier", quiet=True)
+        self._end_checks()
+        self._show_listen()
+        if self._project is not None:
+            self._resend()
         if index == MASTER:
             # La référence d'un projet rouvert se mesure à ce moment — et
             # le niveau à pousser se calcule, si le morceau est mesuré.
@@ -2945,8 +3679,16 @@ class AtelierPage(Page):
         change pas."""
         project = self._project
         twin = guide_mod.preview(project, finding, key) if key else None
-        if self._live_playing():
-            self._preview_mix = twin.mix if twin is not None else None
+        # Une proposition qui règle la machine change les pistes elles-mêmes
+        # (chantier 4) : le moteur seul ne la ferait pas entendre. Sa copie
+        # reprend du cache du projet ce qui n'a pas changé — ses voix — et
+        # range le reste à part : « Tel quel » et « Avec… » se rendent une
+        # fois, puis basculent.
+        machine = twin is not None and _machine_differs(project.mix, twin.mix)
+        rendered = machine or self._preview_rendered
+        self._preview_rendered = machine
+        if self._live_playing() and not rendered:
+            self._set_preview(twin.mix if twin is not None else None)
             self._send_mix()
         else:
             index = atelier.fullest_section(project)
@@ -2962,9 +3704,15 @@ class AtelierPage(Page):
                 return
             self._render(parts, drums, tr("Rendu du passage"),
                          heard=("section", int(index), bars * 16), bars=bars,
-                         project=twin, audible=self._audible)
+                         project=twin, audible=self._audible,
+                         # En direct, la boucle qui tourne prend les pistes
+                         # de la copie sans s'arrêter.
+                         seamless=self._live_playing() and self._looping(),
+                         cache=atelier.CacheView(self._render_cache,
+                                                 "jumeau")
+                         if machine else None)
             # En direct, c'est par là que le moteur la recevra.
-            self._preview_mix = twin.mix if twin is not None else None
+            self._set_preview(twin.mix if twin is not None else None)
         if key:
             libelle = next((fix.label for fix in finding.fixes
                             if fix.key == key), key)
@@ -3084,7 +3832,7 @@ class AtelierPage(Page):
         if self._preview_mix is not None:
             # Une proposition de mixage qu'on écoutait s'en va avec son
             # constat : c'est le mixage du projet qui joue.
-            self._preview_mix = None
+            self._set_preview(None)
             if self._live_playing():
                 self._send_mix()
         if self._marked == ident:
@@ -3151,8 +3899,12 @@ class AtelierPage(Page):
     def _mark_clip(self) -> None:
         """Le rouleau suit le guide : la tonique du ton **entendu**, et —
         quand le clip affiché est celui du constat choisi — ses notes
-        cerclées, l'autre piste en fantôme."""
-        vue = self._clip_view
+        cerclées, l'autre piste en fantôme. Celui de l'éditeur de clip
+        aussi."""
+        for vue in self._clip_views():
+            self._mark_view(vue)
+
+    def _mark_view(self, vue) -> None:
         project = self._project
         if project is None:
             vue.set_key(None)
@@ -3337,6 +4089,7 @@ class AtelierPage(Page):
         for widget in (self._new_clip_button, self._empty_clip_button,
                        self._clip_bars):
             widget.setEnabled(track is not None)
+        self._expand_button.setEnabled(has)
         # Un clip venu du Deluge se retouche comme un autre : la sortie est
         # toujours un fichier neuf (``atelier.writing_mode``).
         own = clip is not None
@@ -3500,6 +4253,12 @@ class AtelierPage(Page):
             tr("Refait le geste défait : %s  (Ctrl+Y)")
             % tr(self._redo_stack[-1][0]) if self._redo_stack
             else tr("Aucun geste à refaire"))
+        if self._clip_editor is not None:
+            for ici, la_bas in (
+                    (self._undo_button, self._clip_editor.undo_button),
+                    (self._redo_button, self._clip_editor.redo_button)):
+                la_bas.setEnabled(ici.isEnabled())
+                la_bas.setToolTip(ici.toolTip())
 
     # -- ce qu'on entend : muet, solo, volume ------------------------------- #
 
@@ -3739,11 +4498,15 @@ class AtelierPage(Page):
         noms = list(STEPS)
         etape = meta.get("step", "")
         self.show_step(noms.index(etape) if etape in noms else CLIPS)
-        self.say(tr("Morceau repris de votre dernière séance : %s.")
-                 % _summary(project.style.genre,
-                            project.song_name if project.song_rel else "",
-                            project.style.root, project.style.scale,
-                            project.bars, project.style.tempo()))
+        message = tr("Morceau repris de votre dernière séance : %s.") \
+            % _summary(project.style.genre,
+                       project.song_name if project.song_rel else "",
+                       project.style.root, project.style.scale,
+                       project.bars, project.style.tempo())
+        # Une console d'avant le chantier 4, convertie : dit une fois.
+        if meta.get("converted"):
+            message += " " + str(meta["converted"])
+        self.say(message)
 
     def _draft_meta(self, project) -> dict:
         """La fiche d'un morceau gardé sur l'ordinateur : de quoi le nommer
@@ -4117,12 +4880,19 @@ class AtelierPage(Page):
         self._project = project
         self._sound_history = {}
         self._render_cache = {}
+        self._preview_rendered = False
         # Un autre morceau : ni mesure, ni référence mesurée.
         self._drop_measure()
         self._measure_timer.stop()
         self._song_measure, self._measure_stale = None, False
         self._reference, self._reference_path = None, ""
         self._reference_tried = ""
+        # Ni proposition de l'assistant — elle était celle de l'autre —, ni
+        # écoute de contrôle.
+        self._drop_candidate(quiet=True)
+        self._propose_pending = False
+        self._check = None
+        self._show_listen()
         # Ni mélange mesuré : le spectre se vide.
         self._drop_mix_measure()
         self._mix_measure, self._mix_stale = None, True
@@ -4365,8 +5135,6 @@ class AtelierPage(Page):
         celle du plan de travail."""
         if self._project is None or self._project.track(uid) is None:
             return
-        # Choisir une piste rend le volet Tranche à la piste.
-        self._chosen_return = ""
         if uid != self._uid:
             self._uid = uid
             self._clip_key = None
@@ -4376,10 +5144,9 @@ class AtelierPage(Page):
     def _show_track(self) -> None:
         track = self._track()
         uid = track.uid if track is not None else None
-        if uid != self._shown_uid:
-            # Une autre piste, d'où qu'elle vienne — la grille, un constat
-            # du guide, une piste ajoutée : le volet Tranche est le sien.
-            self._shown_uid, self._chosen_return = uid, ""
+        # Une autre piste, d'où qu'elle vienne — la grille, un constat du
+        # guide, une piste ajoutée : le volet Tranche est le sien.
+        self._shown_uid = uid
         self._matrix.set_track(uid)
         self._show_chosen_strip()
         if track is None:
@@ -4864,6 +5631,7 @@ class AtelierPage(Page):
         if clip is None:
             self._clip_view.set_clip(None)
             self._clip_info.setText("")
+            self._show_in_editor(track, None)
         else:
             rows = None
             # Une batterie se dessine, un synthé aussi — un clip venu du
@@ -4894,6 +5662,7 @@ class AtelierPage(Page):
                           N_("%d notes sur %s.")) % (
                 clip.note_count,
                 counted(clip.bars, N_("%d mesure"), N_("%d mesures")))
+            self._show_in_editor(track, clip, rows, editable, text)
             marked = atelier.clip_conditions(clip)
             if marked:
                 text += " " + counted(
@@ -4908,11 +5677,14 @@ class AtelierPage(Page):
                     for param, nodes in sorted(clip.automation.items()))
             if track.is_drums:
                 text += " " + tr("Un clic allume ou éteint un coup ; un clic "
-                                 "droit change sa force.")
+                                 "droit change sa force ; un clic sur le nom "
+                                 "d'une rangée la fait entendre.")
             else:
                 text += " " + tr("Un clic pose une croche, tirer vers la "
                                  "droite l'allonge ; un clic sur une note la "
-                                 "retire, un clic droit change sa force.")
+                                 "retire, la tirer la déplace, tirer son "
+                                 "bord droit change sa longueur ; un clic "
+                                 "droit change sa force.")
             if clip.existing is not None:
                 text += " " + tr("Venu du Deluge : vos retouches iront dans "
                                  "une nouvelle version du morceau, "
@@ -5019,6 +5791,9 @@ class AtelierPage(Page):
         return conditions.CHOICES[int(index)]
 
     def _brush_changed(self) -> None:
+        if self._clip_editor is not None:
+            self._clip_editor.brush.setCurrentIndex(
+                self._brush.currentIndex())
         cond = self._brush_condition()
         if cond is None:
             self.say(tr("Clic gauche : poser ou retirer des notes."))
@@ -5151,6 +5926,217 @@ class AtelierPage(Page):
         self.say(tr("%s, pas %d : jeu %s.") % (
             theory.note_to_name(int(note)), step + 1,
             tr(self._FORCES.get(force, "fort"))))
+
+    def _note_moved(self, note: int, step: int, to_note: int,
+                    to_step: int) -> None:
+        """Une note tirée dans le rouleau : elle change de place."""
+        track = self._track()
+        clip = self._clip()
+        if track is None or clip is None or track.is_drums:
+            return
+        self._checkpoint(N_("note déplacée"))
+        moved = atelier.move_note(self._project, track.uid, clip.key, note,
+                                  step, to_note, to_step)
+        if moved is None:
+            self._drop_checkpoint()
+            self.say(tr("%s reste où elle était : elle ne peut pas se poser "
+                        "là.") % theory.note_to_name(int(note)))
+            return
+        self._show_clip()
+        self.say(tr("%s déplacée : %s, pas %d.") % (
+            theory.note_to_name(int(note)),
+            theory.note_to_name(int(moved.note)), int(moved.start) + 1))
+
+    def _note_resized(self, note: int, step: int, length: int) -> None:
+        """Le bord droit d'une note tiré : elle dure plus, ou moins."""
+        track = self._track()
+        clip = self._clip()
+        if track is None or clip is None or track.is_drums:
+            return
+        self._checkpoint(N_("longueur d'une note"))
+        resized = atelier.resize_note(self._project, track.uid, clip.key,
+                                      note, step, float(length))
+        if resized is None:
+            self._drop_checkpoint()
+            self.say(tr("%s garde sa longueur : elle ne peut pas aller plus "
+                        "loin.") % theory.note_to_name(int(note)))
+            return
+        self._show_clip()
+        end = float(resized.start) + float(resized.length)
+        self.say(tr("%s : du pas %d au pas %d.") % (
+            theory.note_to_name(int(note)), int(resized.start) + 1,
+            max(int(resized.start) + 1, int(math.ceil(end)))))
+
+    def _note_forced(self, note: int, step: int, velocity: int) -> None:
+        """Une barre de la bande des forces tirée : la force exacte."""
+        track = self._track()
+        clip = self._clip()
+        if track is None or clip is None or track.is_drums:
+            return
+        self._checkpoint(N_("force d'une note"))
+        force = atelier.set_note_velocity(self._project, track.uid, clip.key,
+                                          note, step, velocity)
+        if force is None:
+            self._drop_checkpoint()
+            return
+        self._show_clip()
+        self.say(tr("%s, pas %d : force %d.") % (
+            theory.note_to_name(int(note)), step + 1, force))
+
+    def _key_pressed(self, note: int) -> None:
+        """Une touche du clavier du rouleau : la note seule, avec le son de
+        la piste. Une écoute en cours n'est pas interrompue pour autant."""
+        track = self._track()
+        if track is None or track.is_drums or self._project is None:
+            return
+        if self._listening():
+            self.say(tr("L'écoute en cours joue déjà ce son : arrêtez-la "
+                        "pour entendre une touche seule."))
+            return
+        sound = atelier.listen_sounds(self._project).get(
+            atelier._part_key(track))
+        if sound is None or self.audition(sound, notes=[int(note)]):
+            return
+        from ...core import render
+
+        self._start_listening(render.render_sound, sound, int(note), 1.2,
+                              44100, title=tr("Rendu de la note"))
+
+    def _row_pressed(self, name: str) -> None:
+        """Le nom d'une rangée de la batterie : son coup, seul."""
+        track = self._track()
+        if track is None or not track.is_drums or self._project is None:
+            return
+        if self._listening():
+            self.say(tr("L'écoute en cours joue déjà ce son : arrêtez-la "
+                        "pour entendre une touche seule."))
+            return
+        pattern = rhythm.Pattern(name="", steps=16)
+        pattern.add(str(name), rhythm.Step(pos=0, velocity=100))
+        parts = atelier.Parts()
+        parts.kits[track.uid] = pattern
+        self._render(parts, pattern, tr("Rendu du coup"), loop=False)
+
+    # -- l'éditeur de clip --------------------------------------------------- #
+
+    def _wire_clip_view(self, vue) -> None:
+        """Branche les gestes d'un rouleau — celui de la page, celui de
+        l'éditeur de clip — sur les mêmes gestes de la page."""
+        for signal, geste in (
+                (vue.hitToggled, self._hit_toggled),
+                (vue.noteToggled, self._note_toggled),
+                (vue.noteDrawn, self._note_drawn),
+                (vue.hitAccented, self._hit_accented),
+                (vue.noteAccented, self._note_accented),
+                (vue.noteMoved, self._note_moved),
+                (vue.noteResized, self._note_resized),
+                (vue.noteForced, self._note_forced),
+                (vue.keyPressed, self._key_pressed),
+                (vue.rowPressed, self._row_pressed)):
+            signal.connect(self.guard(geste))
+
+    def _clip_views(self) -> list:
+        """Les rouleaux qui montrent le clip choisi : celui de la page, et
+        celui de l'éditeur de clip s'il a été ouvert."""
+        vues = [self._clip_view]
+        if self._clip_editor is not None:
+            vues.append(self._clip_editor.view)
+        return vues
+
+    def _set_playhead(self, step) -> None:
+        """La tête de lecture, dans chaque rouleau."""
+        for vue in self._clip_views():
+            vue.set_playhead(step)
+
+    def clip_editor(self):
+        """L'éditeur de clip — ``None`` tant qu'on ne l'a pas ouvert."""
+        return self._clip_editor
+
+    def _open_clip_editor(self) -> None:
+        """[Agrandir] : le rouleau du clip choisi, en grand, dans une
+        fenêtre à part qui défile et se grossit. Elle suit ce qu'on choisit
+        ici ; ses commandes sont celles de la page."""
+        editor = self._clip_editor
+        if editor is None:
+            from ..clipeditor import ClipEditor
+
+            editor = self._clip_editor = ClipEditor(self.window())
+            self._wire_clip_view(editor.view)
+            for bouton, geste in (
+                    (editor.listen_button, self._listen_clip),
+                    (editor.loop_button, self._loop_toggled),
+                    (editor.context_button, self._context_toggled),
+                    (editor.undo_button, self._undo),
+                    (editor.redo_button, self._redo),
+                    (editor.octave_down_button,
+                     lambda: self._shift_octave(-1)),
+                    (editor.octave_up_button, lambda: self._shift_octave(1))):
+                bouton.clicked.connect(self.guard(geste))
+            editor.playRequested.connect(self.guard(self._play_or_stop_clip))
+            for index in range(self._brush.count()):
+                editor.brush.addItem(self._brush.itemText(index),
+                                     self._brush.itemData(index))
+            editor.brush.activated.connect(self.guard(self._editor_brush))
+            editor.brush.setCurrentIndex(self._brush.currentIndex())
+            editor.loop_button.setChecked(self._loop_on)
+            editor.context_button.setChecked(
+                self._context_button.isChecked())
+            editor.set_advanced(self.advanced())
+        self._show_clip()
+        editor.show()
+        editor.raise_()
+        editor.activateWindow()
+
+    def _show_in_editor(self, track, clip, rows=None, editable: bool = False,
+                        summary: str = "") -> None:
+        """Donne à l'éditeur de clip ce que la page montre : le clip
+        choisi, ou — sans clip — de quoi le dire."""
+        editor = self._clip_editor
+        if editor is None:
+            return
+        if track is None:
+            editor.show_clip(None, title=tr("Aucune piste choisie"))
+            return
+        label = atelier.track_label(track)
+        if clip is None:
+            editor.show_clip(None, part_color(track.part),
+                             title=tr("%s — aucun clip") % label)
+            return
+        editor.show_clip(
+            clip, part_color(track.part), rows, editable=editable,
+            title=tr("%s — clip %s, %s") % (
+                label, clip.key,
+                counted(clip.bars, N_("%d mesure"), N_("%d mesures"))),
+            info=summary,
+            notes=not track.is_drums and bool(clip.events))
+
+    def _editor_brush(self, index: int) -> None:
+        """Le pinceau choisi dans l'éditeur de clip : celui de la page."""
+        self._brush.setCurrentIndex(int(index))
+        self._brush_changed()
+
+    def _play_or_stop_clip(self) -> None:
+        """Espace, dans l'éditeur de clip : arrête ce qui joue, ou écoute
+        le clip."""
+        player = self.player
+        try:
+            playing = bool(player is not None and player.is_playing)
+        except Exception:               # noqa: BLE001 - un lecteur capricieux
+            playing = False
+        if playing:
+            self._stop()
+        else:
+            self._listen_clip()
+
+    def _listening(self) -> bool:
+        """Une écoute du morceau — clip, section, morceau entier — est-elle
+        en cours ? (Une note seule, elle, se laisse remplacer.)"""
+        player = self.player
+        try:
+            return bool(self._heard is not None and player is not None
+                        and player.is_playing)
+        except Exception:               # noqa: BLE001 - un lecteur capricieux
+            return False
 
     def _drop_checkpoint(self) -> None:
         """Retire l'instantané d'un geste qui n'a rien changé."""
@@ -5300,8 +6286,11 @@ class AtelierPage(Page):
         """[En boucle] — dans la barre du morceau, au volet Notes, à l'étape
         Structurer : un seul réglage, que les trois boutons montrent."""
         self._loop_on = bool(checked)
-        for bouton in (self._loop_button, self._loop_section_button,
-                       self._loop_song_button):
+        boutons = [self._loop_button, self._loop_section_button,
+                   self._loop_song_button]
+        if self._clip_editor is not None:
+            boutons.append(self._clip_editor.loop_button)
+        for bouton in boutons:
             if bouton.isChecked() != self._loop_on:
                 bouton.setChecked(self._loop_on)
         if not self._loop_on and self._looping():
@@ -5311,6 +6300,14 @@ class AtelierPage(Page):
                  if self._loop_on else tr("L'écoute joue une fois."))
 
     def _context_toggled(self, checked: bool) -> None:
+        """[Avec le morceau] — au volet Notes et dans l'éditeur de clip :
+        un seul réglage."""
+        boutons = [self._context_button]
+        if self._clip_editor is not None:
+            boutons.append(self._clip_editor.context_button)
+        for bouton in boutons:
+            if bouton.isChecked() != bool(checked):
+                bouton.setChecked(bool(checked))
         self.say(tr("Le clip s'écoute avec les autres pistes du morceau.")
                  if checked else tr("Le clip s'écoute seul."))
         self._relisten()
@@ -5379,23 +6376,35 @@ class AtelierPage(Page):
         except Exception:               # noqa: BLE001 - un lecteur capricieux
             return False
 
+    def _whole_playing(self) -> bool:
+        """Le morceau entier joue-t-il en direct en ce moment ?"""
+        return bool(self._live_playing() and self._heard is not None
+                    and self._heard[0] == "song")
+
     def _relisten(self) -> None:
         """À appeler après tout geste qui change ce qu'on entend. Si une
-        boucle tourne, son rendu sera refait un instant après le dernier
-        geste — un curseur qu'on tire ne lance qu'un calcul."""
-        if self._looping():
+        boucle tourne — ou le morceau entier, en direct —, son rendu sera
+        refait un instant après le dernier geste — un curseur qu'on tire ne
+        lance qu'un calcul."""
+        if self._looping() or self._whole_playing():
             self._relisten_timer.start()
 
     def _relisten_now(self) -> None:
-        """Refait le rendu de la boucle en cours et l'échange en place."""
+        """Refait le rendu de la boucle en cours — ou du morceau entier qui
+        joue en direct — et l'échange en place."""
         try:
-            if getattr(self.ctx, "closed", False) or not self._looping():
+            if getattr(self.ctx, "closed", False) or not (
+                    self._looping() or self._whole_playing()):
                 return
             project, heard = self._project, self._heard
             if project is None:
                 self._stop()
                 return
-            if heard[0] == "clip":
+            if heard[0] == "song":
+                # Seules les pistes qui ont changé se refont
+                # (:class:`atelier.SongTracks`) ; la lecture ne bouge pas.
+                suite = self._listen_whole(seamless=True)
+            elif heard[0] == "clip":
                 track = project.track(heard[1])
                 clip = track.clip(heard[2]) if track is not None else None
                 suite = clip is not None and self._listen_clip_of(
@@ -5992,13 +7001,22 @@ class AtelierPage(Page):
         rule = self._heard_rule
         mix = self._preview_mix if self._preview_mix is not None \
             else self._project.mix
-        self._engine.set_mix(mix,
-                             audible=rule() if rule is not None else None,
-                             source=self._live_source)
+        # Le niveau fort de chaque piste sur le morceau entier, s'il est
+        # mesuré : une section règle sa colle et sa dynamique comme l'export.
+        measure = self._song_measure
+        self._engine.set_refs(measure.refs if measure is not None else None)
+        # Le mixage et ce qu'on entend (partie D) — la machine ou le
+        # fichier, l'écoute de contrôle, le niveau égal d'une comparaison —,
+        # d'un seul coup.
+        self._engine.set_listening(
+            mix, audible=rule() if rule is not None else None,
+            source=self._live_source, listen=self._listen_mode,
+            check=self._check, match=self._match_db())
 
     def _render(self, parts: dict, drums, title: str, heard=None,
                 bars: int = 0, loop: bool | None = None,
-                seamless: bool = False, project=None, audible=None) -> bool:
+                seamless: bool = False, project=None, audible=None,
+                cache: dict | None = None) -> bool:
         """Rend des parties et une batterie du morceau, puis les joue. Rend
         vrai si l'écoute tournera en boucle.
 
@@ -6014,7 +7032,7 @@ class AtelierPage(Page):
         """
         # Une autre écoute : la proposition de mixage qu'on comparait est
         # lâchée (:meth:`_listen_mix_fix` la repose après, si c'est elle).
-        self._preview_mix = None
+        self._set_preview(None)
         project = project if project is not None else self._project
         # Le rendu part dans un fil, et l'on continue de dessiner pendant
         # qu'il calcule : le passage emporte ses propres notes, ses motifs,
@@ -6024,19 +7042,20 @@ class AtelierPage(Page):
         tempo = passage.bpm
         looped = bool(self._loop_on if loop is None else loop) and bars > 0
         sd = self.sd if self.ctx.has_card else None
+        cache = cache if cache is not None else self._render_cache
         if self._can_live():
             # En direct : les pistes brutes vont au moteur, qui les mêle
             # pendant qu'on écoute.
             self._start_listening(
                 _render_tracks, passage, sd, int(bars) if looped else 0,
-                self._render_cache, title=title, heard=heard, bpm=tempo,
+                cache, title=title, heard=heard, bpm=tempo,
                 loop=looped, seamless=seamless and looped,
                 live=(passage.source, audible))
         else:
             # Calculé d'avance, avec le mixage du projet — en copie.
             self._start_listening(
                 _render_mix, passage, copy.deepcopy(project.mix), sd,
-                int(bars) if looped else 0, self._render_cache,
+                int(bars) if looped else 0, cache,
                 title=title, heard=heard, bpm=tempo, loop=looped,
                 seamless=seamless and looped)
         return looped
@@ -6084,6 +7103,11 @@ class AtelierPage(Page):
         if serial != self._listen_serial:
             return                      # une écoute dépassée
         self._listen_worker = None
+        # Les pistes recalculées sont là : le volet Tranche ne l'annonce
+        # plus.
+        pane = getattr(self, "_strip_pane", None)
+        if pane is not None:
+            pane.set_busy(False)
         if self.player is None:
             self.say(tr("Aucune sortie audio disponible."))
             return
@@ -6095,11 +7119,19 @@ class AtelierPage(Page):
         engine = self._engine
         if engine is None:
             engine = self._engine = mixer.Engine()
-        same = bool(seamless and loop and self._live_playing()
-                    and self._looping() and engine.frames() == frames)
+        # Le morceau entier recalculé pendant qu'il joue : la lecture garde
+        # sa place, même si la queue d'une piste l'a rallongé.
+        whole = bool(seamless and not loop and self._whole_playing())
+        same = whole or bool(seamless and loop and self._live_playing()
+                             and self._looping()
+                             and engine.frames() == frames)
         try:
+            position = engine.position() if whole else 0
             engine.load(tracks, frames, loop, bpm, keep=same)
-            if start:
+            if whole:
+                if engine.position() != position:
+                    engine.seek(min(position, frames))
+            elif start:
                 engine.seek(start)
             self._live_source, self._heard_rule = source, rule
             self._send_mix()
@@ -6128,7 +7160,7 @@ class AtelierPage(Page):
             self._end_playback()
         self._live = True
         self._meter_timer.start()
-        if heard is not None and bpm > 0:
+        if heard is not None and bpm > 0 and not whole:
             self._heard, self._heard_bpm = heard, float(bpm)
             self._heard_loop = bool(loop)
             self._heard_start = start / 44100.0
@@ -6148,6 +7180,9 @@ class AtelierPage(Page):
     def _listen_failed(self, message: str, serial: int) -> None:
         if serial == self._listen_serial:
             self._listen_worker = None
+            pane = getattr(self, "_strip_pane", None)
+            if pane is not None:
+                pane.set_busy(False)
             self.say(tr("Rendu impossible : %s") % message)
 
     def _play_audio(self, audio, serial: int | None = None, heard=None,
@@ -6202,7 +7237,7 @@ class AtelierPage(Page):
             if steps >= total and not self._heard_loop:
                 # La dernière mesure est passée : il ne reste que la queue
                 # du son.
-                self._clip_view.set_playhead(None)
+                self._set_playhead(None)
                 self._matrix.set_playing(None)
                 self._song_bar.set_position("")
                 return
@@ -6213,9 +7248,9 @@ class AtelierPage(Page):
                 clip = self._clip()
                 if clip is not None and (self._uid, self._clip_key) \
                         == (uid, key):
-                    self._clip_view.set_playhead(steps % clip.steps)
+                    self._set_playhead(steps % clip.steps)
                 else:
-                    self._clip_view.set_playhead(None)
+                    self._set_playhead(None)
             elif heard[0] == "song":
                 self._matrix.set_playing(*self._song_place(steps))
             else:
@@ -6230,9 +7265,12 @@ class AtelierPage(Page):
         self._meter_timer.stop()
         self._rest_meters()
         self._live = False
+        pane = getattr(self, "_strip_pane", None)
+        if pane is not None:
+            pane.set_busy(False)
         self._heard = None
         self._heard_start = 0.0
-        self._clip_view.set_playhead(None)
+        self._set_playhead(None)
         self._matrix.set_playing(None)
         self._song_bar.set_position("")
 
@@ -6255,30 +7293,38 @@ class AtelierPage(Page):
             steps -= length
         return 0, 0.0
 
-    def _listen_whole(self) -> None:
+    def _listen_whole(self, seamless: bool = False) -> bool:
         """[Morceau entier] : le morceau, du début de la section choisie
         jusqu'à sa fin. Ses pistes se calculent une fois — elles restent
         sur le disque —, puis le moteur les mêle en direct : la console et
-        la sortie se règlent en l'écoutant."""
+        la sortie se règlent en l'écoutant ; un réglage de la machine
+        recalcule sa piste en fond (``seamless``), et la piste neuve prend
+        la place de l'ancienne sans que la lecture bouge. Rend ``False``
+        quand rien ne sonne."""
         project = self._project
         if project is None or not project.sections:
-            return
-        self._preview_mix = None
+            return False
+        if not seamless:
+            self._set_preview(None)
         passage = atelier.song_passage(project)
         if not passage.tracks:
             self.say(tr("Rien ne sonne dans ce morceau : placez des clips "
                         "dans ses sections, ou rendez une piste à "
                         "l'écoute."))
-            return
+            return False
         start = atelier.section_frames(project, self._section)
         heard = ("song", int(self._section), int(passage.bars) * 16)
+        if seamless and self._heard is not None:
+            heard = self._heard
         sd = self.sd if self.ctx.has_card else None
         title = tr("Rendu du morceau entier")
         if self._can_live():
             self._start_listening(
                 _whole_tracks, self._song_tracks, passage, sd, title=title,
-                heard=heard, bpm=passage.bpm,
+                heard=heard, bpm=passage.bpm, seamless=seamless,
                 live=(passage.source, self._audible), start=start)
+            if seamless:
+                return True
         else:
             self._start_listening(
                 _whole_bounce, self._song_tracks, passage,
@@ -6287,6 +7333,7 @@ class AtelierPage(Page):
         section = project.sections[self._section]
         self.say(tr("Écoute du morceau entier, depuis « %s ». Espace "
                     "l'arrête.") % tr(section.name))
+        return True
 
     def release_audio(self) -> None:
         """À la fermeture de l'application : l'écoute s'arrête, le moteur
@@ -6297,12 +7344,14 @@ class AtelierPage(Page):
         if self._engine is not None:
             self._engine.load({}, 0, False, 120.0)
         self._song_tracks.close()
+        if self._clip_editor is not None:
+            self._clip_editor.close()
 
     def _stop(self) -> None:
         # Un rendu encore en calcul ne jouera pas.
         self._listen_serial += 1
         # À l'arrêt, le moteur reprend le mixage du projet.
-        self._preview_mix = None
+        self._set_preview(None)
         self._relisten_timer.stop()
         self._cancel_render()
         self._end_playback()
@@ -6520,13 +7569,16 @@ class AtelierPage(Page):
             if note:
                 texte += " " + note
         self._write_hint.setText(texte)
-        # La case du report : quand la console a un niveau ou une place à
-        # donner, et que le morceau écrit portera ses sons.
+        # La case du report : dès que la console a quelque chose à donner
+        # au Deluge. Cochée, un morceau de la carte se rebâtit pour le
+        # porter ; décochée, son écriture est celle d'avant.
         self._report_check.blockSignals(True)
         self._report_check.setChecked(self._report_wanted)
         self._report_check.blockSignals(False)
-        self._report_check.setVisible(self._reportable()
-                                      and self._carries_sounds())
+        project = self._project
+        self._report_check.setVisible(
+            self._reportable() and project is not None
+            and not atelier.untouched(project, report=True))
         lien = getattr(self.ctx, "link", None)
         travail = getattr(self.ctx, "card_work", None)
         connecte = bool(lien is not None and lien.is_connected)
@@ -6542,24 +7594,31 @@ class AtelierPage(Page):
         self._sync_button.setVisible(role == "travail")
 
     def _reportable(self) -> bool:
-        """La console a-t-elle un niveau ou une place que le morceau écrit
-        pourrait porter (:func:`atelier.mix_report`) ?"""
+        """La console a-t-elle quelque chose que le morceau écrit pourrait
+        porter — un volume, une place, un réglage de tranche, le master du
+        Deluge (:func:`atelier.reportable`) ?"""
         project = self._project
-        return project is not None and any(
-            level is not None or place is not None
-            for _uid, level, place, _text in atelier.mix_report(project))
+        return project is not None and atelier.reportable(project)
+
+    def _report_now(self) -> bool:
+        """Le mixage part-il avec le morceau à l'écriture ?"""
+        return bool(self._report_wanted and self._reportable())
 
     def _carries_sounds(self) -> bool:
         """Le morceau écrit portera-t-il les sons du projet ? Un morceau
         neuf ou rebâti, oui ; une copie retouchée ou complétée garde ceux
         du morceau d'origine, tels quels."""
         project = self._project
-        return project is not None and not atelier.untouched(project) \
-            and atelier.writing_mode(project) in ("new", "rewrite")
+        report = self._report_now()
+        return project is not None \
+            and not atelier.untouched(project, report=report) \
+            and atelier.writing_mode(project, report=report) \
+            in ("new", "rewrite")
 
     def _unreported_note(self) -> str:
         """Ce que l'étape et le plan disent quand la console a quelque
-        chose à reporter, et que l'écriture ne le peut pas."""
+        chose à reporter, et que l'écriture choisie ne le fait pas — la
+        case décochée garde les sons du morceau tels quels."""
         project = self._project
         if project is None or atelier.untouched(project) \
                 or self._carries_sounds() or not self._reportable():
@@ -6569,6 +7628,10 @@ class AtelierPage(Page):
 
     def _report_toggled(self, checked: bool) -> None:
         self._report_wanted = bool(checked)
+        # Cochée ou non, l'écriture d'un morceau de la carte change : son
+        # étape le dit aussitôt.
+        if self._project is not None:
+            self._fill_deluge_step()
 
     def _nothing_to_write(self) -> str:
         """Ce que dit l'étape Sortir d'un morceau de la carte ouvert sans
@@ -6589,7 +7652,8 @@ class AtelierPage(Page):
                   "%s. Ce que l'atelier ne lit pas dans un morceau — son "
                   "arrangement en mode arrangeur — n'y sera pas ; l'original "
                   "reste tel quel.") % (
-            project.song_name, " ; ".join(atelier.writing_notes(project)))
+            project.song_name, " ; ".join(atelier.writing_notes(
+                project, report=self._report_now())))
 
     def _writing_text(self) -> str:
         """L'écriture que fera « Écrire le morceau », choisie d'office : la
@@ -6599,9 +7663,10 @@ class AtelierPage(Page):
         if project is None or not project.song_rel:
             return tr("Un morceau neuf dans SONGS, sections et arrangement "
                       "compris ; aucun fichier n'est remplacé.")
-        if atelier.untouched(project):
+        report = self._report_now()
+        if atelier.untouched(project, report=report):
             return ""
-        mode = atelier.writing_mode(project)
+        mode = atelier.writing_mode(project, report=report)
         if mode == "patch":
             return tr("Une copie de « %s », identique à l'original octet "
                       "pour octet sauf les clips que vous avez retouchés ; "
@@ -6621,10 +7686,11 @@ class AtelierPage(Page):
         project = self._project
         if project is None:
             return
-        if atelier.untouched(project):
+        report = self._report_now()
+        if atelier.untouched(project, report=report):
             self.say(self._nothing_to_write())
             return
-        mode = atelier.writing_mode(project)
+        mode = atelier.writing_mode(project, report=report)
         if mode == "patch":
             from ...core import songpatch
             from ..songexport import export_patch
@@ -6655,7 +7721,7 @@ class AtelierPage(Page):
         project = self._project
         name = self._song_name.text().strip() or self._default_name(project)
         # Le mixage de la console part avec le morceau, si on le veut.
-        report = bool(self._report_wanted and self._reportable())
+        report = self._report_now()
         rel = self.write_song(lambda card: atelier.to_song_spec(
             project, name, sd=card, lib=self.lib, report_mix=report), name,
             written=project.written, preface=preface)
@@ -6781,7 +7847,7 @@ class AtelierPage(Page):
         durée, son niveau mesuré contre la cible, sa crête vraie — et les
         pistes muettes, qui n'y seront pas."""
         project, measure = self._project, self._song_measure
-        lines = [tr("Fichier : %s") % target]
+        lines = [tr("Fichier : %s") % target, atelier.file_contents(project)]
         lines.append((tr("Format : WAV %d bits, 44,1 kHz, stéréo, avec un "
                          "bruit de dispersion") if bits == 16 else
                       tr("Format : WAV %d bits, 44,1 kHz, stéréo")) % bits)
@@ -6811,6 +7877,11 @@ class AtelierPage(Page):
         if self._solo is not None:
             lines.append(tr("Le solo ne compte pas : les autres pistes y "
                             "sont."))
+        if self._candidate is not None:
+            # Celle qu'on écoute avec [Avec], ou qu'on n'a pas gardée.
+            lines.append(tr("Une proposition de l'assistant attend : elle "
+                            "n'est pas dans ce fichier — [Garder], à l'étape "
+                            "Masteriser, la pose dans le master du fichier."))
         if len(files) > 1:
             lines.append((tr("À côté, ses pistes mixées, en 32 bits "
                              "flottants : %s") if stems == "mixed" else
@@ -6864,6 +7935,18 @@ def _render_row(pattern, kit, sd, bpm: float):
 
     return render.render_pattern(pattern, bpm=bpm, sr=44100, kit=kit, sd=sd,
                                  tail=1.2)
+
+
+def _machine_differs(mix, other) -> bool:
+    """Deux mixages diffèrent-ils par ce qui règle la machine — ce que les
+    tranches veulent (:class:`mixer.DelugeStrip`), ou la réverbération du
+    morceau ? Le compresseur maître, lui, se règle dans le moteur."""
+    def machine(m):
+        strips = {uid: strip.deluge for uid, strip in m.strips.items()
+                  if not strip.deluge.neutral()}
+        deluge = m.master.deluge
+        return strips, (deluge.room, deluge.damping, deluge.width)
+    return machine(mix) != machine(other)
 
 
 def _render_mix(passage, mix=None, sd=None, loop_bars: int = 0, cache=None,
@@ -6949,11 +8032,42 @@ def _whole_bounce(store, passage, mix, sd=None, audible=None, start: int = 0,
                         source=passage.source, should_stop=should_stop)
 
 
+def _pivot(spectrum) -> tuple[float, float] | None:
+    """Le point de la droite du spectre à 1 kHz — ``(1000, dB)`` —, par où
+    passe la couleur visée qu'on dessine ; ``None`` sans assez de bandes."""
+    freqs = np.asarray(spectrum[0], dtype=float)
+    levels = np.asarray(spectrum[1], dtype=float)
+    if freqs.shape != levels.shape or freqs.ndim != 1:
+        return None
+    low, high = mastering_core.SLOPE_BAND
+    keep = (freqs >= low) & (freqs <= high) & (levels > mixer.FLOOR + 1.0)
+    if int(keep.sum()) < 8:
+        return None
+    slope, offset = np.polyfit(np.log10(freqs[keep]), levels[keep], 1)
+    return 1000.0, float(offset + 3.0 * slope)
+
+
+def _measure_level(store, passage, mix, sd=None, audible=None,
+                   should_stop=None, progress=None):
+    """Dans un fil : le niveau intégré du morceau entier mixé comme ``mix``
+    — celui d'une proposition, pour l'écoute à niveau égal. ``None`` si
+    l'arrêt est demandé."""
+    mixer.prepare(should_stop)
+    tracks = store.render(passage, sd=sd, should_stop=should_stop)
+    if tracks is None:
+        return None
+    measure = mixer.measure_song(tracks, mix, passage.bpm, audible=audible,
+                                 source=passage.source,
+                                 should_stop=should_stop, inputs=False)
+    return None if measure is None else float(measure.integrated)
+
+
 def _measure_song(store, passage, mix, sd=None, audible=None,
-                  should_stop=None, progress=None):
+                  should_stop=None, progress=None, sections=None):
     """Dans un fil : les pistes du morceau entier (une fois), puis sa
     mesure par le moteur — son niveau, sa crête vraie, sa plage, son
-    spectre."""
+    spectre, l'entrée du master du fichier ; ``sections`` : la trame où
+    commence chacune, pour son niveau."""
     mixer.prepare(should_stop)
     tracks = store.render(passage, sd=sd, should_stop=should_stop,
                           progress=progress)
@@ -6970,7 +8084,7 @@ def _measure_song(store, passage, mix, sd=None, audible=None,
 
     return mixer.measure_song(tracks, mix, passage.bpm, audible=audible,
                               source=passage.source, should_stop=should_stop,
-                              progress=percent)
+                              progress=percent, sections=sections)
 
 
 def _measure_mix(passage, mix, sd=None, cache=None, roles=None, wet=None,
@@ -6978,15 +8092,13 @@ def _measure_mix(passage, mix, sd=None, cache=None, roles=None, wet=None,
                  should_stop=None):
     """Dans un fil : la mesure du mélange pour le guide — les pistes brutes
     du passage (celles de l'écoute : le cache de la page les garde), passées
-    par la console. ``None`` si rien ne sonne, ou si l'arrêt est demandé."""
+    par la console, le niveau de celles qui pompent lu avant leur pompe
+    (:func:`.atelier.measure_mix`). ``None`` si rien ne sonne, ou si l'arrêt
+    est demandé."""
     mixer.prepare(should_stop)
-    tracks = atelier.raw_tracks(passage, sd=sd, cache=cache,
-                                should_stop=should_stop)
-    if not tracks:
-        return None
-    return mixanalysis.measure(
-        tracks, mix, passage.bpm, roles or {}, audible=audible,
-        source=passage.source, wet=wet, section=section, bars=bars,
+    return atelier.measure_mix(
+        passage, mix, sd=sd, cache=cache, roles=roles, wet=wet,
+        audible=audible, section=section, bars=bars,
         should_stop=should_stop)
 
 

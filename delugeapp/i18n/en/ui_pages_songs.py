@@ -137,4 +137,12 @@ TEXTS = {
         "it to the root of another card is enough.",
     # Les messages comptés : le singulier et le pluriel.
     "Clip exporté : %s (%d note)": "Clip exported: %s (%d note)",
+    # Le volume par lots, sur les morceaux (3 décembre 2026)
+    "Volume par lots…": "Batch volume…",
+    "Écrit sur la carte, après un aperçu : règle d'un coup le volume des "
+    "pistes de synthé et de kit des morceaux que la liste montre — ou des "
+    "lignes choisies —, en place : seul le volume change dans chaque morceau":
+        "Writes to the card, after a preview: sets at once the volume of the "
+        "synth and kit tracks of the songs the list shows — or of the "
+        "selected rows —, in place: only the volume changes in each song",
 }

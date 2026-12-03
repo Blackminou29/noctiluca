@@ -242,4 +242,7 @@ TEXTS = {
         "last list of sounds",
     "Le menu de l'application": "The application's menu",
     "Ctrl+Maj+I": "Ctrl+Shift+I",
+    # Chantier 4 : l'éditeur de clip
+    "Dans l'atelier : le clip en grand, dans l'éditeur de clip":
+        "In the studio: the clip enlarged, in the clip editor",
 }

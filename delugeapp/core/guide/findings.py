@@ -49,8 +49,9 @@ KINDS: dict[str, int] = {
     "effleurement": 1, "double": 1, "hors_grille": 1, "jeu": 1,
     "couture": 1, "registre": 1, "structure": 2,
     "mix_niveaux": 3, "mix_place": 3, "mix_grave": 3, "mix_espace": 3,
-    "mix_marge": 3, "master_couleur": 4, "master_niveau": 4,
-    "master_cretes": 4,
+    "mix_marge": 3, "master_sortie": 4, "master_grave": 4,
+    "master_couleur": 4, "master_dynamique": 4, "master_largeur": 4,
+    "master_niveau": 4, "master_cretes": 4,
 }
 
 #: Une note « effleurée » dure au plus tant de millisecondes et tant de pas ;

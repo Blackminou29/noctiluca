@@ -3848,6 +3848,8 @@ clip en mode gamme après un réglage de gamme.
 
 ### 4.60 Mixer, masteriser, sortir : le son (25–27 novembre 2026)
 
+> **Chantier 4, partie C (28 novembre – 2 décembre 2026)** : le studio de l'ordinateur décrit ici — égaliseur, compresseur et pompe d'une tranche, retours — est parti ; voir §4.63.
+
 Conception : `docs/superpowers/specs/2026-11-25-studio-chantier-2-mixer-masteriser-sortir-design.md` ;
 plan : `docs/superpowers/plans/2026-11-25-studio-chantier-2.md` (chantier 2 de trois). **Aucun
 paquet nouveau.** Unité partout : 44 100 Hz ; 1,0 = la pleine échelle de la sortie de la
@@ -4028,7 +4030,392 @@ Tests : `tests/test_mixdsp.py`, `tests/test_loudness.py`, `tests/test_mixer.py`,
 console, le mastering, les propositions du guide — rien de tout cela n'a été écouté, tout
 est mesuré ; un morceau écrit avec sa marge reportée.
 
+### 4.61 Tirer une note : la déplacer, la rallonger, régler sa force (28 novembre 2026)
+
+Chantier 4, partie A (conception :
+`docs/superpowers/specs/2026-11-28-chantier-4-finir-des-deux-cotes-design.md`, §5). Dans
+`delugeapp/core/atelier.py`, à la suite de `toggle_note` :
+
+```python
+SHORTEST_NOTE = 0.25        # la plus courte note qu'on laisse en la raccourcissant, en pas
+
+def move_note(project, uid: int, key: str, note: int, step: int,
+              to_note: int, to_step: int) -> NoteEvent | None
+def resize_note(project, uid: int, key: str, note: int, step: int,
+                length: float) -> NoteEvent | None
+def set_note_velocity(project, uid: int, key: str, note: int, step: int,
+                      velocity: int) -> int | None
+```
+
+* **`(note, step)` désigne la note présente dans la case** : celle qui y **part**, sinon celle
+  qui y sonne encore (`_note_in_cell`). Une note hors de la grille — partie à 2,37 pas — est
+  dans la case 2 dès son départ ; l'ancienne règle (`accent_note` : « partie avant, pas
+  finie ») ne l'y voyait pas.
+* **`move_note`** : le départ avance de `to_step − step` pas **entiers** (2,37 reste à x,37,
+  aux bords du clip aussi), la hauteur devient `to_note` ; ramené dans le clip (premier pas,
+  dernier pas, hauteurs 0 à 127) ; la durée est gardée, coupée à la fin du clip et au départ
+  de la note suivante de même hauteur. **Refusé** (`None`, rien ne bouge) si le nouveau départ
+  tombe *dans* une autre note de même hauteur — la machine ignorerait la seconde. Piste à une
+  voix (CV) : les notes que la note déplacée recouvre sont retirées, comme quand on en pose
+  une. Lâchée où elle était : `None`.
+* **`resize_note`** : la durée devient `length` pas — `SHORTEST_NOTE` au moins —, jamais
+  au-delà de la fin du clip ni du départ de la note suivante de même hauteur (de la note
+  suivante tout court sur une piste à une voix, où rallonger ne retire rien). `None` s'il n'y
+  a pas de note là, ou si sa durée ne change pas.
+* **`set_note_velocity`** : une force de 1 à 100 ; rend la force posée, `None` sans note.
+* Les trois lèvent `ValueError("clip inconnu")` pour une batterie.
+
+Tests : `tests/test_atelier.py::TestDeplacerUneNote`.
+
+### 4.62 Les lots de volume : relever, prévoir, écrire, revenir (28 novembre 2026)
+
+Chantier 4, partie B (conception :
+`docs/superpowers/specs/2026-11-28-chantier-4-finir-des-deux-cotes-design.md`, §6 ; la demande
+d'un utilisateur : régler d'un coup le volume des synthés et des kits, par un filtre, tout le
+reste suivant en proportion). `delugeapp/core/batch.py`, sans Qt :
+
+```python
+SHIFT_RANGE = (-12.0, 12.0); SHIFT_STEP = 0.5
+KINDS = ("synth", "kit", "song")
+ROLES = {"synth": ("synth",), "kit": ("kit",), "song": ("synth", "kit")}
+KEPT = 10                                   # lots gardés
+
+def level_of(raw: int) -> float             # le cran, 0 à 50 (fixedpoint.to_unit × 50)
+def raw_of(level: float) -> int
+def shifted(raw: int, db: float) -> int     # cran × 10^(dB/40), buté à 50
+
+@dataclass(frozen=True) class Setting: shift = 0.0; level = None
+@dataclass(frozen=True) class Spot: start, end, role, owner, raw
+@dataclass class Reading: rel, size, mtime_ns, digest, spots, left, error = ""
+def read_spots(data: bytes, kind: str) -> tuple[list[Spot], list[str]]
+def survey(sd, kind, rels, progress=None, should_stop=None) -> list[Reading]
+
+@dataclass class Plan: kind, settings, items ; changed(), counts(), summary(), to_text()
+def plan(kind, readings, settings: dict[str, Setting]) -> Plan      # pur calcul
+
+def edit(data: bytes, changes) -> bytes
+def verify(original: bytes, edited: bytes, kind, changes) -> str    # "" : prouvé
+@dataclass class Outcome: written, refused, folder, undone, stopped ; summary()
+@dataclass class Batch: folder, when, kind, settings, files, undone
+def apply(sd, plan, store, progress=None, should_stop=None, now=None) -> Outcome
+def batches(store) -> list[Batch]; def last_batch(store, sd=None) -> Batch | None
+# Le ménage (_prune) garde les KEPT = 10 derniers lots de chaque nature : des lots de presets
+# ne chassent pas l'original d'un morceau.
+def undo(sd, batch, progress=None, should_stop=None) -> Outcome
+```
+
+* **La loi.** Le cran va de 0 à 50 ; le niveau suit le **carré** du cran (firmware de la
+  machine, `getFinalParameterValueVolume` — la même loi pour le volume d'un son
+  (`GLOBAL_VOLUME_POST_FX`), d'un kit et du morceau (`UNPATCHED_VOLUME`)). Décaler de *d* dB :
+  cran × 10^(*d*/40). −6 dB ramènent 40 à 28,3 ; −12 dB le divisent par deux. Au-delà de 50, le
+  volume **bute** (`CAPPED`) ; un volume à zéro reste à zéro. Le cran se convertit par
+  `fixedpoint.to_unit/from_unit` : un cran 40 écrit par l'application (`0x4CCCCCCC`) se relit
+  40,0 et « le même cran 40 » ne le récrit pas.
+* **Le relevé travaille sur les octets** (`songinsert._elements`), pas sur le modèle : quatre
+  fichiers de sa carte ne sont pas de l'UTF-8 valide, et c'est dans les octets qu'on écrit.
+  Porteurs du volume : `sound/defaultParams` (preset), `kit/defaultParams` (kit — le volume du
+  kit entier, pas celui de ses rangées), et, dans un morceau, `instrumentClip/soundParams`,
+  `instrumentClip/kitParams`, `instruments/sound|kit/defaultParams`. Le volume est l'attribut
+  `volume` de la balise ouvrante, sinon l'enfant direct `<volume>` ; sa valeur doit être
+  `0x` + 8 chiffres hexadécimaux — une courbe est **laissée** (`AUTOMATED`), toute autre forme
+  aussi (`ODD_VALUE`) ; un fichier sans volume (`NO_VOLUME`) ou illisible (`UNREADABLE`) est
+  laissé, et le plan le dit. Mesuré sur sa carte : 912 presets (741 en attribut, 171 en
+  élément ; crans 13,3 à 50, **103 au cran 50**), 44 kits (crans 22,7 à 43,4), 56 morceaux
+  (150 volumes de clips de synthé, 79 de kits, un seul automatisé).
+* **Le plan est un pur calcul** : par rôle, un `Setting` — un écart, ou un cran (le cran
+  l'emporte). Un fichier **change**, reste **le même**, ou est **laissé** ; `summary()` le dit
+  en une phrase (« Volume −3 dB : 37 presets changent, 2 butent au maximum, 1 laissé. »).
+* **Écrire** (`apply`) : carte ouverte en écriture (`require_writable`) ; **un morceau aussi,
+  en place** (3 décembre 2026, à sa demande, plutôt qu'une version neuve numérotée) — la
+  seule réécriture d'un morceau que fait l'application : la règle tient à ce qu'un
+  aller-retour par le modèle n'est pas prouvé stable à l'octet, et le lot n'en fait pas
+  (vérifié sur une vraie copie de ses 56 morceaux : −3 dB, +12 dB, cran 25 — seules les places
+  des volumes changent, le modèle relit chacun, l'annulation rend l'octet d'origine). Pour
+  chaque fichier qui change : relu, refusé si son
+  empreinte n'est plus celle du relevé (« a changé depuis l'aperçu ») ; les dix caractères de
+  chaque valeur sont remplacés par dix caractères (`0x%08X`) ; `verify` prouve sur les octets
+  que rien d'autre ne diffère et que le relevé du nouveau texte donne les valeurs voulues ;
+  l'original est copié dans `store/<AAAAMMJJ-HHMMSS>/fichiers/<rel>` — **hors de la carte** —
+  et relu ; **sa ligne est écrite au journal** ; alors seulement le fichier est écrit à côté
+  puis remplacé (`os.replace`), et relu. Les `KEPT` derniers lots sont gardés. Il n'y a
+  **pas de `.bak`** à côté des fichiers : le lot peut en toucher des centaines.
+* **Ce qu'une coupure laisse.** La ligne de journal **précède** l'écriture : tout s'arrête
+  net juste après le remplacement, le fichier récrit a son retour ; juste avant, il reste une
+  ligne pour un fichier intact, que l'annulation passe. `journal.json` s'écrit **à côté puis
+  remplace l'ancien** : coupée au milieu, son écriture ne rend pas le lot illisible. Un
+  arrêt demandé (`Outcome.stopped`) laisse de même un lot qu'on peut annuler.
+* **Chaque étape qui échoue défait les précédentes** : la ligne qui ne s'écrit pas, l'écriture
+  qui échoue — le fichier n'est pas touché, il quitte le journal, sa copie gardée s'en va ;
+  le fichier relu qui n'est pas celui voulu, **ou qu'on ne peut pas relire** — l'original est
+  remis, avec sa date ; et si même la remise échoue, l'original est **mis à part** dans
+  `store/a-remettre/<date>/<rel>`, que le ménage n'efface jamais, et le refus dit où il est.
+  Un journal sans fichier n'est pas un lot ; un dossier sans journal n'est jamais effacé.
+* **Revenir** (`undo`) : chaque fichier encore tel que le lot l'a laissé retrouve ses octets
+  **et sa date d'avant** (une copie de travail qui n'avait pas envoyé le lot n'a plus rien à
+  envoyer) ; un fichier changé depuis est laissé, et c'est dit ; un fichier **déjà tel
+  qu'avant le lot** est passé sans un mot. Arrêtée en chemin, l'annulation se **reprend** — la
+  même commande remet le reste.
+* **Quand un lot se referme** (relecture à regard neuf, 28 novembre). Il reste « à annuler »
+  tant qu'une remise peut encore se faire : l'annulation a été arrêtée (`Outcome.stopped`),
+  ou un fichier n'a pas pu être remis **pour l'instant** — verrouillé, illisible, la carte
+  qui décroche (`Outcome.pending`, `_Later`). Il est marqué annulé quand il n'y a **plus rien
+  à y faire** : chaque fichier est remis, l'était déjà, a changé depuis le lot, n'existe
+  plus, ou a perdu son original gardé — sinon il resterait « le dernier lot » pour toujours
+  et cacherait ceux d'avant.
+* **Un lot ne s'annule que sur sa carte** : le journal note sa racine (`Batch.card`) ;
+  `last_batch(store, sd)` ne rend que le dernier lot de cette carte, et `undo` lève
+  `PermissionError` ailleurs — sur une copie faite avant le lot, tout y serait « déjà tel
+  qu'avant », et le lot se refermerait sans rien remettre.
+* **L'ordre des lots est celui des dossiers, pas de l'horloge** : un dossier neuf se range
+  après tous ceux qui existent (`_new_folder`, `_rank` : la date, puis un numéro) — une
+  horloge qui recule ferait sinon passer le lot qu'on écrit pour le plus ancien, que le
+  ménage efface. L'heure vraie est dans le journal (`when`).
+* **Le son d'un preset, le kit d'un kit, est la racine de son fichier** (`_holder`) : un
+  morceau relevé comme un preset n'a aucun volume — un lot de presets ne touche jamais un
+  morceau, et cela tient au fichier, pas à l'étiquette du lot.
+
+Vérifié sur une vraie copie des 912 presets et des 44 kits de sa carte
+(`.superpowers/outils/c4b_verifie_carte.py`) : −3 dB, +12 dB, cran 25 — chaque fichier écrit
+ne diffère de l'original qu'aux places des volumes, le modèle relit les valeurs voulues, le
+rendu baisse de 3,00 dB, l'annulation rend chaque fichier octet pour octet ; ses 56 morceaux
+aussi, depuis le 3 décembre (seules les places changent, le modèle relit chacun, l'annulation
+rend les 56 empreintes) ; la copie fantôme est intacte.
+
+Tests : `tests/test_lots.py` (la loi, le relevé, le plan, écrire, annuler, la copie de
+travail).
+
 ---
+
+### 4.63 Le mixage est celui du Deluge : la tranche, le master du morceau, l'écoute, l'écriture (28 novembre – 2 décembre 2026)
+
+Chantier 4, partie C (conception :
+`docs/superpowers/specs/2026-11-28-chantier-4-finir-des-deux-cotes-design.md`, §7 ; plan :
+`docs/superpowers/plans/2026-11-28-chantier-4c-mixage-du-deluge.md`). **Remplace** la part de
+§4.60 qui portait le studio de l'ordinateur : l'égaliseur à trois bandes, le compresseur et la
+pompe d'une tranche, les deux retours (réverbération, écho) ne sont plus dans le moteur ni dans
+`mixdsp` ; chaque bouton de la console est un réglage de l'instrument sur la machine, rendu par
+le calcul du firmware (`v1.3.0`) et écrit dans le morceau.
+
+**La tranche** — `delugeapp/core/mixer.py` et `delugeapp/core/strip.py`, sans Qt :
+
+```python
+@dataclass class DelugeStrip:        # au cran du Deluge ; None : « tel que le son le porte »
+    hpf, bass, treble, comp, duck, reverb, echo                     # 0..50 (grave, aigu ±25)
+    bass_freq, treble_freq, comp_ratio, comp_attack, comp_release, echo_time   # avancé
+    def neutral(self) -> bool
+@dataclass class Strip: gain = 0.0; pan = 0.0; deluge: DelugeStrip
+@dataclass class DelugeMaster: comp, room, comp_ratio, comp_attack, comp_release,
+                               comp_hpf, comp_blend, damping, width     # None : le morceau
+@dataclass class Mix: strips; master; song: songmaster.SongMaster   # song : lu, pas réglé
+# DelugeStrip, Strip, DelugeMaster, Master, Mix refusent un attribut qui n'est pas un champ
+# (_OnlyFields) : un réglage du studio d'avant posé dessus lève AttributeError.
+
+# strip.py
+KEYS = ("hpf", "bass", "treble", "comp", "duck", "reverb", "echo")
+ADVANCED = ("bass_freq", "treble_freq", "comp_ratio", "comp_attack", "comp_release",
+            "echo_time")
+def carried(target, key) -> int          # ce que le son ou le kit porte, au cran
+def shown(target, settings, key) -> int  # le voulu, sinon le porté
+def changes(target, settings) -> list[tuple[str, int, int]]   # (bouton, avant, après)
+def applied(target, settings, source=False)   # une copie réglée ; au neutre = l'original
+def pump_source(kit)                      # une copie dont la grosse caisse (sinon la
+                                          # première rangée) envoie au sidechain
+def describe(target, settings, key) -> str    # « ≈ 266 Hz », « 4 : 1 »…
+def threshold_raw(level) -> int; def threshold_level(raw) -> int
+```
+
+* Une seule fonction (`applied`) fait la copie réglée, pour l'écoute et pour l'écriture. Seul
+  ce qui change est posé : un réglage déjà au cran voulu garde sa valeur exacte.
+* La pompe d'un synthé est le câble « compressor » → `volumePostReverbSend`, force positive
+  `(922337203685477 × 100 × k) >> 32` ; celle d'un kit, `sidechainCompressorVolume`. Le seuil
+  du compresseur est `compressorThreshold` au cran « demi-précision » (`(k × 85899345) >> 1`),
+  recopié dans `thresh` de l'`<audioCompressor>`.
+
+**Le master du morceau** — `delugeapp/core/songmaster.py` : `SongMaster` (dictionnaires de
+textes bruts de `<reverb>`, de son `<compressor>`, de l'`<audioCompressor>` du morceau) ;
+`new()`, `read(root)`, `model(master)` (sans attribut `model` : Freeverb, 0) ; `KEYS = ("comp",
+"room")`, `ADVANCED` (taux, attaque, relâche, passe-haut de détection, dosage, amortissement,
+largeur) ; `carried/shown/changes/applied/describe` comme une tranche ;
+`reverb_settings(master, settings) -> dsp.ReverbSettings` ; `compressor(master, settings) ->
+dsp.MasterCompressor`. Seuil : bouton `L << 24`, affiché `L × 50 / 128` ; réverbération : cran
+`round(valeur / 2³¹ × 50)`. Un morceau écrit sans `model` reçoit `model="0"`.
+
+**L'écoute** — `render.py`, `dsp.py`, `atelier.py` :
+
+* `dsp.instrument_compressor(stereo, threshold, post_fx, settings)` : le compresseur d'un son
+  (`RMSFeedbackCompressor::renderVolNeutral`, gain de base 1,35) ; `dsp.OutputStage.set(comp)`
+  change les réglages du compresseur maître sans repartir de zéro.
+* `render.kit_stage(kit, dry, send, bpm, hits, reverb, pump)` : l'étage d'un kit
+  (`GlobalEffectableForClip::renderOutput`) — saturation, filtres, réduction, mod FX,
+  égaliseur, écho, envoi, place, pompe, compresseur, dans l'ordre du firmware.
+* `render.ReverbPump`, `render.reverb_pump(things, manual, floor)` : la réverbération unique du
+  morceau pompe avec le son — ou le kit — qui lui envoie le plus (`updateReverbParams`) ;
+  `render_parts(…, reverb=None, pump=_OWN)`.
+* Cache à deux étages : `"voix#" + partie` garde les voix additionnées (vue `_voice_view`,
+  sans ce que seuls les effets lisent) ; un réglage d'effets ne refait que les effets.
+* `atelier.passage` applique la tranche à une **copie** du son ou du kit (le projet ne bouge
+  pas) ; une piste MIDI ou CV n'en reçoit rien. Une tranche qui **demande** une pompe
+  (`deluge.duck > 0`) quand aucune rangée de la batterie ne l'envoie arme la grosse caisse
+  (`strip.pump_source`) — à l'écoute comme à l'écriture (`_armed_source`) ; une pompe que le
+  son porte sans y être demandée reste ce qu'elle est sur la machine. La question se pose au
+  kit, pas aux coups du passage.
+* `atelier.CacheView(shared, prefix)` (`MutableMapping`) : lit tout le cache partagé — chaque
+  entrée porte son empreinte —, n'écrit que sous `(prefix, clé)` ; la mesure du guide
+  (`"guide"`), la copie d'une proposition (`"jumeau"`) et le rendu sans pompe (`"sans-pompe"`)
+  s'en servent : rien ne chasse ce que la boucle garde.
+* `atelier.unpumped_tracks(passage, sd, cache, should_stop, sr) -> dict | None` : les pistes
+  qui pompent, rendues sans leur pompe ; `atelier.measure_mix(passage, mix, sd, cache, roles,
+  wet, audible, section, bars, should_stop)` : la mesure du guide, le niveau d'une piste qui
+  pompe lu **avant** sa pompe (décision 107 du chantier 2) — `mixanalysis.measure(…,
+  unducked=)` ajoute au niveau lu l'écart des deux rendus bruts.
+* `raw_tracks(…, only=None)` : seules ces pistes, les coups de sidechain restant ceux du
+  passage entier.
+
+**L'écriture** — `atelier.to_song_spec(…, report_mix=True)` : le niveau de la tranche et la
+marge deviennent le volume, la place le panoramique (celui de l'étage d'un kit aussi) ; chaque
+réglage de la tranche se pose sur le son ou le kit écrit (`_report_on`), la rangée armée
+envoie au sidechain, `master.deluge` s'applique au master du morceau. `mix_report(project)`,
+`master_report(project)` et le plan disent chaque changement (« passe-haut 0 → 20 », « Sortie
+du Deluge : colle 0 → 20 », « Batterie : sa rangée « KICK » déclenche la pompe ») et ce qui
+reste sur l'ordinateur. `reportable(project)` ; `writing_mode/writing_notes/untouched(project,
+report=False)` : un morceau de la carte dont le mixage est à reporter est **rebâti**.
+`strip_target(project, uid)` : ce que règle la tranche — le son (même généré), le kit, `None`
+pour MIDI et CV. Un synthé sans preset s'écrit avec la graine de l'écoute
+(`style.seed + uid`). Un kit sans document dont l'écho est réglé gagne son `<delay>`.
+
+**Les brouillons d'avant** — `load_draft` reconnaît une console du studio d'avant et la
+convertit (`_convert_mix`, lue dans `__dict__`) au plus proche réglage de la machine : passe-haut
+par la loi du cran, égaliseur par `40·log10(1 + c/25)`, compression ×40, pompe au cran qui retire
+autant, envois par les équivalences du guide ; le médium et les deux retours partent ; la note
+(`meta["converted"]`) se dit une fois.
+
+**Mesuré** : sur sa carte, l'étage des 44 kits et le compresseur des sons sont au neutre (rien
+à comparer : portés d'après le firmware) ; 40 de ses 56 morceaux sont en Freeverb implicite ; un
+envoi de réverbération recalcule sa boucle de 8 mesures en 0,12 s (0,24 s sans le second étage
+du cache) ; sur la basse du projet d'essai, la pompe à 45 retire 0,12 dB au niveau lu.
+
+### 4.64 Deux masterings : le Deluge et le fichier audio (2 décembre 2026)
+
+Chantier 4, partie D (conception :
+`docs/superpowers/specs/2026-11-28-chantier-4-finir-des-deux-cotes-design.md`, §8 ; plan :
+`docs/superpowers/plans/2026-11-28-chantier-4d-master-audio.md`). **Remplace** la part de §4.60
+qui portait la sortie de l'ordinateur (ton, colle, largeur, niveau poussé, plafond, à même
+`Master`) : ce qui reste sur la machine est le master du Deluge (§4.63) ; ce qui n'est que dans
+le fichier exporté est le **master du fichier**, une chaîne de six modules.
+
+**La chaîne** — `delugeapp/core/mixer.py`, `delugeapp/core/mixdsp.py`, sans Qt :
+
+```python
+@dataclass class AudioMaster:      # dans Master.audio ; tout au neutre : pas un échantillon touché
+    clean_hpf = 0.0; mono_below = 0.0                       # 1. nettoyer (Hz, 0 : éteint)
+    eq_low, eq_lowmid, eq_highmid, eq_high = 0.0            # 2. égaliser (dB, ±12)
+    eq_low_hz=200, eq_lowmid_hz=500, eq_highmid_hz=2500, eq_high_hz=5000
+    eq_lowmid_q = eq_highmid_q = 0.7                        #    (avancé)
+    dyn_low, dyn_mid, dyn_high = 0.0; dyn_x1=200; dyn_x2=2500; glue = 0.0   # 3. dynamique
+    warmth = 0.0                                            # 4. chaleur (0..1)
+    width = 1.0                                             # 5. largeur (0..2)
+    drive = 0.0; ceiling = -1.0                             # 6. niveau (dB ; dBTP)
+    def neutral(self) -> bool
+    def tilted(self, tone) -> AudioMaster   # la bascule d'avant : plateaux ∓3·tone à 250 Hz / 4 kHz
+MODULES = {"clean": …, "eq": …, "dyn": …, "warmth": …, "width": …, "level": …}  # ses champs
+LISTEN_MODES = ("fichier", "deluge"); CHECKS = ("mono", "phone")
+Engine.set_listen(mode); Engine.set_check(mode | None); Engine.set_match(db)
+Engine.input_meter: _InputMeter | None     # posé par la mesure : l'entrée de la chaîne
+
+# mixdsp
+clean_block(x, hpf_hz, state)        # passe-haut Butterworth 24 dB/oct
+mono_bass_block(x, below_hz, state)  # le côté seul, passe-haut Linkwitz-Riley 24 dB/oct
+eq4(low, lowmid, highmid, high, low_hz…, lowmid_q, highmid_q) -> (4, 5)  # plateau, 2 cloches, plateau
+split3(x, low_hz, high_hz, state) -> (grave, médium, aigu)   # LR4 ; somme au module plat
+band_settings(amount, ref_db) -> (seuil, taux, rattrapage)   # 3..12 dB sous ref, 1..3, moitié
+warmth_block(x, amount)              # x + a·(tanh(k·x)/k − x), k = 1 + 3a
+phone_filter() -> (4, 5)             # 150 Hz – 6 kHz, 24 dB/oct
+```
+
+* **L'ordre** (`Engine._output`, `_chain`, `_run_chain`) : la marge, la sortie du Deluge
+  (`_deluge_stage` — elle tourne toujours), puis la chaîne, qui part de la machine
+  (`master.machine`) ou du mélange net : nettoyer, égaliser, trois bandes (chacune contre le
+  niveau fort du mélange et la part qu'un spectre équilibré lui donne, `BAND_OFFSETS_DB`), la
+  colle, la chaleur, la largeur, le limiteur. À l'écoute « fichier », on entend la chaîne ; à
+  l'écoute « deluge », la sortie de la machine **retardée comme la chaîne** (`_delayed`, 220
+  échantillons : le limiteur anticipe) et écrêtée à la pleine échelle, sa crête lue avant. La
+  chaîne tourne aussi à l'écoute « deluge ». Enfin, pour l'oreille seule (`_ear`), l'écoute de
+  contrôle et le gain du niveau égal.
+* **Rien ne saute** (relecture finale) : quand la chaîne change — un bouton, [Avec] / [Tel quel]
+  —, la tranche se rend avec l'ancienne (sur `_ChainState.copy()`) et la nouvelle, et la sortie
+  fond de l'une à l'autre **à l'heure du limiteur** (`Engine._late` : rien sur les 220 premiers
+  échantillons, que l'anticipation tient des deux côtés, puis une rampe) ; le limiteur change de
+  plafond sans repartir de zéro (`Limiter.set_ceiling`, `Limiter.copy`). Fondent de même : une
+  écoute à l'autre (`_late`), une écoute de contrôle à l'autre, la machine au mélange net
+  (l'entrée de la chaîne), le gain du niveau égal (`_late`). Un module au neutre ne calcule rien.
+* `Engine.set_listening(mix, audible, source, listen, check, match)` : tout ce qu'on entend sous
+  un seul verrou. `Engine.set_refs(refs)` : le niveau fort de chaque piste sur le morceau entier
+  (`SongMeasure.refs`, rempli par la mesure) — une section en boucle règle sa colle et sa
+  dynamique comme l'export ; sans lui, contre ce qui est chargé.
+* **L'écoute « fichier » est l'export** (une section l'est dès que le morceau est mesuré) ;
+  l'écoute « deluge » est ce que jouera le morceau écrit ; une écoute de contrôle et le gain du
+  niveau égal ne passent ni dans les vumètres, ni dans la mesure, ni dans l'export, ni dans le
+  projet. `master_song` (l'export) ne mesure pas l'entrée de la chaîne.
+
+**La mesure de l'entrée** — `InputMeasure` (dans `SongMeasure.input`) : continu (< 5 Hz),
+infra-grave (5–30 Hz), côté du grave (< 120 Hz) et au-dessus, en pour-cent de l'énergie
+(corrigés par Parseval) ; corrélation ; niveau fort (95ᵉ centile des fenêtres de 400 ms) et
+plage (95ᵉ − 10ᵉ, fenêtres à plus de 40 dB sous la plus forte écartées) de trois bandes
+(`INPUT_SPLIT = (200, 2500)`, Butterworth d'ordre 8, complémentaires en puissance) ; spectre,
+niveau, crête vraie ; crête de la machine avant l'écrêtage ; niveau de chaque section.
+`measure_song(…, sections=None, inputs=True)` ; `reach_target` ne la refait pas
+(`inputs=False`). `loudness.Integrator.section_levels(starts, end)` : la moyenne des niveaux
+courts d'une section (une fenêtre sous 3 s, `-inf` sous 400 ms, silence sous la porte absolue).
+
+**L'assistant** — `delugeapp/core/mastering.py` :
+
+```python
+STRENGTHS = ("leger", "equilibre", "appuye")          # ×0,5, ×1, ×1,5 — l'égaliseur : la
+                                                      # moitié du chemin, tout, tout à ±6 dB
+@dataclass class ModuleAdvice: module; state ("ok"|"voir"|"attente"); measured; proposal; why
+def advise(measure, master, reference=None, drive=None) -> dict[str, ModuleAdvice]
+def propose(measure, master, strength="equilibre", reference=None, drive=None) -> AudioMaster
+def spectrum_slope(spectrum) -> float | None           # dB par décade, 50 Hz – 10 kHz
+def target_slope(reference) -> (pente, d_après_la_référence)
+```
+
+Il lit l'entrée de la chaîne (jamais sa sortie : il courrait après ses propres réglages).
+Nettoyer : plus de 1 % de continu et d'infra → passe-haut 25 Hz ; plus de 10 % de côté dans le
+grave → grave en mono sous 120 Hz. Égaliser : une pente à plus de 3 dB par décade de −5 (ou de
+la référence) → deux plateaux, trouvés par dichotomie, ±4 dB (±6 « appuyé ») ; une bosse du
+bas-médium (200–500 Hz) de plus de 3 dB → la cloche en retire la moitié ; « réglé » quand la
+chaîne tient la bosse au moins comme la proposition (à 0,3 dB près). Dynamique : une bande dont
+la plage dépasse la plus grande des deux autres de plus de 6 dB → son bouton, l'excès sur 12 dB
+(au plus 1). Chaleur : un goût, « appuyé » seul (0,25). Largeur : sous 0,5 % de côté au-dessus
+du grave le morceau est mono, rien ; de 0,5 à 4 % → 1,15 ; au-delà, une corrélation sous 0,3 →
+0,9 ; bornée à 0,5–1,5. Niveau : la destination (`reach_target`), plafond −1 dBTP ;
+un limiteur qui retient plus de 1,5 dB est « à voir ». Nettoyer et le niveau ne dépendent pas
+de la force. Sans mesure, tout attend et `propose` rend la chaîne telle quelle.
+
+**Le guide** — sept points (`MASTER_POINTS = ("sortie", "grave", "couleur", "dynamique",
+"largeur", "niveau", "cretes")`) : le premier pour la sortie du Deluge (saturée, trop basse),
+les six autres reprennent les états et les propositions de l'assistant, sur le fichier. Le
+ruban de l'étape dit les deux côtés : « Deluge prêt · fichier … ».
+
+**L'écriture et l'export** — `atelier.to_song_spec` n'écrit rien du master du fichier ; le plan
+le dit (« Ne contient pas : le master audio — il n'est que dans le fichier exporté — … »).
+`atelier.file_contents(project)` dit ce que contient le fichier (la sortie choisie, les modules
+réglés) ; `export_master` passe par le même moteur que l'écoute « fichier ».
+
+**Les brouillons d'avant** — `load_draft` passe la sortie d'un brouillon d'avant la partie D
+dans le master du fichier (`_convert_master`, lue dans `__dict__`) : le ton devient la bascule
+de l'égaliseur (`AudioMaster.tilted`, les plateaux exacts de `mixdsp.tilt`) ; colle, largeur,
+niveau poussé, plafond à l'identique — le son ne change pas.
+
+**Mesuré** (2 décembre 2026, sa machine) : la chaîne, tous modules ouverts, 0,94 ms par tranche
+de 2 048 échantillons (médiane ; 0,39 au neutre). Après la relecture (3 décembre, ancien et
+nouveau code en alternance, la machine plus chargée ce jour-là) : neutre et chaîne ouverte
+inchangés (1,2 et 2,8 ms des deux côtés) ; l'écoute « deluge », où la chaîne tourne maintenant
+aussi, passe de 0,7 à 2,8 ms — 6 % d'une tranche de 46 ms ; la mesure d'un
+morceau passe de 3,0 à 5,2 s avec l'entrée ; l'export de son brouillon de 176 s, 23 à 27 s
+(pistes refaites). Sur 66 compositions et ses 11 morceaux de plus de 30 s, la proposition
+« équilibrée » n'en dégrade aucun ; son brouillon, du neutre (−20,9 LUFS, −2,3 dBTP), finit à
+−18,1 LUFS pour −18, −1,1 dBTP, les sept points réglés.
 
 ## 5. Contrats de l'interface
 
@@ -5605,6 +5992,8 @@ en : chapitre Atelier récrit — l'écran, le morceau, le guide, les six étape
 
 ### 5.41 Le studio : la console, le mastering, la sortie, le guide qui mesure (25–27 novembre 2026)
 
+> **Chantier 4, partie C** : les retours et le volet Tranche du studio sont remplacés ; voir §5.45.
+
 Les étapes Mixer, Masteriser et Sortir du studio (§5.40), sur le son du §4.60. Ce paragraphe
 remplace ce que §5.40 disait de « la tranche de mixage » (`MixStrip`, retirée).
 
@@ -5819,7 +6208,287 @@ Tests, en cliquant : `TestLesEspaces`, `TestLesCinqEspaces`, `TestLesOngletsDeLE
 `TestLAccueilMontreLeParcours`, `TestTasks` (mille tâches sans interblocage),
 `TestLeManuelSuitLeParcours` ; `tests/test_atelier.py::TestLeLecteurDitCeQuiSort`.
 
+### 5.43 Le grand rouleau : tirer une note, l'éditeur de clip (28 novembre 2026)
+
+Chantier 4, partie A. Demandé le 28 novembre : « en mode édition avancée, la vue piano roll
+est trop petite pour être exploitable […] un pop-up […] scrollable ». Mesuré sur sa capture :
+8 à 10 px par note, ni défilement ni grossissement, et pas moyen de déplacer une note.
+
+**Les gestes — dans les deux rouleaux** (`ClipView`, `ui/widgets/atelierviews.py`) :
+
+```python
+noteMoved = pyqtSignal(int, int, int, int)   # hauteur, case où elle part, hauteur et case d'arrivée
+noteResized = pyqtSignal(int, int, int)      # hauteur, case où elle part, durée en pas
+noteForced = pyqtSignal(int, int, int)       # hauteur, case où elle part, force 1–100
+keyPressed = pyqtSignal(int)                 # une touche du clavier
+rowPressed = pyqtSignal(str)                 # le nom d'une rangée de batterie
+cellHovered = pyqtSignal(object)             # (hauteur ou rangée, case), ou None
+```
+
+* Une note **tenue par son corps** et tirée d'au moins une case se déplace ; **par son bord
+  droit**, elle se rallonge ; lâchée sans être sortie de sa case, elle se retire, comme avant.
+  Tirée puis ramenée, elle ne bouge pas et ne s'efface pas. Le bord fait `EDGE` = 6 px, un
+  tiers de case au plus ; une note de moins de `EDGE_MIN` = 12 px n'en a pas.
+* Une **barre de la bande des forces** se tire : la force exacte. De deux barres au même
+  endroit (un accord), on tient celle dont le sommet est le plus près de la souris.
+* Le curseur dit le geste (↔, main ouverte, main fermée) ; un contour doré montre où la note
+  ira (`moving()`, `stretching()`, `forcing()` le disent aux essais).
+* Un clic sur une case vide pose la note **où l'on a appuyé**.
+* **Un geste ne commence qu'à `DRAG_MIN` = 4 px de l'appui** — une note tenue, un bord, une
+  barre de force, une note qu'on dessine : en deçà, c'est un clic (au bord d'une case, deux
+  pixels de tremblement suffisaient à en changer). Parti, il suit la souris où qu'elle aille,
+  jusque sur le point d'appui.
+* Pour viser : `note_rect(note, step)`, `edge_point`, `force_point(rang, force)`, `row_rect`.
+
+**Le mode défilant** — `ClipView(scrollable=True)`, choisi à la construction :
+
+* tout le clavier (0 à 127) ; une rangée de `ROW_PX` = 18 px (10 à 36), une rangée de batterie
+  de `DRUM_PX` = 34 px (20 à 60) — peu de rangées remplissent la vue — ; un pas jusqu'à
+  `STEP_PX_MAX` = 64 px, jamais plus étroit que ce qui remplit la largeur ;
+* **une grille entière et une vue** : `_virtual_grid()` rend la grille de tout le contenu,
+  décalée du défilement — toutes les places se calculent sur elle —, `_view_grid()` ce qu'on
+  en voit ; le tracé est rogné par bandes (`_clip`, `_bands` : numéros de mesure, clavier ou
+  noms, forces, tête de lecture). Sans le mode défilant les deux n'en font qu'une, et rien
+  n'est rogné : **le rouleau de l'atelier est le même au pixel** (comparé à `33802ac`) ;
+* `scroll_to`, `scroll_offset`, `set_row_px`, `set_step_px`, `zoom_rows`, `zoom_time`,
+  `fit`, `visible_notes`, `visible_steps`, `view_rect`, `scroll_bars`, `row_px`, `step_px` ;
+* la molette défile en hauteur (trois rangées par cran) ; avec Maj — ou une molette qui
+  penche — dans le temps (quatre pas) ; avec Ctrl elle grossit les rangées, avec Ctrl+Maj le
+  temps, autour de la souris. Hors du mode défilant, elle passe son chemin ;
+* les notes du clip sont **au milieu** tant qu'on n'a pas défilé ou grossi soi-même ;
+  `fit()` et un autre clip les y remettent ; le même clip réaffiché garde sa place ;
+* tirer une note à moins de `EDGE_SCROLL` = 18 px d'un bord fait défiler — une fois le geste
+  commencé : une note tenue sans bouger près du bord ne fait rien défiler — ; hors de la vue,
+  elle vise le bord de ce qu'on voit ; la tête de lecture fait avancer la vue, jamais sous
+  la main.
+
+**L'éditeur de clip** (`ui/clipeditor.py`) : une fenêtre non modale de la fenêtre principale,
+qui n'est qu'une **seconde vue** du clip choisi dans l'atelier.
+
+```python
+class ClipEditor(QWidget):
+    playRequested = pyqtSignal()               # Espace
+    title: QLabel ; view: ClipView             # le rouleau, défilant
+    listen_button, loop_button, context_button, undo_button, redo_button
+    brush: QComboBox                           # le pinceau des conditions, niveau avancé
+    zoom_out_rows, zoom_in_rows, zoom_out_time, zoom_in_time, fit_button
+    info: QLabel ; readout: QLabel             # « 16 notes sur 4 mesures. » ; « Mi3 — mesure 2, temps 3 »
+    octave_down_button, octave_up_button
+    def show_clip(self, clip, color=GOLD, rows=None, editable=False,
+                  title="", info="", notes=True) -> None
+    def set_advanced(self, advanced: bool) -> None
+def place_text(step: int) -> str               # « mesure 2, temps 3[, double croche 2] »
+```
+
+* **[Agrandir]** (volet Notes, rangée d'écoute) et **F11** l'ouvrent
+  (`AtelierPage._open_clip_editor`, `clip_editor()`). La page branche le rouleau de l'éditeur
+  sur les mêmes gestes que le sien (`_wire_clip_view`), nourrit les deux ensemble
+  (`_clip_views`, `_show_in_editor`, `_mark_view`, `_set_playhead`), et tient pour un seul
+  réglage [En boucle], [Avec le morceau], défaire et refaire, le pinceau, le niveau.
+* Échap ferme ; Espace écoute ou arrête — un `QShortcut` de la fenêtre, pas une touche
+  qu'elle reçoit : un bouton cliqué garde le clavier et la prenait pour lui — ; Ctrl+Z et
+  Ctrl+Y défont et refont ; la fenêtre garde sa place (`clipeditor/geometry`, dans `common.window_store()` — le magasin de l'état
+  des fenêtres, que `MainWindow._settings_store` emploie aussi) ; `release_audio` la ferme
+  avec l'application.
+* Une touche du clavier ou le nom d'une rangée fait entendre la note ou le coup, seul
+  (`_key_pressed`, `_row_pressed`) — sauf pendant une écoute du morceau, qu'elle n'interrompt
+  pas.
+* `fit_font(police, texte, largeur)` : le nom de la bande des forces tient dans la colonne
+  du clavier (« VELOCITY » y perdait sa première lettre).
+
+Tests, en cliquant : `TestLesGestesDuRouleau`, `TestLeRouleauQuiDefile`,
+`TestLAtelierDessineALaMain` (déplacer, rallonger, force), `TestLeRouleauFaitEntendre`,
+`TestLEditeurDeClip`.
+
+### 5.44 Le volume par lots : la fenêtre, le parcours, les deux pages (28 novembre 2026)
+
+Chantier 4, partie B. La demande d'un utilisateur, transmise le 28 novembre : « une fonction
+permettant d'effectuer des opérations par lots, par exemple pour ajuster le volume des synthés
+et des kits sur tous les programmes (via un filtre ou autre) […] on règle le volume une bonne
+fois pour toutes, et comme tout le reste suit proportionnellement, on évite d'avoir à tout
+modifier manuellement ». Le cœur : §4.62.
+
+**[Volume par lots…]** — pages Presets, Kits et Morceaux, au niveau avancé (icône `levels`) ;
+sa bulle commence par « Écrit sur la carte, après un aperçu ». Sur la page Morceaux (depuis
+le 3 décembre 2026), deux réglages — pistes de synthé, pistes de kit — et le morceau récrit
+**en place**, ses seuls volumes de piste : la seule commande de la page qui écrit dans un
+morceau (`SongsPage._batch_volume` → `open_batch(self, "song", …)`). Relecture du 3 décembre :
+[Appliquer] sur des morceaux pose une question, « non » par défaut, qui dit combien
+(`_songs_confirmed`) ; au même cran, « tel quel » (le bas du champ, −1) laisse un rôle tel
+qu'il est — le départ des deux réglages d'un morceau ; le lot et l'annulation attendent la fin
+d'une synchronisation (`_syncing` : `ctx.card_work.busy`, au clic et encore à [Appliquer]) ;
+une écriture ou une annulation émet `Page.cardModified` — la fenêtre rafraîchit et envoie au
+Deluge (avant, rien ne partait, pour les presets et les kits non plus) ; la question
+d'annulation dit la nature de ce qu'elle remet ; l'écart dit toujours son signe (« +2,0 dB »,
+`_SignedSpin`).
+
+**Le filtre, c'est la liste.** Le lot porte sur ce que la liste montre sous sa recherche et sa
+catégorie, ou — proposé d'abord — sur les lignes choisies quand il y en a plusieurs.
+
+**Le parcours** (`ui/batchrun.py`) :
+
+```python
+def store() -> Path                       # config.CONFIG_DIR / "lots", lu à chaque appel
+def targets(page) -> tuple[list[str], list[str]]   # (affichés, choisis), dans l'ordre de la liste
+def filter_text(page) -> str              # « recherche « bass », catégorie Bass »
+def open_batch(page, kind: str, done) -> None
+```
+
+1. `page.writable_card()` — la sauvegarde de la carte refuse, et le dit ; une liste vide dit
+   « La liste est vide : rien à régler. » ;
+2. le **relevé** des fichiers part en tâche de fond (`batch.survey` ; un tiers de seconde pour
+   912 presets) ;
+3. la **fenêtre** montre le plan — c'est elle, le plan montré avant d'écrire : [Appliquer]
+   vaut accord, sans seconde question ;
+4. l'**écriture** (`batch.apply`) ou l'**annulation** (`batch.undo`, après une question dont
+   « Non » est le bouton par défaut) part en tâche de fond **avec sa boîte de progression et
+   son [Annuler]** (`modal=True`) ;
+5. le bilan, dans la barre d'état : « Volume par lots : 37 fichiers récrits. [Annuler le
+   dernier lot] revient en arrière. » — la commande n'est proposée que s'il y a eu écriture ;
+   « Volume par lots arrêté : … » après un arrêt en chemin ; « Lot annulé : 37 fichiers
+   remis. » ; « Annulation arrêtée : 12 fichiers remis. [Annuler le dernier lot] remet le
+   reste. ». Les fichiers laissés sont nommés dans une boîte, avec la raison — douze au plus
+   (`_NAMED`), puis « … et N autres. » ;
+6. `done()` : la page relit la fiche de droite (`_on_selected`, `_on_kit_selected`) —
+   l'écouter joue le nouveau volume.
+
+**La fenêtre** (`ui/batchdialog.py`) ne lit ni n'écrit aucun fichier : on lui donne les
+fichiers relevés, elle refait le plan (`batch.plan`) à chaque réglage.
+
+```python
+class BatchDialog(QDialog):
+    def __init__(self, kind, shown, chosen=(), filter_text="", last=None,
+                 color=GOLD, parent=None)
+    scope: QComboBox                      # « Les 5 presets choisis », « Les 37 presets affichés — catégorie Bass »
+    shift_mode, level_mode: QRadioButton  # [Décaler le volume], [Donner le même cran]
+    shifts: dict[str, QDoubleSpinBox]     # par rôle : −12 à +12 dB, pas de 0,5
+    levels: dict[str, QSpinBox]           # par rôle : 0 à 50, 25 au départ
+    table: QTableWidget                   # Fichier | Avant | Après | Remarque
+    summary: QLabel                       # la phrase du plan
+    undo_button, close_button, apply_button
+    def plan(self) -> batch.Plan
+    def wants(self) -> str                # "apply", "undo" ou ""
+```
+
+* Les lignes choisies ne passent devant que s'il y en a **plusieurs** : une seule ligne
+  choisie, c'est la ligne où l'on est.
+* L'aperçu montre **ce qui change d'abord**, en clair ; ce qui ne change pas et ce qui est
+  laissé suivent, effacés. La colonne des remarques (« bute au maximum », « volume
+  automatisé : laissé », « fichier illisible : laissé ») ne paraît que s'il y en a.
+* **Les colonnes des crans ont une largeur fixe, mesurée une fois le tableau rempli**
+  (`resizeColumnToContents` à la fin de `_refresh`) — jamais « à la largeur du contenu »
+  (`ResizeToContents`) : elles se remesuraient à chaque case écrite, et refaire l'aperçu de
+  ses 912 presets prenait 34 s. Mesuré depuis : 30 ms par réglage, 38 ms pour ouvrir la
+  fenêtre.
+* [Appliquer] ne s'allume que s'il y a quelque chose à écrire.
+* **Aucun bouton par défaut** : Entrée dans un champ valide le champ, rien de plus (le
+  premier bouton d'une fenêtre Qt est sinon son bouton par défaut — c'était [Annuler le
+  dernier lot]).
+* [Annuler le dernier lot] ne propose que le dernier lot **de la carte ouverte** ; une
+  remise qui bute dit « Annulation incomplète : … [Annuler le dernier lot] réessaie. » ; une
+  erreur inattendue en plein lot est dite dans une boîte, avec ce qu'il reste à faire, et la
+  page relit ce qu'elle montre (`batchrun._failed`).
+* [Annuler le dernier lot] est gris sans lot ; sa bulle nomme le lot (« Lot du 28/11 à
+  10h42 : 37 presets, −3 dB ») — sans date si le journal n'en a plus de lisible.
+* Chaque commande s'explique par une infobulle posée dans le code (pas de bloc au registre
+  d'aide) ; `aide.manquantes(fenetre, "BatchDialog")` le vérifie.
+* La fenêtre sait montrer un lot de **morceaux** — deux réglages, « Pistes de synthé » et
+  « Pistes de kit », le détail piste par piste sous la souris —, qu'aucune page n'ouvre.
+
+**À savoir** : [Écouter le kit] ramène un kit trop fort sous la saturation (un garde-fou de
+l'aperçu, `render.render_kit`) : un écart de volume ne s'y entend pas toujours ; sur la
+machine, il s'applique (`render.kit_gain` : −3,00 dB).
+
+Tests, en cliquant : `TestLaFenetreDesLots`, `TestLeVolumeParLots` (dont l'arrêt en chemin :
+le bouton [Annuler] de la boîte de progression est cliqué pendant que le travail attend).
+
 ---
+
+### 5.45 La console règle le Deluge (28 novembre – 2 décembre 2026)
+
+Chantier 4, partie C (§4.63 pour le cœur). **Remplace** la part de §5.41 qui décrivait les
+retours de l'ordinateur et le volet Tranche du studio.
+
+* **La tranche** (`ConsoleStrip`) : son nom, la place, l'envoi vers la réverbération **du
+  Deluge** (0 à 50, verrouillé pour une piste MIDI ou CV), le curseur de niveau, les vumètres,
+  [M] et [S]. Plus de retours [Réverb.] et [Écho] à droite des pistes : la sortie seule.
+* **Le volet Tranche** (`StripPane`) : la place, puis `MACHINE_KEYS` — Passe-haut, Grave, Aigu,
+  Compress., Pompe, Réverb., Écho ; en avancé Fréq. grave, Fréq. aigu, Taux, Attaque, Relâche,
+  Temps. Chaque bouton part de ce que le son porte (son arc aussi) ; y revenir rend `None` ;
+  dessous, `machine_text` : « 20 · 266 Hz », « éteinte », « +3 · +1,9 dB », « 4 : 1 ». Une
+  piste MIDI ou CV (`set_subject("computer")`) n'a que sa place, et le volet le dit ; une
+  batterie sans kit verrouille la pompe, et le dit.
+* **Un réglage de la machine recalcule sa piste en fond** (`_machine_set`, `_song_master_set` →
+  `_mix_changed(recompute=True)`) : la boucle — ou le morceau entier qui joue en direct — ne
+  s'arrête pas ; `set_busy` affiche « La piste se recalcule : le réglage s'entend dans un
+  instant. » jusqu'aux pistes neuves ; au morceau entier, la lecture garde sa place
+  (`_play_tracks`, `keep` ou `seek`). Le niveau, la place, la marge s'entendent à l'instant.
+* **« Sur le Deluge »** (`DelugeMasterPane`), à l'étape Masteriser, sous l'équilibre : Colle
+  et Taille ; en avancé les six réglages du compresseur maître, l'amortissement et la largeur
+  (« Diffusion » en modèle Mutable). La colle s'entend avec la couleur [Deluge].
+* **Une proposition du guide qui règle la machine** se rend une fois sur une copie du projet,
+  dans le cache partagé sous `"jumeau"`, puis « Avec… » et « Tel quel » basculent sans couper
+  la boucle.
+* **La case [Reporter le mixage sur le Deluge]** paraît dès que la console a quelque chose à
+  donner (`reportable`) ; cochée d'office ; cochée, un morceau de la carte est rebâti, et
+  l'étape le dit.
+* **La figure « console » du manuel** : spectre, tranche, envoi, sortie, guide — cinq repères,
+  sans retours.
+
+### 5.46 L'étape Masteriser : deux volets, l'écoute dite, l'assistant (2 décembre 2026)
+
+Chantier 4, partie D (§4.64 pour le cœur). **Remplace** le volet de la sortie de §5.41
+(`MasterPane`, ses quatre boutons ton, colle, largeur, niveau poussé — retirés de
+`console.py`).
+
+* **« À l'écoute : Deluge | Fichier »**, dans l'en-tête de la zone de l'atelier, aux étapes
+  Mixer, Masteriser et Sortir : on sait toujours laquelle on entend (`_set_listen` →
+  `Engine.set_listen`). À l'étape Masteriser, le volet ouvert la choisit.
+* **Deux volets** — [Sur le Deluge] et [Fichier audio] — et, sur la même rangée, les écoutes de
+  contrôle [Mono] et [Petit haut-parleur] (`_set_check`, pour l'oreille seule). Sous chaque
+  volet, une phrase : « Ces réglages partent avec le morceau. » / « Ces réglages ne sont que
+  dans le fichier exporté. »
+* **Sur le Deluge** : `DelugeMasterPane` (§5.45), la crête de la sortie de la machine sur le
+  morceau entier (saturée au-dessus de 0 dBFS), l'équilibre.
+* **Fichier audio** — `delugeapp/ui/widgets/mastering.py` :
+  * `AudioMasterPane` : d'où part la chaîne — [Deluge] (la sortie de la machine) ou [Nette] (le
+    mélange) — puis six rangées (`_ModuleRow`), une par module, dans l'ordre du son ; chaque
+    rangée a sa marque d'état (`paint_point_mark`, partagée avec le guide), sa ligne de
+    l'assistant, ses boutons (`audio_text` : « 25 Hz », « +2,0 dB », « 1,15 ») — en avancé, les
+    fréquences, les largeurs de cloche, les coupures, le plafond —, [Écouter] (sa proposition,
+    sur la chaîne du projet ; un second clic rend le morceau tel quel) et [Garder] (la prendre,
+    d'un geste que [Défaire] rend). Signaux `changed(clé,
+    valeur)`, `pressed`, `released`, `listen(module)`, `keep(module)`.
+  * `LevelTimeline` (le niveau de chaque section contre la cible), `GainReduction` (ce que
+    retient chaque bande, la colle, le limiteur ; échelle 12 dB), `CorrelationMeter`.
+  * `MixSpectrum.set_target(slope, slack, pivot)` : la pente visée et sa bande de tolérance sur
+    le spectre ; `set_eq_curve` : la courbe de l'égaliseur. `LoudnessMeter.set_before` : « avant
+    … LUFS, crête … dB ».
+* **[Proposer un mastering]** et ses trois forces ([Léger], [Équilibré], [Appuyé]) :
+  `mastering.propose` rend une chaîne candidate (`_set_candidate`) ; changer de force la refait
+  (et la fait entendre, si on l'écoutait). [Avec] / [Tel quel] basculent de l'une à l'autre sans
+  couper la boucle (`_hear_candidate`), **au même niveau** : le plus fort des deux est baissé au
+  niveau de l'autre, rien n'est jamais monté (`_match_db`, lu sur la mesure ; aucun limiteur ne
+  suit). Le niveau égal ne vaut que dans la comparaison (`_comparing`) : à l'étape Masteriser, à
+  l'écoute « Fichier », le projet ou la copie de la proposition au moteur, et le niveau de la
+  proposition mesuré avec la mesure d'aujourd'hui — un geste qui périme la mesure le retire, et
+  la mesure suivante le remesure. On entend la proposition tant que le moteur joue sa copie
+  (`_hearing_candidate`, `_set_preview` : l'arrêt, une autre écoute, un geste la lui retirent,
+  et la barre le dit). La proposition d'un module ne pose que ses réglages
+  (`_candidate_fields`, `_candidate_audio`) ; un autre morceau l'efface. [Garder] la prend,
+  [Laisser] la retire.
+* **Les écoutes de contrôle** ne valent qu'à l'étape Masteriser, en mode avancé : ailleurs, en
+  mode simple, sur un autre morceau, elles s'éteignent (`_end_checks`). Aux étapes sans
+  interrupteur (Idée, Développer, Structurer), on entend le fichier.
+* **Une autre destination** jette le niveau à pousser calculé pour l'ancienne et le recalcule
+  (`_forget_reach`, `_reach`) ; le module « 6. Niveau » dit le niveau calculé, comme le guide.
+* **La mesure** (`_measure_song`, en fond, avec les débuts des sections) remplit l'entrée de la
+  chaîne ; l'assistant (`mastering.advise`) en dit l'état de chaque module, et le guide ses sept
+  points.
+* **Sortir** : le plan du fichier dit ce qu'il contient (`atelier.file_contents`) — « tel que
+  l'écoute « Fichier » le fait entendre » —, et qu'une proposition de l'assistant en attente
+  n'y est pas (3 décembre) ; celui du morceau écrit, ce qu'il ne contient pas (le master
+  audio).
 
 ## 6. Contraintes de robustesse
 

@@ -31,7 +31,7 @@ from .. import genres, theory
 from ..accomp import STEPS_PER_BAR
 from .findings import key_name
 from .fixes import Fix
-from .mixing import OK, WAITING
+from .mixing import OK, SEE, WAITING
 from .reading import Reading, read
 from .verdict import ERROR, LISTEN
 
@@ -528,12 +528,24 @@ def stage_status(project, reading: Reading, findings: list, mix=None,
                              N_("%d points sur 5")) % settled,
                       settled == len(mix))
         if _measured(master) and song is not None:
-            level = decimal(song.integrated, 1)
-            left = sum(1 for point in master if point.state != OK)
-            mastering = (tr("%s LUFS · prêt") % level, True) if not left \
-                else (tr("%s LUFS · %s") % (level, plural(
-                    left, N_("%d point à voir"), N_("%d points à voir"))
-                    % left), False)
+            # Les deux masterings : la sortie du Deluge, puis le fichier.
+            output = next((point for point in master
+                           if point.key == "sortie"), None)
+            # Un point qui attend sa mesure n'est pas « à voir ».
+            left = sum(1 for point in master
+                       if point.key != "sortie" and point.state == SEE)
+            if output is None or output.state == WAITING:
+                deluge = tr("Deluge à mesurer")
+            elif output.state == OK:
+                deluge = tr("Deluge prêt")
+            else:
+                deluge = tr("Deluge à voir")
+            audio = tr("fichier %s LUFS") % decimal(song.integrated, 1) \
+                if not left else plural(left, N_("fichier %d point à voir"),
+                                        N_("fichier %d points à voir")) % left
+            mastering = (deluge + " · " + audio,
+                         output is not None and output.state == OK
+                         and not left)
 
     written = bool(getattr(project, "written", None))
     exported = bool(getattr(project, "exported", ""))

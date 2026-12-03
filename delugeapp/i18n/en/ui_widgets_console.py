@@ -18,8 +18,6 @@ TEXTS = {
         "a click selects the track and shows every setting of its strip",
     "La place de la piste, de gauche à droite ; un double-clic la recentre":
         "Where the track sits, from left to right; a double-click centres it",
-    "Ce que la piste envoie à la réverbération ; un double-clic l'éteint":
-        "What the track sends to the reverb; a double-click turns it off",
     "Le niveau de la piste dans le mélange, en décibels : tirez le curseur "
     "(Maj pour régler fin), ou la molette ; un double-clic le remet à 0 dB. "
     "Il vaut sur l'ordinateur — et sur le Deluge si vous y reportez le "
@@ -36,12 +34,6 @@ TEXTS = {
     "l'oreille seulement":
         "Solo: plays this track only; a second click brings the others back. "
         "For the ear only",
-    "un clic montre les réglages de ce retour":
-        "a click shows this return's settings",
-    "Le niveau de ce qui revient dans le mélange, en décibels ; un "
-    "double-clic le remet à 0 dB":
-        "The level of what comes back into the mix, in decibels; a "
-        "double-click resets it to 0 dB",
     "Master": "Master",
     "la sortie du mélange : sa marge, son niveau":
         "the mix output: its headroom, its level",
@@ -67,99 +59,21 @@ TEXTS = {
     "plage %s LU": "range %s LU",
     "à remesurer": "measure again",
     # Le volet Tranche
-    "1/16": "1/16",
-    "1/8 triolet": "1/8 triplet",
-    "1/8": "1/8",
-    "1/8 pointé": "1/8 dotted",
-    "1/4": "1/4",
     "Place": "Pan",
     "Passe-haut": "High-pass",
-    "Retire le grave sous cette fréquence, pour laisser la place à la basse "
-    "et à la grosse caisse ; tout en bas, il est éteint":
-        "Removes the lows below this frequency, to leave room for the bass "
-        "and the kick; all the way down, it is off",
     "Grave": "Low",
-    "Le grave de la piste, autour de 100 Hz : plus de corps, ou moins":
-        "The track's lows, around 100 Hz: more body, or less",
-    "Médium": "Mid",
-    "Le médium de la piste : sa présence, ou un creux qui laisse passer une "
-    "autre piste":
-        "The track's mids: its presence, or a dip that lets another track "
-        "through",
-    "Fréq. méd.": "Mid freq.",
-    "La fréquence où agit le bouton Médium, de 200 Hz à 6 kHz":
-        "The frequency the Mid knob works at, from 200 Hz to 6 kHz",
     "Aigu": "High",
-    "L'aigu de la piste, au-dessus de 8 kHz : plus d'air, ou moins":
-        "The track's highs, above 8 kHz: more air, or less",
-    "Resserre les écarts de niveau de la piste : ses notes fortes sont "
-    "retenues, et l'ensemble remonté":
-        "Narrows the track's level swings: its loud notes are held back, and "
-        "the whole is brought up",
     "Pompe": "Pump",
-    "Baisse la piste à chaque coup grave de la batterie, jusqu'à 12 dB : la "
-    "grosse caisse passe, et le reste respire avec elle":
-        "Lowers the track on every low drum hit, by up to 12 dB: the kick "
-        "comes through, and the rest breathes with it",
     "Réverb.": "Reverb",
     "Écho": "Echo",
-    "Ce que la piste envoie à l'écho ; un double-clic l'éteint":
-        "What the track sends to the echo; a double-click turns it off",
     "Taille": "Size",
-    "La durée de la résonance, de 0,3 à 6 secondes":
-        "How long the reverb rings, from 0.3 to 6 seconds",
-    "Couleur": "Colour",
-    "La couleur de la réverbération, de sombre à claire":
-        "The colour of the reverb, from dark to bright",
     "Temps": "Time",
-    "Le temps entre deux répétitions, calé sur le tempo du morceau":
-        "The time between two repeats, locked to the song's tempo",
-    "Répétition": "Feedback",
-    "Ce que chaque répétition garde de la précédente : plus il y en a, plus "
-    "l'écho dure":
-        "What each repeat keeps of the one before: the more of it, the "
-        "longer the echo lasts",
     "G %d %%": "L %d%%",
     "D %d %%": "R %d%%",
-    "%d Hz": "%d Hz",
-    "%s s": "%s s",
     "Compress.": "Compress.",
     # Le volet de la sortie
-    "Ton": "Tone",
-    "Le ton d'ensemble du morceau : plus sombre ou plus brillant, de trois "
-    "décibels au plus":
-        "The song's overall tone: darker or brighter, by three decibels at "
-        "most",
     "Colle": "Glue",
-    "Une compression douce de tout le mélange, qui soude les pistes entre "
-    "elles":
-        "A gentle compression of the whole mix, which binds the tracks "
-        "together",
     "Largeur": "Width",
-    "La largeur stéréo du morceau, de mono à élargi ; le grave reste au "
-    "centre":
-        "The song's stereo width, from mono to widened; the lows stay in the "
-        "centre",
-    "Niveau": "Level",
-    "Ce qu'on pousse dans le limiteur : le morceau sonne plus fort, au prix "
-    "de ses crêtes":
-        "What is pushed into the limiter: the song sounds louder, at the "
-        "cost of its peaks",
-    "neutre": "neutral",
-    "sombre %d %%": "dark %d%%",
-    "brillant %d %%": "bright %d%%",
-    "mono": "mono",
-    "tel quel": "as is",
-    "Deluge": "Deluge",
-    "La sortie du Deluge : ses aigus adoucis, et sa saturation quand le "
-    "mélange est fort — le morceau sonne comme sur la machine":
-        "The Deluge's output: its softened highs, and its saturation when "
-        "the mix is loud — the song sounds as it does on the machine",
-    "Nette": "Clean",
-    "Sans la sortie du Deluge : le mélange tel quel, plus clair, sans "
-    "saturation":
-        "Without the Deluge's output: the mix as it is, clearer, with no "
-        "saturation",
     # Le niveau du morceau, limiteur compris
     "Le niveau du morceau entier (LUFS intégré) contre la cible de sa "
     "destination, sa crête vraie, sa plage, et ce que le limiteur retient en "
@@ -168,4 +82,95 @@ TEXTS = {
         "its destination, its true peak, its range, and what the limiter "
         "holds back on average when it works. The light line follows the "
         "level of what is playing",
+    # Chantier 4 : la console règle la machine
+    "Ce que le son envoie à la réverbération du morceau, au cran du Deluge ; "
+    "un double-clic rend ce que le son porte":
+        "What the sound sends to the song's reverb, at the Deluge's step; a "
+        "double-click gives back what the sound carries",
+    "Sur l'ordinateur seulement : cette piste ne sonne pas sur le Deluge":
+        "On the computer only: this track does not play on the Deluge",
+    "Le passe-haut du son sur le Deluge, au cran de la machine : il retire "
+    "le grave sous sa coupure, pour laisser la place à la basse et à la "
+    "grosse caisse ; 0 l'éteint":
+        "The sound's high-pass on the Deluge, at the machine's step: it "
+        "removes the lows under its cutoff, to make room for the bass and "
+        "the kick; 0 turns it off",
+    "Le grave de l'égaliseur du son sur le Deluge, de −25 à +25 : plus de "
+    "corps, ou moins ; 0 n'y touche pas":
+        "The bass of the sound's EQ on the Deluge, from −25 to +25: more "
+        "body, or less; 0 leaves it alone",
+    "L'aigu de l'égaliseur du son sur le Deluge, de −25 à +25 : plus d'air, "
+    "ou moins ; 0 n'y touche pas":
+        "The treble of the sound's EQ on the Deluge, from −25 to +25: more "
+        "air, or less; 0 leaves it alone",
+    "Le seuil du compresseur du son sur le Deluge : 0 l'éteint ; plus haut, "
+    "il retient davantage ses notes fortes":
+        "The threshold of the sound's compressor on the Deluge: 0 turns it "
+        "off; higher, it holds back its loud notes more",
+    "La pompe du sidechain sur le Deluge : la piste baisse à chaque coup de "
+    "la grosse caisse, et remonte entre deux ; 0 l'éteint":
+        "The sidechain pump on the Deluge: the track dips on every kick hit, "
+        "and comes back in between; 0 turns it off",
+    "Ce que le son envoie à la réverbération du morceau, sur le Deluge comme "
+    "à l'écoute ; 0 l'éteint":
+        "What the sound sends to the song's reverb, on the Deluge as in "
+        "listening; 0 turns it off",
+    "La quantité d'écho du son sur le Deluge — ce que chaque répétition "
+    "garde de la précédente ; 0 l'éteint":
+        "The amount of the sound's echo on the Deluge — what each repeat "
+        "keeps of the one before; 0 turns it off",
+    "Fréq. grave": "Bass freq.",
+    "Où agit le bouton Grave : plus bas ou plus haut que ses 200 Hz":
+        "Where the Bass knob acts: lower or higher than its 200 Hz",
+    "Fréq. aigu": "Treble freq.",
+    "Où agit le bouton Aigu : plus bas ou plus haut que ses 2,8 kHz":
+        "Where the Treble knob acts: lower or higher than its 2.8 kHz",
+    "Taux": "Ratio",
+    "De combien le compresseur du son retient ce qui passe son seuil":
+        "How much the sound's compressor holds back what goes over its "
+        "threshold",
+    "Attaque": "Attack",
+    "Le temps que met le compresseur du son à retenir":
+        "How long the sound's compressor takes to hold back",
+    "Relâche": "Release",
+    "Le temps que met le compresseur du son à rendre":
+        "How long the sound's compressor takes to let go",
+    "Le temps entre deux répétitions de l'écho, calé sur le tempo":
+        "The time between two echo repeats, locked to the tempo",
+    "La piste se recalcule : le réglage s'entend dans un instant.":
+        "The track is being recomputed: the setting will be heard in a "
+        "moment.",
+    "Le seuil du compresseur maître du Deluge, qui tient le morceau entier : "
+    "plus haut, il resserre davantage ; il s'écrit dans le morceau":
+        "The threshold of the Deluge's master compressor, which holds the "
+        "whole song: higher, it tightens more; it is written into the song",
+    "La taille de la réverbération du morceau sur le Deluge — celle où "
+    "chaque piste envoie son bouton Réverb. ; elle s'écrit dans le morceau":
+        "The size of the song's reverb on the Deluge — the one every track "
+        "sends its Reverb knob to; it is written into the song",
+    "De combien le compresseur maître retient ce qui passe son seuil":
+        "How much the master compressor holds back what goes over its "
+        "threshold",
+    "Le temps que met le compresseur maître à retenir":
+        "How long the master compressor takes to hold back",
+    "Le temps que met le compresseur maître à rendre":
+        "How long the master compressor takes to let go",
+    "Filtre dét.": "Detect. filter",
+    "Le passe-haut de la détection du compresseur maître : le grave le fait "
+    "moins réagir":
+        "The high-pass of the master compressor's detection: the lows make "
+        "it react less",
+    "Dosage": "Blend",
+    "La part compressée du son ; le reste passe tel quel":
+        "The compressed share of the sound; the rest goes through as is",
+    "Amorti": "Damping",
+    "L'amortissement de la réverbération : plus haut, sa queue est plus "
+    "sombre":
+        "The reverb's damping: higher, its tail is darker",
+    "La largeur de la réverbération — sa diffusion, dans le modèle d'un "
+    "morceau neuf":
+        "The reverb's width — its diffusion, in a new song's model",
+    "Diffusion": "Diffusion",
+    # Chantier 4, partie D : avant le master du fichier
+    "avant %s LUFS, crête %s dB": "before %s LUFS, peak %s dB",
 }

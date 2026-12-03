@@ -12,6 +12,7 @@ faire échouer la suite.
 
 from __future__ import annotations
 
+import contextlib
 import faulthandler
 import hashlib
 import os
@@ -2923,8 +2924,9 @@ class TestLesCinqEspaces(MainWindowCase):
         self.assertIn("F10", fenetre)
         self.assertIn("Ctrl+Shift+I", fenetre)
         self.assertEqual(fenetre - dits, set())
-        # Et rien qui n'existe pas : hors Ctrl+Z et Ctrl+Y, ceux de l'atelier.
-        self.assertEqual(dits - fenetre, {"Ctrl+Z", "Ctrl+Y"})
+        # Et rien qui n'existe pas : hors Ctrl+Z, Ctrl+Y et F11, ceux de
+        # l'atelier.
+        self.assertEqual(dits - fenetre, {"Ctrl+Z", "Ctrl+Y", "F11"})
 
     def test_ctrl_f_n_est_plus_une_recherche_globale(self):
         """La recherche « partout » a quitté la barre du haut : Ctrl+F vise
@@ -6120,12 +6122,14 @@ class TestPetitEcran(MainWindowCase):
                              (piece.width(), piece.height()),
                              "une pièce de la console est coupée")
         self.assertGreaterEqual(premiere.fader.height(), 46)
-        # Le volet Tranche : les dix boutons d'une piste, sans rien couper.
+        # Le volet Tranche : les quatorze boutons d'une piste en avancé — sa
+        # place et les réglages de la machine —, sans rien couper en
+        # largeur.
         premiere.name_label.click()
         for _ in range(6):
             _APP.processEvents()
         volet = atelier._strip_pane
-        self.assertEqual(len(volet.shown_keys()), 10)
+        self.assertEqual(len(volet.shown_keys()), 14)
         self.assertLessEqual(volet.width(), atelier._mix_panes.width())
 
     def test_l_etape_masteriser_tient_dans_la_plus_petite_fenetre(self):
@@ -6154,10 +6158,13 @@ class TestPetitEcran(MainWindowCase):
             self.assertLessEqual(
                 piece.mapTo(win, QPoint(piece.width(), 0)).x(), win.width())
 
-    def test_l_etape_masteriser_ne_defile_pas_a_1440(self):
-        """À 1440 × 900, guide ouvert, mode avancé : toute l'étape tient
-        dans le plan de travail — les quatre boutons de la sortie côte à
-        côte, rien à faire défiler, rien de coupé."""
+    def test_l_etape_masteriser_ne_defile_qu_en_hauteur_a_1440(self):
+        """À 1440 × 900, guide ouvert, mode avancé : la tête de l'étape — la
+        destination, les deux volets, le niveau, l'équilibre — tient sans
+        rien faire défiler ; les six modules du master du fichier se
+        trouvent en descendant (partie D : ils ne tiennent pas dans un plan
+        de travail de cette hauteur). Jamais rien à faire défiler en
+        largeur, ni de bouton coupé."""
         self.ctx.settings.interface_level = "avance"
         win = self.window()
         win.resize(1440, 900)
@@ -6172,22 +6179,32 @@ class TestPetitEcran(MainWindowCase):
         self.assertFalse(atelier._guide_floats)
         self.assertFalse(atelier._guide.is_collapsed())
         etape = atelier._master_scroll
-        self.assertEqual(etape.verticalScrollBar().maximum(), 0)
         self.assertEqual(etape.horizontalScrollBar().maximum(), 0)
-        pieces = {"niveau": atelier._loudness, "équilibre": atelier._balance,
-                  "mesurer": atelier._measure_button,
-                  "référence": atelier._reference_button}
-        pieces.update(atelier._master_knobs)
-        pieces.update({"couleur %s" % cle: bouton for cle, bouton
-                       in atelier._colour_buttons.items()})
-        for nom, piece in pieces.items():
+        tete = {"niveau": atelier._loudness, "équilibre": atelier._balance,
+                "mesurer": atelier._measure_button,
+                "référence": atelier._reference_button}
+        tete.update({"volet %s" % cle: bouton for cle, bouton
+                     in atelier._master_volets.items()})
+
+        def entiere(nom, piece):
             # Le bouton principal porte un halo : sa région visible le
             # déborde. Une pièce coupée en a une plus petite qu'elle.
             vu = piece.visibleRegion().boundingRect()
             self.assertGreaterEqual(
                 (vu.width(), vu.height()), (piece.width(), piece.height()),
                 "une pièce de l'étape est coupée : %s" % nom)
-            self.assertGreaterEqual(vu.height(), piece.height(), nom)
+
+        etape.verticalScrollBar().setValue(0)
+        _APP.processEvents()
+        for nom, piece in tete.items():
+            entiere(nom, piece)
+        bas = dict(atelier._master_knobs)
+        bas.update({"couleur %s" % cle: bouton for cle, bouton
+                    in atelier._colour_buttons.items()})
+        for nom, piece in bas.items():
+            etape.ensureWidgetVisible(piece, 0, 0)
+            _APP.processEvents()
+            entiere(nom, piece)
 
     def _console_a(self, largeur, hauteur, genre):
         win = self.window()
@@ -6209,21 +6226,20 @@ class TestPetitEcran(MainWindowCase):
         self.assertEqual(
             atelier._mix_scroll.horizontalScrollBar().maximum(), 0,
             "les tranches défilent : il en reste derrière le bord")
-        for tranche in (*atelier._strips.values(),
-                        *atelier._return_strips.values(),
-                        atelier._output_strip):
+        for tranche in (*atelier._strips.values(), atelier._output_strip):
             vu = tranche.visibleRegion().boundingRect()
             self.assertEqual(vu.width(), tranche.width(), tranche.name())
 
-    def test_cinq_pistes_et_les_retours_tiennent_a_1440(self):
+    def test_cinq_pistes_tiennent_a_1440(self):
         """Vu à 1 440 × 900 sur son brouillon, guide ouvert : cinq pistes,
         deux retours et la sortie demandaient 540 px pour 470 — l'écho
-        restait caché derrière une barre de défilement."""
+        restait caché derrière une barre de défilement. (Les retours s'en
+        sont allés au chantier 4.)"""
         atelier = self._console_a(1440, 900, "synthwave")
         self.assertEqual(len(atelier._strips), 5)
         self._sans_defiler(atelier)
 
-    def test_quatre_pistes_et_les_retours_tiennent_a_1366(self):
+    def test_quatre_pistes_tiennent_a_1366(self):
         """Le portable courant, 1 366 × 768, guide ouvert."""
         atelier = self._console_a(1366, 768, "house")
         self.assertEqual(len(atelier._strips), 4)
@@ -6364,6 +6380,15 @@ class TestChaqueCommandeSExplique(MainWindowCase):
                     _APP.processEvents()
             yield cle, page
 
+    def _fenetres_a_part(self):
+        """Les fenêtres qui s'expliquent comme une page sans en être une :
+        l'éditeur de clip de l'atelier."""
+        from delugeapp.ui.clipeditor import ClipEditor
+
+        fenetre = ClipEditor()
+        self.addCleanup(fenetre.deleteLater)
+        yield "ClipEditor", fenetre
+
     def test_aucune_commande_muette(self):
         from delugeapp.ui import aide
 
@@ -6408,13 +6433,16 @@ class TestChaqueCommandeSExplique(MainWindowCase):
         from delugeapp.ui import aide
 
         vues: dict[str, set] = {}
-        for cle, page in self._toutes_les_pages():
+        for cle, page in list(self._toutes_les_pages()) \
+                + list(self._fenetres_a_part()):
             trouvees = set()
             # Les commandes de la page, celles de son lecteur comprises :
             # logé dans la barre du haut, il n'est plus parmi ses enfants.
             for widget in aide.commandes(page):
                 trouvees.update(aide._cles_du_widget(page, widget))
             vues[cle] = trouvees
+        self.assertEqual(set(aide.EXPLICATIONS) - set(vues), set(),
+                         "un bloc d'explications que l'essai ne visite pas")
 
         fantomes = []
         for cle, table in aide.EXPLICATIONS.items():
@@ -8687,6 +8715,47 @@ class TestLeLecteurMonte(MainWindowCase):
         _clic_gauche(win._stop_button)
         self.assertFalse(lecteur.is_playing)
         self.assertIsNone(page._heard)
+
+    def test_l_editeur_de_clip_survit_a_la_page_et_ferme_avec_la_fenetre(self):
+        """Ouvert depuis l'atelier, l'éditeur de clip est une fenêtre de
+        l'application : on y travaille encore quand une autre page est
+        montrée, et il se ferme avec elle."""
+        from PyQt6.QtTest import QTest
+
+        win = self.window()
+        page = self._atelier(win, compose=True)
+        basse = next(i for i, t in enumerate(page._project.tracks)
+                     if t.part == "Basse")
+        QTest.mouseClick(page._matrix, Qt.MouseButton.LeftButton,
+                         Qt.KeyboardModifier.NoModifier,
+                         page._matrix.name_center(basse).toPoint())
+        _APP.processEvents()
+        page._expand_button.click()
+        _APP.processEvents()
+        fenetre = page.clip_editor()
+        self.assertIsNotNone(fenetre)
+        self._widgets.append(fenetre)
+        self.assertTrue(fenetre.isVisible())
+        self.assertIs(fenetre.parentWidget(), win)
+        win.go_to("Kits")
+        _APP.processEvents()
+        self.assertTrue(fenetre.isVisible(), "elle reste ouverte")
+        clip = page._clip()
+        avant = clip.note_count
+        vue = fenetre.view
+        libre = next((note, pas) for note in range(72, 96)
+                     for pas in range(0, clip.steps, 2)
+                     if vue.note_rect(note, pas).isEmpty())
+        vue.scroll_to(0.0, (127 - libre[0] - 6) * vue.row_px())
+        with self.assertNoLogs("delugeapp.ui", level="ERROR"):
+            QTest.mouseClick(vue, Qt.MouseButton.LeftButton,
+                             Qt.KeyboardModifier.NoModifier,
+                             vue.note_center(*libre).toPoint())
+            _APP.processEvents()
+        self.assertEqual(clip.note_count, avant + 1)
+        win.close()
+        _APP.processEvents()
+        self.assertFalse(fenetre.isVisible())
 
     def test_un_lecteur_qui_leve_laisse_le_commun(self):
         from unittest import mock
@@ -11343,16 +11412,18 @@ class TestLeManuelSeLit(WidgetCase):
                     self.assertIn(couleur.upper(), vues)
 
     def test_le_manuel_decrit_les_points_du_guide(self):
-        """Les cinq points du mixage et les trois du mastering ont leur
-        section, sous le nom que le guide leur donne ; le glossaire a les
+        """Les cinq points du mixage et les sept du mastering ont leur
+        ligne, sous le nom que le guide leur donne ; le glossaire a les
         cinq mots de ces deux étapes."""
         attendus = {
             "fr": (("Les niveaux", "La place", "Le grave", "L'espace",
-                    "La marge", "La couleur", "Le niveau", "Les crêtes"),
+                    "La marge", "La sortie", "La couleur", "La dynamique",
+                    "La largeur", "Le niveau", "Les crêtes"),
                    ("Crête vraie", "LUFS", "Marge", "Passe-haut",
                     "Pompe (sidechain)")),
             "en": (("Levels", "Placement", "Low end", "Space", "Headroom",
-                    "Colour", "Loudness", "Peaks"),
+                    "Output", "Colour", "Dynamics", "Width", "Loudness",
+                    "Peaks"),
                    ("True peak", "LUFS", "Headroom", "High-pass",
                     "Pump (sidechain)")),
         }
@@ -11659,7 +11730,8 @@ class TestLeManuelSuitLeParcours(WidgetCase):
             with self.subTest(langue=langue):
                 for touche in ("[[Ctrl+1]]", "[[Ctrl+5]]", "[[Alt+1]]",
                                "[[Alt+4]]", "[[F10]]", "[[Ctrl+M]]",
-                               "[[Ctrl+G]]", "[[Ctrl+,]]", "[[F1]]"):
+                               "[[Ctrl+G]]", "[[Ctrl+,]]", "[[F1]]",
+                               "[[F11]]"):
                     self.assertIn(touche, texte)
 
 
@@ -13552,7 +13624,7 @@ class TestLePanneauDuGuide(WidgetCase):
         self.assertEqual(panneau.points_note(), "")
         self.assertFalse(panneau.points_note_label.isVisibleTo(panneau))
 
-    def test_a_l_etape_masteriser_la_liste_des_trois_points(self):
+    def test_a_l_etape_masteriser_la_liste_des_sept_points(self):
         from delugeapp.core.guide import mixing
 
         panneau, _projet = self._devant(
@@ -13560,9 +13632,13 @@ class TestLePanneauDuGuide(WidgetCase):
         rangees = panneau.point_rows()
         self.assertEqual([r.key for r in rangees], list(mixing.MASTER_POINTS))
         self.assertEqual([r.title() for r in rangees],
-                         ["La couleur", "Le niveau", "Les crêtes"])
-        self.assertEqual([r.state() for r in rangees], ["ok", "voir", "ok"])
-        niveau = self.bilan.points[1].finding
+                         ["La sortie", "Le grave", "La couleur",
+                          "La dynamique", "La largeur", "Le niveau",
+                          "Les crêtes"])
+        self.assertEqual([r.state() for r in rangees],
+                         ["ok", "ok", "ok", "ok", "ok", "voir", "ok"])
+        niveau = next(point for point in self.bilan.points
+                      if point.key == "niveau").finding
         _clic_gauche(panneau.point_row("niveau"))
         self.assertEqual(self.vus, [("selected", niveau.ident)])
         # Sa carte propose d'atteindre la cible, et se garde d'un clic.
@@ -14009,8 +14085,8 @@ class TestLesPiecesDeLaConsole(WidgetCase):
         for signal, mot in ((tranche.gainChanged, "niveau"),
                             (tranche.panChanged, "place"),
                             (tranche.sendChanged, "envoi")):
-            signal.connect(lambda uid, v, m=mot:
-                           self.vus.append((m, uid, round(v, 3))))
+            signal.connect(lambda uid, v, m=mot: self.vus.append(
+                (m, uid, round(v, 3) if v is not None else None)))
         for signal, mot in ((tranche.muteToggled, "muet"),
                             (tranche.soloToggled, "solo"),
                             (tranche.selected, "choisie")):
@@ -14018,18 +14094,28 @@ class TestLesPiecesDeLaConsole(WidgetCase):
         return tranche
 
     def test_la_tranche_regle_sa_piste(self):
-        from delugeapp.core import mixer
+        from delugeapp.core import mixer, strip
+        from delugeapp.core.model import SynthPreset
 
         tranche = self._tranche()
         self.assertEqual((tranche.uid, tranche.name(), tranche.color()),
                          (7, "Basse", theme.PAD_BLUE))
-        reglee = mixer.Strip(gain=-6.5, pan=0.4, reverb=0.35)
-        tranche.set_strip(reglee)
+        # Le son porte un envoi de 12 vers la réverbération ; la tranche en
+        # veut 35.
+        son = strip.applied(SynthPreset.new("T").sound,
+                            mixer.DelugeStrip(reverb=12))
+        reglee = mixer.Strip(gain=-6.5, pan=0.4,
+                             deluge=mixer.DelugeStrip(reverb=35))
+        tranche.set_strip(reglee, son)
         self.assertEqual(self.vus, [], "montrer un mixage n'est pas le régler")
         self.assertEqual(tranche.fader.value(), -6.5)
         self.assertEqual(tranche.pan_knob.value(), 0.4)
-        self.assertEqual(tranche.send_knob.value(), 0.35)
+        self.assertEqual(tranche.send_knob.value(), 35)
+        self.assertEqual(tranche.send_knob.neutral(), 12)
         self.assertEqual(tranche.gain_text(), "-6,5 dB")
+        tranche.set_strip(mixer.Strip(gain=-6.5, pan=0.35), son)
+        self.assertEqual(tranche.send_knob.value(), 12)
+        self.assertEqual(tranche.send_knob.text(), "12")
         # Tirer le curseur : le niveau de SA piste, et sa valeur en clair.
         curseur = tranche.fader
         _tirer(curseur, curseur.width() / 2.0, curseur.y_of(-6.5),
@@ -14037,24 +14123,31 @@ class TestLesPiecesDeLaConsole(WidgetCase):
         self.assertEqual(self.vus, [("niveau", 7, 0.0)])
         self.assertEqual(tranche.gain_text(), "0,0 dB")
         del self.vus[:]
-        _molette(tranche.pan_knob, -1)
         _molette(tranche.send_knob, 1)
-        self.assertEqual(self.vus, [("place", 7, 0.35), ("envoi", 7, 0.4)])
+        self.assertEqual(self.vus, [("envoi", 7, 13)])
         # Chaque pièce dit ce qu'elle règle.
         for piece in (tranche.fader, tranche.pan_knob, tranche.send_knob,
                       tranche.mute_button, tranche.solo_button,
                       tranche.name_label):
             self.assertTrue(piece.toolTip(), piece)
         self.assertIn("35", tranche.pan_knob.toolTip())
-        self.assertIn("40", tranche.send_knob.toolTip())
+        self.assertIn("13", tranche.send_knob.toolTip())
         self.assertEqual(tranche.pan_knob.text(), "à droite 35 %")
-        self.assertEqual(tranche.send_knob.text(), "40 %")
+        self.assertEqual(tranche.send_knob.text(), "13")
         _molette(tranche.pan_knob, -14)
         self.assertEqual(tranche.pan_knob.text(), "à gauche 35 %")
+        # Un double-clic rend ce que le son porte : la tranche n'en veut
+        # plus rien.
+        del self.vus[:]
         _double_clic(tranche.pan_knob)
         _double_clic(tranche.send_knob)
         self.assertEqual((tranche.pan_knob.text(), tranche.send_knob.text()),
-                         ("centre", "éteint"))
+                         ("centre", "12"))
+        self.assertEqual(self.vus, [("place", 7, 0.0), ("envoi", 7, None)])
+        # Une piste qui ne sonne pas sur le Deluge : pas d'envoi.
+        tranche.set_strip(mixer.Strip(), None)
+        self.assertFalse(tranche.send_knob.isEnabled())
+        self.assertIn("ordinateur", tranche.send_knob.toolTip())
         # Le nom d'une piste vient de la musique : le manuel ne le cite pas.
         self.assertTrue(tranche.name_label.property("libelleLibre"))
 
@@ -14142,37 +14235,6 @@ class TestLesPiecesDeLaConsole(WidgetCase):
         self.assertTrue(tranche.pan_knob.isVisibleTo(tranche))
 
     # -- les retours, la sortie --------------------------------------------- #
-
-    def test_un_retour_regle_son_niveau(self):
-        from delugeapp.ui.widgets import console
-
-        retour = self.shown(console.ReturnStrip("reverb", "Réverb.",
-                                                theme.PAD_CYAN),
-                            console.ConsoleStrip.LARGEUR, 300)
-        vus = []
-        retour.levelChanged.connect(lambda cle, v: vus.append((cle, v)))
-        choisis = []
-        retour.selected.connect(choisis.append)
-        retour.set_level(-3.0)
-        self.assertEqual(vus, [])
-        self.assertEqual(retour.fader.value(), -3.0)
-        self.assertEqual(retour.level_text(), "-3,0 dB")
-        _molette(retour.fader, 2)
-        self.assertEqual(vus, [("reverb", -2.0)])
-        self.assertEqual(retour.level_text(), "-2,0 dB")
-        retour.set_meters(-9.0)
-        self.assertEqual(retour.meter.levels()[0], -9.0)
-        _clic_gauche(retour.name_label)
-        self.assertEqual(choisis, ["reverb"])
-        self.assertEqual((retour.key, retour.name()), ("reverb", "Réverb."))
-        self.assertTrue(retour.fader.toolTip())
-        # Son nom est un libellé de l'application : le manuel le cite.
-        self.assertFalse(retour.name_label.property("libelleLibre"))
-        self.assertIn("Réverb.", retour.name_label.toolTip())
-        # Ni bouton de place ni envoi : un retour n'a que son niveau.
-        self.assertFalse(retour._knobs.isVisibleTo(retour))
-        retour.set_compact(False)
-        self.assertFalse(retour._knobs.isVisibleTo(retour))
 
     def test_la_sortie_regle_la_marge_et_dit_le_niveau(self):
         from delugeapp.ui.widgets import console
@@ -14402,26 +14464,40 @@ class TestLesPiecesDeLaConsole(WidgetCase):
         # Sans mesure, aucun chiffre — pas même celui-là.
         niveau.set_reading(None, -9.0, None, None, 2.34)
         self.assertEqual(niveau.text_lines(), ["à mesurer", "cible -9 LUFS"])
-        # Au plus long — périmée, limiteur au travail —, cinq lignes sous la
-        # barre : sa hauteur minimale les contient.
+        # Au plus long — périmée, limiteur au travail, les chiffres d'avant
+        # le master —, six lignes sous la barre : sa hauteur minimale les
+        # contient.
         niveau.set_reading(-9.2, -9.0, -1.0, 4.1, 2.34)
         niveau.set_stale(True)
-        self.assertEqual(len(niveau.text_lines()), 6)
+        niveau.set_before(-15.0, -3.0)
+        self.assertEqual(len(niveau.text_lines()), 7)
         pas = QFontMetricsF(console._font(8.0, 500)).height() + 1.0
-        self.assertGreaterEqual(niveau.minimumHeight(), 48.0 + 5 * pas)
-        self.assertLess(niveau.minimumHeight(), 48.0 + 6 * pas)
+        self.assertGreaterEqual(niveau.minimumHeight(), 48.0 + 6 * pas)
+        self.assertLess(niveau.minimumHeight(), 48.0 + 7 * pas)
 
 
 class TestLeVoletTranche(WidgetCase):
-    """Le volet Tranche de la console : tous les boutons de la piste choisie
-    — ou ceux d'un retour —, chacun avec sa valeur en clair."""
+    """Le volet Tranche de la console : la place de la piste choisie, et
+    les réglages de la machine qu'elle règle — au cran du Deluge. Tant
+    qu'on n'y touche pas, chaque bouton montre ce que le son porte
+    (chantier 4, partie C)."""
 
-    def _volet(self, avance=False):
+    def _son(self, **crans):
+        from delugeapp.core import mixer, strip
+        from delugeapp.core.model import SynthPreset
+
+        son = SynthPreset.new("VOLET").sound
+        return strip.applied(son, mixer.DelugeStrip(**crans))
+
+    def _volet(self, avance=False, cible=None, taille=(290, 220)):
+        from delugeapp.core import mixer
         from delugeapp.ui.widgets import console
 
-        volet = self.shown(console.StripPane(), 290, 220)
+        volet = self.shown(console.StripPane(), *taille)
         volet.set_advanced(avance)
         volet.set_subject("strip", "Basse", theme.PAD_BLUE)
+        self.cible = cible if cible is not None else self._son()
+        volet.set_values(mixer.Strip(), self.cible)
         _APP.processEvents()
         self.vus = []
         volet.changed.connect(
@@ -14434,7 +14510,7 @@ class TestLeVoletTranche(WidgetCase):
         self.assertEqual(volet.title_label.text(), "Basse")
         self.assertFalse(volet.hint_label.isVisibleTo(volet))
         self.assertEqual(volet.shown_keys(), [
-            "pan", "low_cut", "low", "mid", "high", "comp", "duck", "reverb",
+            "pan", "hpf", "bass", "treble", "comp", "duck", "reverb",
             "echo"])
         for cle in volet.shown_keys():
             bouton = volet.knobs[cle]
@@ -14446,199 +14522,123 @@ class TestLeVoletTranche(WidgetCase):
                                len(bouton.label()) + 30, cle)
         caches = [cle for cle, bouton in volet.knobs.items()
                   if not bouton.isVisibleTo(volet)]
-        self.assertEqual(caches, ["mid_freq", "reverb_size", "reverb_tone",
-                                  "echo_time", "echo_feedback"])
-        # Neuf boutons, deux rangées : tout tient dans 290 × 220, rien sous
-        # le bord.
-        rangees = {volet.knobs[cle].y() for cle in volet.shown_keys()}
-        self.assertEqual(len(rangees), 2)
+        self.assertEqual(caches, ["bass_freq", "treble_freq", "comp_ratio",
+                                  "comp_attack", "comp_release",
+                                  "echo_time"])
+        # Huit boutons, deux rangées : tout tient dans 290 × 220.
+        self.assertEqual(
+            len({volet.knobs[cle].y() for cle in volet.shown_keys()}), 2)
         for cle in volet.shown_keys():
             bouton = volet.knobs[cle]
             bas = bouton.mapTo(volet, bouton.rect().bottomRight())
             self.assertLessEqual(bas.y(), volet.height(), cle)
             self.assertLessEqual(bas.x(), volet.width(), cle)
-        # En avancé, la fréquence du médium, à côté de lui — toujours deux
-        # rangées.
-        volet.set_advanced(True)
-        _APP.processEvents()
+
+    def test_en_avance_les_reglages_fins(self):
+        volet = self._volet(avance=True, taille=(290, 280))
         self.assertEqual(volet.shown_keys(), [
-            "pan", "low_cut", "low", "mid", "mid_freq", "high", "comp",
-            "duck", "reverb", "echo"])
-        self.assertEqual(
-            len({volet.knobs[cle].y() for cle in volet.shown_keys()}), 2)
-        # Dans un volet plus large, les boutons gardent leur place : cinq
-        # par rangée, pas huit puis deux.
+            "pan", "hpf", "bass", "treble", "comp", "duck", "reverb", "echo",
+            "bass_freq", "treble_freq", "comp_ratio", "comp_attack",
+            "comp_release", "echo_time"])
+        for cle in volet.shown_keys():
+            bouton = volet.knobs[cle]
+            bas = bouton.mapTo(volet, bouton.rect().bottomRight())
+            self.assertLessEqual(bas.y(), volet.height(), cle)
+        # Dans un volet plus large, les boutons gardent leur place.
         places = {cle: volet.knobs[cle].pos() for cle in volet.shown_keys()}
-        volet.resize(460, 220)
+        volet.resize(460, 280)
         _APP.processEvents()
         self.assertEqual(
             {cle: volet.knobs[cle].pos() for cle in volet.shown_keys()},
             places)
 
-    def test_chaque_bouton_regle_son_champ_et_dit_sa_valeur(self):
-        volet = self._volet(avance=True)
-        attendu = (("pan", 0.05, "D 5 %"), ("low_cut", 25.0, "25 Hz"),
-                   ("low", 0.5, "+0,5 dB"), ("mid", 0.5, "+0,5 dB"),
-                   ("mid_freq", 1050.0, "1050 Hz"), ("high", 0.5, "+0,5 dB"),
-                   ("comp", 0.05, "5 %"), ("duck", 0.05, "-0,6 dB"),
-                   ("reverb", 0.05, "5 %"), ("echo", 0.05, "5 %"))
-        self.assertEqual([cle for cle, _v, _t in attendu], volet.shown_keys())
-        for cle, valeur, texte in attendu:
+    def test_un_bouton_montre_ce_que_le_son_porte(self):
+        from delugeapp.core import mixer, strip
+
+        son = self._son(hpf=25, reverb=12, bass=-3)
+        volet = self._volet(avance=True, cible=son)
+        self.assertEqual(self.vus, [])
+        self.assertEqual(volet.knobs["hpf"].value(), 25)
+        self.assertEqual(volet.knobs["hpf"].text(), "25 · 805 Hz")
+        self.assertEqual(volet.knobs["reverb"].text(), "12")
+        self.assertEqual(volet.knobs["bass"].text(), "-3 · %s" % strip.describe(
+            son, mixer.DelugeStrip(), "bass"))
+        self.assertEqual(volet.knobs["echo"].text(), "éteint")
+        self.assertEqual(volet.knobs["duck"].text(), "éteinte")
+        self.assertEqual(volet.knobs["comp"].text(), "éteint")
+        self.assertEqual(volet.knobs["comp_ratio"].text(), "4 : 1")
+        self.assertEqual(volet.knobs["comp_attack"].text(), "1,3 ms")
+        self.assertEqual(volet.knobs["echo_time"].text(), "1/16")
+        # Le neutre du bouton — d'où part son arc — est ce que le son porte.
+        self.assertEqual(volet.knobs["hpf"].neutral(), 25)
+        self.assertEqual(volet.knobs["reverb"].neutral(), 12)
+
+    def test_chaque_bouton_regle_la_machine_au_cran(self):
+        from delugeapp.core import mixer, strip
+
+        volet = self._volet(avance=True, taille=(290, 280))
+        son = self.cible
+        for cle in volet.shown_keys():
+            if cle == "pan":
+                continue
+            porte = strip.carried(son, cle)
             del self.vus[:]
             _molette(volet.knobs[cle], 1)
-            self.assertEqual(self.vus, [(cle, valeur)], cle)
-            self.assertEqual(volet.knobs[cle].text(), texte, cle)
-            self.assertIn(texte, volet.knobs[cle].toolTip(), cle)
-        # Tout en bas, le passe-haut est éteint : il rend 0, pas 20 Hz.
+            self.assertEqual(self.vus, [(cle, porte + 1)], cle)
+            voulu = mixer.DelugeStrip(**{cle: porte + 1})
+            sens = strip.describe(son, voulu, cle)
+            self.assertIn(sens.replace("≈ ", "") if sens else str(porte + 1),
+                          volet.knobs[cle].text(), cle)
+            self.assertIn(volet.knobs[cle].text(), volet.knobs[cle].toolTip(),
+                          cle)
+            # Revenir au cran du son : la tranche n'en veut plus rien.
+            _molette(volet.knobs[cle], -1)
+            self.assertEqual(self.vus[-1], (cle, None), cle)
+        # La place, elle, est celle du moteur, de −1 à +1.
         del self.vus[:]
-        _molette(volet.knobs["low_cut"], -1)
-        self.assertEqual(self.vus, [("low_cut", 0.0)])
-        self.assertEqual(volet.knobs["low_cut"].text(), "éteint")
-        # À gauche, puis au centre.
-        _molette(volet.knobs["pan"], -3)
+        _molette(volet.knobs["pan"], -2)
         self.assertEqual(self.vus[-1], ("pan", -0.1))
         self.assertEqual(volet.knobs["pan"].text(), "G 10 %")
-        _molette(volet.knobs["pan"], 2)
-        self.assertEqual(self.vus[-1], ("pan", 0.0))
-        self.assertEqual(volet.knobs["pan"].text(), "centre")
-        for cle in ("comp", "duck", "reverb", "echo"):
-            _molette(volet.knobs[cle], -1)
-            self.assertEqual(self.vus[-1], (cle, 0.0))
-            self.assertEqual(volet.knobs[cle].text(), "éteint", cle)
-        # La pompe, à fond : douze décibels à chaque coup.
-        _molette(volet.knobs["duck"], 40)
-        self.assertEqual(self.vus[-1], ("duck", 1.0))
-        self.assertEqual(volet.knobs["duck"].text(), "-12,0 dB")
-        # Les bornes de l'égaliseur, de la fréquence, du passe-haut.
-        _molette(volet.knobs["low"], -60)
-        self.assertEqual(self.vus[-1], ("low", -12.0))
-        _molette(volet.knobs["high"], 60)
-        self.assertEqual(self.vus[-1], ("high", 12.0))
-        _molette(volet.knobs["mid_freq"], 200)
-        self.assertEqual(self.vus[-1], ("mid_freq", 6000.0))
-        _molette(volet.knobs["mid_freq"], -200)
-        self.assertEqual(self.vus[-1], ("mid_freq", 200.0))
-        _molette(volet.knobs["low_cut"], 200)
-        self.assertEqual(self.vus[-1], ("low_cut", 400.0))
-        self.assertEqual(volet.knobs["low_cut"].text(), "400 Hz")
+        # Les bornes de la machine.
+        _molette(volet.knobs["hpf"], 80)
+        self.assertEqual(self.vus[-1], ("hpf", 50))
+        _molette(volet.knobs["bass"], -80)
+        self.assertEqual(self.vus[-1], ("bass", -25))
+        _molette(volet.knobs["comp_ratio"], 200)
+        self.assertEqual(self.vus[-1], ("comp_ratio", 127))
+        _molette(volet.knobs["echo_time"], -20)
+        self.assertEqual(self.vus[-1], ("echo_time", 1))
 
-    def test_montrer_un_mixage_n_emet_rien(self):
+    def test_un_double_clic_rend_ce_que_le_son_porte(self):
         from delugeapp.core import mixer
 
-        volet = self._volet(avance=True)
-        volet.set_values(mixer.Strip(
-            gain=-4.0, pan=-0.3, low_cut=120.0, low=3.0, mid=-2.5,
-            mid_freq=2500.0, high=1.5, comp=0.4, duck=0.5, reverb=0.25,
-            echo=0.1), mixer.Space())
+        son = self._son(hpf=10)
+        volet = self._volet(avance=True, cible=son, taille=(290, 280))
+        reglee = mixer.Strip(pan=0.5, deluge=mixer.DelugeStrip(
+            hpf=30, bass=5, treble=-5, comp=20, duck=20, reverb=20, echo=20,
+            bass_freq=5, treble_freq=5, comp_ratio=90, comp_attack=20,
+            comp_release=20, echo_time=4))
+        volet.set_values(reglee, son)
         self.assertEqual(self.vus, [])
-        self.assertEqual(
-            {cle: volet.knobs[cle].text() for cle in volet.shown_keys()},
-            {"pan": "G 30 %", "low_cut": "120 Hz", "low": "+3,0 dB",
-             "mid": "-2,5 dB", "mid_freq": "2500 Hz", "high": "+1,5 dB",
-             "comp": "40 %", "duck": "-6,0 dB", "reverb": "25 %",
-             "echo": "10 %"})
-        self.assertEqual(
-            [volet.knobs[cle].value() for cle in ("pan", "low_cut", "low",
-                                                  "mid_freq", "duck")],
-            [-0.3, 120.0, 3.0, 2500.0, 0.5])
-        # Au neutre.
-        volet.set_values(mixer.Strip(), mixer.Space())
-        self.assertEqual(self.vus, [])
-        self.assertEqual(
-            {cle: volet.knobs[cle].text() for cle in volet.shown_keys()},
-            {"pan": "centre", "low_cut": "éteint", "low": "0,0 dB",
-             "mid": "0,0 dB", "mid_freq": "1000 Hz", "high": "0,0 dB",
-             "comp": "éteint", "duck": "éteint", "reverb": "éteint",
-             "echo": "éteint"})
-        # Un passe-haut éteint est tout en bas de sa course.
-        self.assertEqual(volet.knobs["low_cut"].value(),
-                         volet.knobs["low_cut"].minimum())
+        self.assertEqual(volet.knobs["hpf"].value(), 30)
+        self.assertEqual(volet.knobs["hpf"].neutral(), 10)
+        for cle in volet.shown_keys():
+            del self.vus[:]
+            _double_clic(volet.knobs[cle])
+            self.assertEqual(self.vus, [(cle, 0.0 if cle == "pan" else None)],
+                             cle)
 
-    def test_les_reglages_d_un_retour(self):
+    def test_une_piste_hors_du_deluge_n_a_que_sa_place(self):
         from delugeapp.core import mixer
 
         volet = self._volet(avance=True)
-        volet.set_subject("reverb", "Réverb.", theme.PAD_CYAN,
-                          "Un seul espace pour tout le morceau.")
+        volet.set_subject("computer", "Synthé MIDI", theme.PAD_BLUE,
+                          "Sur l'ordinateur seulement.")
+        volet.set_values(mixer.Strip(pan=0.2), None)
         _APP.processEvents()
-        self.assertEqual(volet.subject(), "reverb")
-        self.assertEqual(volet.title_label.text(), "Réverb.")
-        self.assertEqual(volet.shown_keys(), ["reverb_size", "reverb_tone"])
+        self.assertEqual(volet.shown_keys(), ["pan"])
         self.assertTrue(volet.hint_label.isVisibleTo(volet))
-        self.assertIn("Un seul espace", volet.hint_label.text())
-        volet.set_values(mixer.Strip(), mixer.Space())
-        self.assertEqual(volet.knobs["reverb_size"].text(), "1,3 s")
-        self.assertEqual(volet.knobs["reverb_tone"].text(), "50 %")
-        _molette(volet.knobs["reverb_size"], 1)
-        self.assertEqual(self.vus, [("reverb_size", 0.55)])
-        self.assertEqual(volet.knobs["reverb_size"].text(), "1,6 s")
-        _molette(volet.knobs["reverb_size"], 20)
-        self.assertEqual(self.vus[-1], ("reverb_size", 1.0))
-        self.assertEqual(volet.knobs["reverb_size"].text(), "6,0 s")
-        _molette(volet.knobs["reverb_tone"], -2)
-        self.assertEqual(self.vus[-1], ("reverb_tone", 0.4))
-        self.assertEqual(volet.knobs["reverb_tone"].text(), "40 %")
-        # L'écho : son temps est une division de la mesure.
-        volet.set_subject("echo", "Écho", theme.PAD_MINT)
-        _APP.processEvents()
-        self.assertEqual(volet.shown_keys(), ["echo_time", "echo_feedback"])
-        self.assertFalse(volet.hint_label.isVisibleTo(volet))
-        volet.set_values(mixer.Strip(), mixer.Space())
-        self.assertEqual(volet.knobs["echo_time"].text(), "1/8 pointé")
-        self.assertEqual(volet.knobs["echo_feedback"].text(), "35 %")
-        del self.vus[:]
-        _molette(volet.knobs["echo_time"], -1)
-        self.assertEqual(self.vus, [("echo_time", "1/8")])
-        self.assertEqual(volet.knobs["echo_time"].text(), "1/8")
-        _molette(volet.knobs["echo_time"], -1)
-        self.assertEqual(self.vus[-1], ("echo_time", "1/8T"))
-        self.assertEqual(volet.knobs["echo_time"].text(), "1/8 triolet")
-        _molette(volet.knobs["echo_time"], -5)
-        self.assertEqual(self.vus[-1], ("echo_time", "1/16"))
-        self.assertEqual(volet.knobs["echo_time"].text(), "1/16")
-        _molette(volet.knobs["echo_time"], 9)
-        self.assertEqual(self.vus[-1], ("echo_time", "1/4"))
-        self.assertEqual(volet.knobs["echo_time"].text(), "1/4")
-        _molette(volet.knobs["echo_feedback"], 20)
-        self.assertEqual(self.vus[-1], ("echo_feedback", 0.9))
-        self.assertEqual(volet.knobs["echo_feedback"].text(), "90 %")
-        # Une division inconnue — un brouillon d'ailleurs — se montre à
-        # celle de départ.
-        volet.set_values(mixer.Strip(), mixer.Space(echo_time="7/8"))
-        self.assertEqual(volet.knobs["echo_time"].text(), "1/8 pointé")
-        # Au niveau simple, un retour n'a que son curseur : le volet le dit.
-        volet.set_subject("reverb", "Réverb.", theme.PAD_CYAN,
-                          "Un seul espace pour tout le morceau.")
-        volet.set_advanced(False)
-        _APP.processEvents()
-        self.assertEqual(volet.shown_keys(), [])
-        self.assertTrue(volet.hint_label.isVisibleTo(volet))
-
-    def test_un_double_clic_rend_chaque_bouton_a_son_neutre(self):
-        """Le neutre d'un bouton est la valeur d'une tranche neuve — ou de
-        retours neufs : un double-clic y ramène."""
-        from delugeapp.core import mixer
-        from delugeapp.ui.widgets import console
-
-        volet = self._volet(avance=True)
-        reglee = mixer.Strip(pan=0.5, low_cut=200.0, low=6.0, mid=-6.0,
-                             mid_freq=3000.0, high=6.0, comp=0.5, duck=0.5,
-                             reverb=0.5, echo=0.5)
-        espace = mixer.Space(reverb_size=0.9, reverb_tone=0.9,
-                             echo_time="1/16", echo_feedback=0.7)
-        retours = console.StripPane.RETURN_KEYS
-        for sujet, cles, neuf in (
-                ("strip", console.StripPane.STRIP_KEYS, mixer.Strip()),
-                ("reverb", retours["reverb"], mixer.Space()),
-                ("echo", retours["echo"], mixer.Space())):
-            volet.set_subject(sujet, "X")
-            volet.set_values(reglee, espace)
-            _APP.processEvents()
-            self.assertEqual(volet.shown_keys(), list(cles))
-            for cle in cles:
-                del self.vus[:]
-                _double_clic(volet.knobs[cle])
-                self.assertEqual(self.vus, [(cle, getattr(neuf, cle))], cle)
+        self.assertEqual(volet.knobs["pan"].text(), "D 20 %")
 
     def test_rien_de_choisi(self):
         volet = self._volet(avance=True)
@@ -14666,169 +14666,353 @@ class TestLeVoletTranche(WidgetCase):
         self.assertTrue(pompe.isEnabled())
         self.assertNotIn("pas de batterie", pompe.toolTip())
         _molette(pompe, 2)
-        self.assertEqual(self.vus, [("duck", 0.1)])
+        self.assertEqual(self.vus, [("duck", 2)])
 
     def test_le_volet_dit_quand_on_prend_un_bouton(self):
         volet = self._volet()
         gestes = []
         volet.pressed.connect(lambda: gestes.append("pris"))
         volet.released.connect(lambda: gestes.append("lâché"))
-        bouton = volet.knobs["low"]
+        bouton = volet.knobs["reverb"]
         centre = bouton.rect().center()
-        # Un quart de la course : six décibels, en trois mouvements.
-        _tirer(bouton, centre.x(), centre.y(), centre.y() - 35, pas=3)
+        # Un cinquième de la course : dix crans, en trois mouvements.
+        _tirer(bouton, centre.x(), centre.y(), centre.y() - 28, pas=3)
         self.assertEqual(gestes, ["pris", "lâché"])
-        self.assertEqual(self.vus[-1], ("low", 6.0))
+        self.assertEqual(self.vus[-1], ("reverb", 10))
         self.assertEqual(len(self.vus), 3)
 
+    def test_le_volet_dit_quand_la_piste_se_recalcule(self):
+        volet = self._volet()
+        self.assertFalse(volet.busy_label.isVisibleTo(volet))
+        volet.set_busy(True)
+        self.assertTrue(volet.busy_label.isVisibleTo(volet))
+        self.assertIn("recalcule", volet.busy_label.text())
+        volet.set_busy(False)
+        self.assertFalse(volet.busy_label.isVisibleTo(volet))
 
-class TestLeVoletDeLaSortie(WidgetCase):
-    """Les réglages de la sortie, à l'étape Masteriser : sa couleur — celle
-    du Deluge, ou nette —, et quatre boutons : ton, colle, largeur,
-    niveau."""
 
-    def _volet(self):
+class TestLeVoletDuDeluge(WidgetCase):
+    """« Sur le Deluge », à l'étape Masteriser : ce que la machine porte
+    pour le morceau entier — son compresseur et sa réverbération."""
+
+    def _volet(self, avance=False, porte=None):
+        from delugeapp.core import mixer, songmaster
         from delugeapp.ui.widgets import console
 
-        volet = self.shown(console.MasterPane(), 280, 140)
+        volet = self.shown(console.DelugeMasterPane(), 420, 200)
+        volet.set_advanced(avance)
+        self.porte = porte if porte is not None else songmaster.new()
+        volet.set_values(self.porte, mixer.DelugeMaster())
+        _APP.processEvents()
         self.vus = []
         volet.changed.connect(
             lambda cle, valeur: self.vus.append((cle, valeur)))
         return volet
 
-    def test_quatre_boutons_et_la_couleur(self):
+    def test_simple_la_colle_et_la_taille(self):
         volet = self._volet()
-        self.assertEqual(list(volet.knobs),
-                         ["tone", "glue", "width", "drive"])
-        self.assertEqual(list(volet.colour_buttons), [True, False])
+        self.assertEqual(volet.shown_keys(), ["comp", "room"])
+        self.assertEqual(volet.knobs["comp"].label(), "Colle")
+        self.assertEqual(volet.knobs["room"].text(), "30")
+        self.assertEqual(volet.knobs["comp"].text(), "au repos")
+        for cle in volet.shown_keys():
+            self.assertGreater(len(volet.knobs[cle].toolTip()), 40, cle)
+
+    def test_avance_les_six_reglages_et_la_reverberation(self):
+        volet = self._volet(avance=True)
+        self.assertEqual(volet.shown_keys(), [
+            "comp", "room", "comp_ratio", "comp_attack", "comp_release",
+            "comp_hpf", "comp_blend", "damping", "width"])
+        self.assertEqual(volet.knobs["comp_ratio"].text(), "4 : 1")
+        self.assertEqual(volet.knobs["comp_blend"].text(), "100 %")
+        self.assertEqual(volet.knobs["damping"].text(), "36")
+        # En Mutable — un morceau neuf —, la largeur est la diffusion.
+        self.assertEqual(volet.knobs["width"].label(), "Diffusion")
+
+    def test_un_morceau_en_freeverb_dit_largeur(self):
+        import xml.etree.ElementTree as ET
+
+        from delugeapp.core import songmaster
+
+        ancien = songmaster.read(ET.fromstring(
+            '<song><reverb roomSize="1889785600" dampening="1932735232" '
+            'width="2147483647" pan="0"/></song>'))
+        volet = self._volet(avance=True, porte=ancien)
+        self.assertEqual(volet.knobs["width"].label(), "Largeur")
+        self.assertEqual(volet.knobs["room"].text(), "44")
+
+    def test_chaque_bouton_regle_le_master(self):
+        from delugeapp.core import songmaster
+
+        volet = self._volet(avance=True)
+        for cle in volet.shown_keys():
+            porte = songmaster.carried(self.porte, cle)
+            haut = 127 if cle in songmaster.KNOBS else 50
+            pas = -1 if porte >= haut else 1
+            del self.vus[:]
+            _molette(volet.knobs[cle], pas)
+            self.assertEqual(self.vus, [(cle, porte + pas)], cle)
+            _molette(volet.knobs[cle], -pas)
+            self.assertEqual(self.vus[-1], (cle, None), cle)
+
+
+class TestLeMasterDuFichierSeVoit(WidgetCase):
+    """Le master du fichier, à l'étape Masteriser (chantier 4, partie D) :
+    ses six modules et ce que l'assistant en dit, le niveau de chaque
+    section, ce que retient chaque étage, la corrélation, le spectre contre
+    sa cible."""
+
+    SIMPLES = ["clean_hpf", "mono_below", "eq_low", "eq_lowmid",
+               "eq_highmid", "eq_high", "dyn_low", "dyn_mid", "dyn_high",
+               "glue", "warmth", "width", "drive"]
+    AVANCES = ["eq_low_hz", "eq_lowmid_hz", "eq_highmid_hz", "eq_high_hz",
+               "eq_lowmid_q", "eq_highmid_q", "dyn_x1", "dyn_x2", "ceiling"]
+
+    def _volet(self):
+        from delugeapp.ui.widgets import mastering as vue
+
+        volet = self.shown(vue.AudioMasterPane(), 520, 900)
+        self.vus = []
+        volet.changed.connect(lambda cle, valeur: self.vus.append(
+            ("changed", cle, valeur)))
+        volet.listen.connect(lambda module: self.vus.append(
+            ("listen", module)))
+        volet.keep.connect(lambda module: self.vus.append(("keep", module)))
+        return volet
+
+    def test_six_modules_dans_l_ordre(self):
+        from delugeapp.core import mixer
+
+        volet = self._volet()
+        self.assertEqual(list(volet.rows), list(mixer.MODULES))
+        self.assertEqual([r.title() for r in volet.rows.values()],
+                         ["1. Nettoyer", "2. Égaliser", "3. Dynamique",
+                          "4. Chaleur", "5. Largeur", "6. Niveau"])
+        self.assertEqual(sorted(volet.knobs), sorted(self.SIMPLES
+                                                     + self.AVANCES))
+        # Chaque bouton est dans son module.
+        for module, champs in mixer.MODULES.items():
+            for champ in champs:
+                self.assertIs(volet.knobs[champ].parent(),
+                              volet.rows[module], champ)
+        # En mode simple, les gains ; en avancé, les fréquences, les
+        # largeurs, les coupures, le plafond.
+        self.assertEqual(sorted(volet.shown_keys()), sorted(self.SIMPLES))
+        volet.set_advanced(True)
+        _APP.processEvents()
+        self.assertEqual(sorted(volet.shown_keys()),
+                         sorted(self.SIMPLES + self.AVANCES))
+        volet.set_advanced(False)
+        self.assertEqual(sorted(volet.shown_keys()), sorted(self.SIMPLES))
+        # Chacun s'explique.
+        for bouton in volet.knobs.values():
+            self.assertTrue(bouton.toolTip().startswith(bouton.label()))
+            self.assertGreater(len(bouton.toolTip()), len(bouton.label()) + 25)
+
+    def test_chaque_bouton_regle_son_champ_et_revient_au_neutre(self):
+        from PyQt6.QtTest import QTest
+
+        from delugeapp.core import mixer
+
+        volet = self._volet()
+        volet.set_advanced(True)
+        _APP.processEvents()
+        neutre = mixer.AudioMaster()
+        for champ, bouton in volet.knobs.items():
+            self.vus.clear()
+            QTest.keyClick(bouton, Qt.Key.Key_Up)
+            _APP.processEvents()
+            self.assertEqual(len(self.vus), 1, champ)
+            quoi, cle, valeur = self.vus[0]
+            self.assertEqual((quoi, cle), ("changed", champ))
+            self.assertGreater(valeur, getattr(neutre, champ), champ)
+            QTest.mouseDClick(bouton, Qt.MouseButton.LeftButton)
+            _APP.processEvents()
+            self.assertEqual(self.vus[-1],
+                             ("changed", champ, getattr(neutre, champ)),
+                             champ)
+
+    def test_les_valeurs_en_clair(self):
+        from delugeapp.core import mixer
+
+        volet = self._volet()
+        master = mixer.Master()
+        master.audio = mixer.AudioMaster(clean_hpf=25.0, mono_below=120.0,
+                                         eq_high=2.5, dyn_mid=0.4, glue=0.2,
+                                         warmth=0.25, width=1.15, drive=6.0,
+                                         eq_high_hz=8000.0, ceiling=-1.0)
+        volet.set_values(master)
+        self.assertEqual(self.vus, [])
+        textes = {cle: b.text() for cle, b in volet.knobs.items()}
+        self.assertEqual(
+            {cle: textes[cle] for cle in ("clean_hpf", "mono_below",
+                                          "eq_low", "eq_high", "dyn_mid",
+                                          "glue", "warmth", "width", "drive",
+                                          "eq_high_hz", "ceiling")},
+            {"clean_hpf": "25 Hz", "mono_below": "sous 120 Hz",
+             "eq_low": "0,0 dB", "eq_high": "+2,5 dB", "dyn_mid": "40 %",
+             "glue": "20 %", "warmth": "25 %", "width": "115 %",
+             "drive": "+6,0 dB", "eq_high_hz": "8,0 kHz",
+             "ceiling": "-1,0 dBTP"})
+        volet.set_values(mixer.Master())
+        self.assertEqual((volet.knobs["clean_hpf"].text(),
+                          volet.knobs["mono_below"].text(),
+                          volet.knobs["width"].text()),
+                         ("éteint", "éteint", "tel quel"))
+
+    def test_la_coche_suit_ce_que_dit_l_assistant(self):
+        from delugeapp.core import mastering, mixer
+
+        volet = self._volet()
+        # Sans mesure : tout attend, rien ne se garde.
+        volet.set_advice(None)
+        self.assertEqual({volet.module_state(m) for m in mixer.MODULES},
+                         {"attente"})
+        for rangee in volet.rows.values():
+            self.assertFalse(rangee.keep_button.isEnabled())
+        conseils = mastering.advise(aides_points.entier(low_side=25.0),
+                                    mixer.Master())
+        volet.set_advice(conseils)
+        self.assertEqual({m: volet.module_state(m) for m in mixer.MODULES},
+                         {m: c.state for m, c in conseils.items()})
+        self.assertEqual(volet.module_state("clean"), "voir")
+        # La ligne dit ce qui est mesuré, et ce qui est proposé.
+        ligne = volet.module_line("clean")
+        self.assertIn("25 %", ligne)
+        self.assertIn("proposé", ligne)
+        self.assertIn("sous 120 Hz", ligne)
+        self.assertNotIn("proposé", volet.module_line("eq"))
+        # Le niveau : ce que la proposition change — le plafond, déjà à
+        # -1 dBTP, ne se propose pas.
+        bas = mastering.advise(aides_points.entier(niveau=-20.0),
+                               mixer.Master())
+        volet.set_advice(bas)
+        self.assertIn("Niveau +6,0 dB", volet.module_line("level"))
+        self.assertNotIn("Plafond", volet.module_line("level"))
+        volet.set_advice(conseils)
+        # Garder et écouter : au clic. Écouter ne se coche pas de lui-même :
+        # la page dira ce qu'on entend.
+        self.assertTrue(volet.rows["clean"].keep_button.isEnabled())
+        self.assertFalse(volet.rows["eq"].keep_button.isEnabled())
+        _clic_gauche(volet.rows["clean"].keep_button)
+        _clic_gauche(volet.rows["clean"].listen_button)
+        self.assertEqual(self.vus, [("keep", "clean"), ("listen", "clean")])
+        self.assertFalse(volet.rows["clean"].listen_button.isChecked())
+        volet.set_listening("clean")
+        self.assertTrue(volet.rows["clean"].listen_button.isChecked())
+        self.assertFalse(volet.rows["eq"].listen_button.isChecked())
+        volet.set_listening(None)
+        self.assertFalse(volet.rows["clean"].listen_button.isChecked())
+        for rangee in volet.rows.values():
+            self.assertGreater(len(rangee.keep_button.toolTip()), 25)
+            self.assertGreater(len(rangee.listen_button.toolTip()), 25)
+
+    def test_le_depart_de_la_chaine(self):
+        from delugeapp.core import mixer
+
+        volet = self._volet()
         self.assertEqual([b.text() for b in volet.colour_buttons.values()],
                          ["Deluge", "Nette"])
-        # Au neutre : la sortie du Deluge, rien de réglé, la largeur telle
-        # quelle.
         self.assertTrue(volet.colour_buttons[True].isChecked())
-        self.assertFalse(volet.colour_buttons[False].isChecked())
-        self.assertEqual({cle: b.text() for cle, b in volet.knobs.items()},
-                         {"tone": "neutre", "glue": "0 %",
-                          "width": "tel quel", "drive": "0,0 dB"})
-        for bouton in volet.knobs.values():
-            self.assertTrue(bouton.isVisibleTo(volet))
-            self.assertTrue(bouton.toolTip().startswith(bouton.label()))
-            self.assertGreater(len(bouton.toolTip()),
-                               len(bouton.label()) + 30)
-            bas = bouton.mapTo(volet, bouton.rect().bottomRight())
-            self.assertLessEqual(bas.y(), volet.height())
-            self.assertLessEqual(bas.x(), volet.width())
-        for bouton in volet.colour_buttons.values():
-            self.assertGreater(len(bouton.toolTip()), 30)
-
-    def test_les_quatre_boutons_tiennent_sur_une_ligne(self):
-        """Le plan de travail est bas : les quatre boutons se rangent côte
-        à côte, la couleur au-dessus sur une seule ligne — et chaque bouton
-        a la place de sa valeur la plus longue (« sombre 100 % », 63 px à
-        l'écran)."""
-        volet = self._volet()
-        boutons = list(volet.knobs.values())
-        self.assertEqual(len({b.y() for b in boutons}), 1)
-        self.assertEqual([b.x() for b in boutons],
-                         sorted({b.x() for b in boutons}))
-        for bouton in boutons:
-            self.assertGreaterEqual(bouton.width(), 66)
-        couleurs = list(volet.colour_buttons.values())
-        self.assertEqual(len({b.y() for b in couleurs}), 1)
-        self.assertLess(couleurs[0].y(), boutons[0].y())
-        self.assertLessEqual(volet.sizeHint().height(), 110)
-        self.assertEqual(volet.width(), volet.LARGEUR)
-        self.assertLessEqual(
-            boutons[-1].mapTo(volet, boutons[-1].rect().bottomRight()).x(),
-            volet.width())
-
-    def test_chaque_bouton_regle_son_champ_et_dit_sa_valeur(self):
-        from delugeapp.core import mixer
-
-        volet = self._volet()
-        for cle, valeur, texte in (("tone", 0.05, "brillant 5 %"),
-                                   ("glue", 0.05, "5 %"),
-                                   ("width", 1.05, "105 %"),
-                                   ("drive", 0.5, "+0,5 dB")):
-            del self.vus[:]
-            _molette(volet.knobs[cle], 1)
-            self.assertEqual(self.vus, [(cle, valeur)], cle)
-            self.assertEqual(volet.knobs[cle].text(), texte, cle)
-            self.assertIn(texte, volet.knobs[cle].toolTip(), cle)
-        _molette(volet.knobs["tone"], -3)
-        self.assertEqual(self.vus[-1], ("tone", -0.1))
-        self.assertEqual(volet.knobs["tone"].text(), "sombre 10 %")
-        _molette(volet.knobs["tone"], -40)
-        self.assertEqual(self.vus[-1], ("tone", -1.0))
-        _molette(volet.knobs["width"], -40)
-        self.assertEqual(self.vus[-1], ("width", 0.0))
-        self.assertEqual(volet.knobs["width"].text(), "mono")
-        _molette(volet.knobs["width"], 60)
-        self.assertEqual(self.vus[-1], ("width", 1.5))
-        self.assertEqual(volet.knobs["width"].text(), "150 %")
-        _molette(volet.knobs["glue"], 40)
-        self.assertEqual(self.vus[-1], ("glue", 1.0))
-        # Le niveau va de la butée basse à la butée haute du moteur.
-        _molette(volet.knobs["drive"], 100)
-        self.assertEqual(self.vus[-1], ("drive", mixer.DRIVE_MAX))
-        self.assertEqual(volet.knobs["drive"].text(), "+18,0 dB")
-        _molette(volet.knobs["drive"], -100)
-        self.assertEqual(self.vus[-1], ("drive", mixer.DRIVE_MIN))
-        # Un double-clic rend à chaque bouton la valeur d'une sortie neuve.
-        neuve = mixer.Master()
-        for cle, bouton in volet.knobs.items():
-            _double_clic(bouton)
-            self.assertEqual(self.vus[-1], (cle, getattr(neuve, cle)), cle)
-
-    def test_la_couleur_se_choisit(self):
-        from delugeapp.core import mixer
-
-        volet = self._volet()
         _clic_gauche(volet.colour_buttons[False])
-        self.assertEqual(self.vus, [("machine", False)])
-        # La page dira ce qui vaut : le bouton ne se coche pas seul.
-        self.assertTrue(volet.colour_buttons[True].isChecked())
-        self.assertFalse(volet.colour_buttons[False].isChecked())
-        volet.set_values(mixer.Master(machine=False))
+        self.assertEqual(self.vus, [("changed", "machine", False)])
+        master = mixer.Master(machine=False)
+        volet.set_values(master)
         self.assertTrue(volet.colour_buttons[False].isChecked())
-        self.assertFalse(volet.colour_buttons[True].isChecked())
-        # Cliquer celle qui vaut déjà ne demande rien, et la laisse cochée.
-        del self.vus[:]
-        _clic_gauche(volet.colour_buttons[False])
-        self.assertEqual(self.vus, [])
-        self.assertTrue(volet.colour_buttons[False].isChecked())
-        _clic_gauche(volet.colour_buttons[True])
-        self.assertEqual(self.vus, [("machine", True)])
+        self.assertEqual(len(self.vus), 1)
 
-    def test_montrer_une_sortie_n_emet_rien(self):
-        from delugeapp.core import mixer
+    def test_le_niveau_de_chaque_section(self):
+        from delugeapp.ui.widgets import mastering as vue
 
-        volet = self._volet()
-        volet.set_values(mixer.Master(tone=-0.4, glue=0.6, width=0.5,
-                                      drive=3.5, machine=False, gain=-7.0))
-        self.assertEqual(self.vus, [])
-        self.assertEqual({cle: b.text() for cle, b in volet.knobs.items()},
-                         {"tone": "sombre 40 %", "glue": "60 %",
-                          "width": "50 %", "drive": "+3,5 dB"})
-        self.assertEqual([volet.knobs[cle].value()
-                          for cle in ("tone", "glue", "width", "drive")],
-                         [-0.4, 0.6, 0.5, 3.5])
-        # Un niveau trouvé au dixième — « atteindre -14 LUFS » — se dit tel
-        # quel, même si le bouton, lui, avance par demi-décibels.
-        volet.set_values(mixer.Master(drive=2.3))
-        self.assertEqual(volet.knobs["drive"].text(), "+2,3 dB")
-        self.assertEqual(self.vus, [])
+        ruban = self.shown(vue.LevelTimeline(), 520, 120)
+        self.assertEqual(ruban.sections(), [])
+        self.assertTrue(ruban.empty_text())
+        ruban.set_sections([("Intro", 0.0, 8.0, -20.5),
+                            ("Refrain", 8.0, 16.0, -13.2),
+                            ("Fin", 24.0, 4.0, float("-inf"))],
+                           target=-14.0)
+        self.assertEqual([s[0] for s in ruban.sections()],
+                         ["Intro", "Refrain", "Fin"])
+        self.assertEqual(ruban.target(), -14.0)
+        self.assertEqual(ruban.level_texts(), ["-20,5", "-13,2", ""])
+        self.assertEqual(ruban.verdicts(), ["bas", "juste", ""])
+        ruban.grab()
+        ruban.set_sections([], target=None)
+        self.assertEqual(ruban.sections(), [])
+        self.assertGreater(len(ruban.toolTip()), 40)
 
-    def test_le_volet_dit_quand_on_prend_un_bouton(self):
-        volet = self._volet()
-        gestes = []
-        volet.pressed.connect(lambda: gestes.append("pris"))
-        volet.released.connect(lambda: gestes.append("lâché"))
-        bouton = volet.knobs["glue"]
-        centre = bouton.rect().center()
-        _tirer(bouton, centre.x(), centre.y(), centre.y() - 35, pas=2)
-        self.assertEqual(gestes, ["pris", "lâché"])
-        self.assertEqual(self.vus[-1], ("glue", 0.25))
+    def test_ce_que_retient_chaque_etage(self):
+        from delugeapp.ui.widgets import mastering as vue
+
+        retenue = self.shown(vue.GainReduction(), 240, 110)
+        self.assertEqual(retenue.names(),
+                         ["Grave", "Médium", "Aigu", "Colle", "Limiteur"])
+        self.assertEqual(retenue.values(), (0.0,) * 5)
+        retenue.set_values((0.0, 3.2, 0.0), 1.5, 30.0)
+        self.assertEqual(retenue.values(), (0.0, 3.2, 0.0, 1.5,
+                                            vue.GainReduction.RANGE))
+        self.assertEqual(retenue.texts()[1], "-3,2")
+        self.assertEqual(retenue.texts()[0], "")
+        retenue.grab()
+        self.assertGreater(len(retenue.toolTip()), 40)
+
+    def test_la_correlation(self):
+        from delugeapp.ui.widgets import mastering as vue
+
+        jauge = self.shown(vue.CorrelationMeter(), 200, 40)
+        self.assertEqual(jauge.text(), "corrélation à mesurer")
+        jauge.set_value(0.94)
+        self.assertEqual(jauge.text(), "corrélation 0,94")
+        self.assertEqual(jauge.verdict(), "juste")
+        jauge.set_value(0.1)
+        self.assertEqual(jauge.verdict(), "large")
+        jauge.set_value(-0.4)
+        self.assertEqual(jauge.verdict(), "opposee")
+        jauge.grab()
+        jauge.set_value(None)
+        self.assertEqual(jauge.verdict(), "")
+        self.assertGreater(len(jauge.toolTip()), 40)
+
+    def test_le_spectre_contre_sa_cible_et_l_egaliseur(self):
+        from delugeapp.core import loudness, mixdsp
+        from delugeapp.ui.widgets import console
+
+        spectre = self.shown(console.MixSpectrum(), 420, 180)
+        self.assertIsNone(spectre.target())
+        self.assertIsNone(spectre.eq_curve())
+        bandes = [float(f) for f in loudness.BANDS]
+        spectre.set_tracks([(0, "#888888", bandes,
+                             [-30.0 - 5.0 * np.log10(f / 1000.0)
+                              for f in bandes])])
+        spectre.set_target(-5.0, 3.0, (1000.0, -30.0))
+        self.assertEqual(spectre.target(), (-5.0, 3.0, (1000.0, -30.0)))
+        courbe = mixdsp.response_db(mixdsp.eq4(-2.0, 0.0, 0.0, 2.0), bandes)
+        spectre.set_eq_curve(bandes, courbe)
+        self.assertEqual(len(spectre.eq_curve()[0]), len(bandes))
+        # La cible passe par le pivot, et sa tolérance s'ouvre de part et
+        # d'autre : à dix fois la fréquence, trois décibels de chaque côté.
+        haut, bas = spectre.target_band(10000.0)
+        self.assertAlmostEqual(haut, -35.0 + 3.0)
+        self.assertAlmostEqual(bas, -35.0 - 3.0)
+        spectre.grab()
+        spectre.set_target(None)
+        spectre.set_eq_curve(None)
+        self.assertIsNone(spectre.target())
+        self.assertIsNone(spectre.eq_curve())
+
+    def test_les_chiffres_d_avant_et_d_apres(self):
+        from delugeapp.ui.widgets import console
+
+        niveau = self.shown(console.LoudnessMeter(), 240, 170)
+        niveau.set_reading(-14.1, -14.0, -1.1, 6.2)
+        self.assertNotIn("avant", " ".join(niveau.text_lines()))
+        niveau.set_before(-20.9, -2.3)
+        lignes = niveau.text_lines()
+        self.assertIn("avant -20,9 LUFS, crête -2,3 dB", lignes)
+        self.assertEqual(lignes[0], "-14,1 LUFS")
+        niveau.grab()
+        niveau.set_before(None, None)
+        self.assertNotIn("avant", " ".join(niveau.text_lines()))
 
 
 class TestLaGrilleDuMorceau(WidgetCase):
@@ -15342,6 +15526,1006 @@ class TestLeRouleau(WidgetCase):
         with self.assertNoLogs("delugeapp.ui", level="DEBUG"):
             breve.repaint()
         self.assertEqual(len(breve.force_rects()), 2)
+
+
+class TestLesGestesDuRouleau(WidgetCase):
+    """Une note se tire : tenue par le milieu elle se déplace, par le bord
+    droit elle se rallonge ; une barre de force se tire aussi ; une touche
+    du clavier, le nom d'une rangée s'annoncent."""
+
+    #: (départ, durée, hauteur, force) : une croche, une noire, une note
+    #: trop étroite pour avoir un bord.
+    NOTES = [(0, 2, 57, 100), (4, 4, 60, 40), (10, 0.2, 64, 70)]
+    SIGNAUX = ("noteToggled", "noteDrawn", "noteMoved", "noteResized",
+               "noteForced", "noteAccented", "keyPressed", "rowPressed",
+               "hitToggled")
+
+    def _ecouter(self, vue):
+        self.vus = []
+        for nom in self.SIGNAUX:
+            getattr(vue, nom).connect(
+                lambda *a, n=nom: self.vus.append((n,) + a))
+        return vue
+
+    def _vue(self, notes=None, modifiable=True):
+        from delugeapp.core import atelier
+        from delugeapp.ui.widgets.atelierviews import ClipView
+
+        clip = atelier.AtelierClip(key="A", bars=1)
+        clip.events = aides_guide.notes(*(self.NOTES if notes is None
+                                          else notes))
+        vue = ClipView()
+        vue.set_clip(clip, "#3E86F5", editable=modifiable)
+        self.shown(vue, 900, 360)
+        self.clip = clip
+        return self._ecouter(vue)
+
+    def _batterie(self):
+        from delugeapp.core import atelier, rhythm
+        from delugeapp.ui.widgets.atelierviews import ClipView
+
+        clip = atelier.AtelierClip(key="A", bars=1)
+        clip.pattern = rhythm.Pattern(name="", steps=16)
+        clip.pattern.add("Kick", rhythm.Step(pos=0))
+        clip.pattern.add("Snare", rhythm.Step(pos=4))
+        vue = ClipView()
+        vue.set_clip(clip, "#3DD160", ["Kick", "Snare"], editable=True)
+        self.shown(vue, 760, 240)
+        return self._ecouter(vue)
+
+    def _appuyer(self, vue, point):
+        from PyQt6.QtTest import QTest
+
+        QTest.mousePress(vue, Qt.MouseButton.LeftButton,
+                         Qt.KeyboardModifier.NoModifier, point.toPoint())
+
+    def _bouger(self, vue, point):
+        _APP.sendEvent(vue, _mouse(QEvent.Type.MouseMove, point.x(),
+                                   point.y()))
+
+    def _lacher(self, vue, point):
+        from PyQt6.QtTest import QTest
+
+        QTest.mouseRelease(vue, Qt.MouseButton.LeftButton,
+                           Qt.KeyboardModifier.NoModifier, point.toPoint())
+        _APP.processEvents()
+
+    def _tirer(self, vue, depart, bout):
+        self._appuyer(vue, depart)
+        self._bouger(vue, bout)
+        self._lacher(vue, bout)
+
+    def _survoler(self, vue, point):
+        """La souris passe, sans bouton."""
+        from PyQt6.QtGui import QMouseEvent
+
+        _APP.sendEvent(vue, QMouseEvent(
+            QEvent.Type.MouseMove, QPointF(point.x(), point.y()),
+            Qt.MouseButton.NoButton, Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.NoModifier))
+
+    def test_tirer_une_note_la_deplace(self):
+        vue = self._vue()
+        # La noire (pas 4 à 8), tenue par son deuxième pas, lâchée trois pas
+        # plus loin et une tierce plus haut : son départ avance de trois.
+        self._appuyer(vue, vue.note_center(60, 5))
+        self.assertIsNone(vue.moving(), "tenue, pas encore tirée")
+        self._bouger(vue, vue.note_center(64, 8))
+        self.assertEqual(vue.moving(), (60, 4, 64, 7))
+        self._lacher(vue, vue.note_center(64, 8))
+        self.assertIsNone(vue.moving())
+        self.assertEqual(self.vus, [("noteMoved", 60, 4, 64, 7)])
+
+    def test_un_clic_sans_bouger_la_retire_encore(self):
+        from PyQt6.QtCore import QPointF as P
+
+        vue = self._vue()
+        centre = vue.note_center(60, 5)
+        self._appuyer(vue, centre)
+        # Deux pixels de tremblement ne sont pas un déplacement.
+        self._bouger(vue, P(centre.x() + 2, centre.y() + 1))
+        self._lacher(vue, centre)
+        self.assertEqual(self.vus, [("noteToggled", 60, 5)])
+        # Par son début, juste au-dessus de sa barre de force : c'est la
+        # note qu'on tient, pas la barre.
+        self.vus.clear()
+        croche = vue.note_rect(57, 0)
+        debut = P(croche.left() + 3, croche.center().y())
+        self._appuyer(vue, debut)
+        self.assertIsNone(vue.forcing())
+        self._lacher(vue, debut)
+        self.assertEqual(self.vus, [("noteToggled", 57, 0)])
+
+    def test_un_clic_qui_tremble_au_bord_d_une_case_reste_un_clic(self):
+        """Les gestes se comptaient en cases : au bord d'une case, deux
+        pixels de tremblement suffisaient à en changer — la note cliquée
+        avançait d'un pas au lieu de se retirer, la note posée durait deux
+        pas, le bord touché rallongeait la note, la barre effleurée changeait
+        de force. Tant que la souris n'a pas parcouru quatre pixels depuis
+        l'appui, c'est un clic."""
+        from PyQt6.QtCore import QPointF as P
+
+        vue = self._vue()
+        pas = vue.note_center(60, 6).x() - vue.note_center(60, 5).x()
+        # Le corps de la noire, un pixel avant la case suivante.
+        bord = P(vue.note_center(60, 5).x() + pas / 2.0 - 1.0,
+                 vue.note_center(60, 5).y())
+        self._tirer(vue, bord, P(bord.x() + 2.0, bord.y()))
+        self.assertEqual(self.vus, [("noteToggled", 60, 5)])
+        # Une case vide : la note posée reste celle d'un clic.
+        self.vus.clear()
+        vide = P(vue.note_center(62, 12).x() + pas / 2.0 - 1.0,
+                 vue.note_center(62, 12).y())
+        self._tirer(vue, vide, P(vide.x() + 2.0, vide.y()))
+        self.assertEqual(self.vus, [("noteToggled", 62, 12)])
+        # Le bord droit de la noire, qui finit où commence la case 8.
+        self.vus.clear()
+        bout = vue.edge_point(60, 4)
+        self._tirer(vue, bout, P(bout.x() + 3.0, bout.y()))
+        self.assertEqual(self.vus, [("noteToggled", 60, 7)])
+        # Une barre de force, effleurée par son milieu.
+        self.vus.clear()
+        barre = vue.force_rects()[1].center()
+        self._tirer(vue, barre, P(barre.x() + 1.0, barre.y() + 2.0))
+        self.assertEqual(self.vus, [])
+        # Au-delà de quatre pixels, le geste part — et il suit alors la
+        # souris jusque sur le point d'appui : tirée puis ramenée, la note
+        # ne bouge ni ne s'efface.
+        self._appuyer(vue, bord)
+        self._bouger(vue, P(bord.x() + 6.0, bord.y()))
+        self.assertEqual(vue.moving(), (60, 4, 60, 5))
+        self._bouger(vue, bord)
+        self.assertIsNone(vue.moving(), "le geste parti ne suit plus la "
+                                        "souris près de l'appui")
+        self._lacher(vue, bord)
+        self.assertEqual(self.vus, [])
+
+    def test_tiree_puis_ramenee_elle_ne_bouge_ni_ne_s_efface(self):
+        vue = self._vue()
+        centre = vue.note_center(60, 5)
+        self._appuyer(vue, centre)
+        self._bouger(vue, vue.note_center(62, 9))
+        self._bouger(vue, centre)
+        self._lacher(vue, centre)
+        self.assertEqual(self.vus, [])
+        # Son bord aussi : tiré, puis ramené où il était.
+        bord = vue.edge_point(60, 4)
+        self._appuyer(vue, bord)
+        self._bouger(vue, vue.note_center(60, 12))
+        self._bouger(vue, bord)
+        self._lacher(vue, bord)
+        self.assertEqual(self.vus, [])
+        # Et une barre de force lâchée à sa hauteur.
+        barre = vue.force_rects()[1]
+        self._appuyer(vue, barre.center())
+        self._bouger(vue, vue.force_point(1, 90))
+        self._bouger(vue, vue.force_point(1, 40))
+        self._lacher(vue, vue.force_point(1, 40))
+        self.assertEqual(self.vus, [])
+
+    def test_tirer_son_bord_droit_la_rallonge(self):
+        vue = self._vue()
+        bord = vue.edge_point(60, 4)
+        self.assertGreater(bord.x(), vue.note_center(60, 7).x())
+        self._appuyer(vue, bord)
+        self._bouger(vue, vue.note_center(62, 11))
+        # Seul le temps compte : la hauteur de la souris n'y fait rien.
+        self.assertEqual(vue.stretching(), (60, 4, 8))
+        self._lacher(vue, vue.note_center(62, 11))
+        self.assertIsNone(vue.stretching())
+        self.assertEqual(self.vus, [("noteResized", 60, 4, 8)])
+        # Vers la gauche : plus courte, un pas au moins.
+        self.vus.clear()
+        self._tirer(vue, vue.edge_point(60, 4), vue.note_center(60, 5))
+        self.assertEqual(self.vus, [("noteResized", 60, 4, 2)])
+        self.vus.clear()
+        self._tirer(vue, vue.edge_point(60, 4), vue.note_center(60, 1))
+        self.assertEqual(self.vus, [("noteResized", 60, 4, 1)])
+
+    def test_un_clic_sur_son_bord_la_retire_comme_ailleurs(self):
+        vue = self._vue()
+        bord = vue.edge_point(60, 4)
+        self._appuyer(vue, bord)
+        self._lacher(vue, bord)
+        self.assertEqual(self.vus, [("noteToggled", 60, 7)])
+
+    def test_une_note_courte_se_tient_tout_entiere(self):
+        vue = self._vue()
+        etroite = vue.note_rect(64, 10)
+        self.assertLess(etroite.width(), 12)
+        # Par son bord droit aussi, on la déplace : elle n'a pas la place
+        # d'avoir un bord.
+        from PyQt6.QtCore import QPointF as P
+
+        self._tirer(vue, P(etroite.right() - 1, etroite.center().y()),
+                    vue.note_center(66, 12))
+        self.assertEqual(self.vus, [("noteMoved", 64, 10, 66, 12)])
+
+    def test_une_note_hors_de_la_grille_se_tient_par_ou_on_la_voit(self):
+        from PyQt6.QtCore import QPointF as P
+
+        vue = self._vue(notes=[(2.37, 2, 57, 100)])
+        rect = vue.note_rect(57, 2)
+        self.assertFalse(rect.isEmpty())
+        # Son début est dans la case 2, là où l'ancienne règle ne la voyait
+        # pas sonner : on l'y attrape.
+        debut = P(rect.left() + 4, rect.center().y())
+        self.assertEqual(vue.note_at(debut.x(), debut.y()), (57, 2))
+        self._tirer(vue, debut, vue.note_center(57, 5))
+        self.assertEqual(self.vus, [("noteMoved", 57, 2, 57, 5)])
+        # Un clic au même endroit la retire : le signal désigne une case où
+        # la page la trouvera.
+        self.vus.clear()
+        self._appuyer(vue, debut)
+        self._lacher(vue, debut)
+        self.assertEqual(self.vus, [("noteToggled", 57, 3)])
+
+    def test_tirer_une_barre_de_force(self):
+        vue = self._vue()
+        barre = vue.force_rects()[1]            # la noire, force 40
+        self._appuyer(vue, barre.center())
+        self.assertEqual(vue.forcing(), (1, 40))
+        self._bouger(vue, vue.force_point(1, 80))
+        self.assertEqual(vue.forcing(), (1, 80))
+        # La barre suit la souris avant qu'on la lâche.
+        self.assertAlmostEqual(vue.force_rects()[1].height(),
+                               2 * barre.height(), delta=1.0)
+        self._lacher(vue, vue.force_point(1, 80))
+        self.assertIsNone(vue.forcing())
+        self.assertEqual(self.vus, [("noteForced", 60, 4, 80)])
+        # Au-delà de la bande : de 1 à 100.
+        self.vus.clear()
+        from PyQt6.QtCore import QPointF as P
+
+        self._tirer(vue, vue.force_rects()[1].center(),
+                    P(barre.center().x(), 0.0))
+        self.assertEqual(self.vus, [("noteForced", 60, 4, 100)])
+        self.vus.clear()
+        self._tirer(vue, vue.force_rects()[1].center(),
+                    P(barre.center().x(), vue.height() + 40.0))
+        self.assertEqual(self.vus, [("noteForced", 60, 4, 1)])
+
+    def test_un_clic_dans_la_bande_des_forces_ne_pose_pas_de_note(self):
+        from PyQt6.QtCore import QPointF as P
+
+        vue = self._vue()
+        barre = vue.force_rects()[0]
+        # Entre deux barres : rien à tenir, rien à poser.
+        vide = P(vue.note_center(57, 14).x(), barre.center().y())
+        self._appuyer(vue, vide)
+        self.assertIsNone(vue.forcing())
+        self._lacher(vue, vide)
+        self.assertEqual(self.vus, [])
+
+    def test_dans_un_accord_on_tient_la_barre_la_plus_proche(self):
+        # Deux notes au même instant : leurs barres sont l'une sur l'autre,
+        # et c'est par son sommet qu'on choisit.
+        vue = self._vue(notes=[(0, 2, 57, 100), (0, 2, 60, 40)])
+        self._appuyer(vue, vue.force_point(1, 42))
+        self.assertEqual(vue.forcing(), (1, 40))
+        self._lacher(vue, vue.force_point(1, 42))
+        self._appuyer(vue, vue.force_point(0, 96))
+        self.assertEqual(vue.forcing(), (0, 100))
+        self._lacher(vue, vue.force_point(0, 96))
+
+    def test_une_touche_du_clavier_s_annonce(self):
+        vue = self._vue()
+        touche = vue.key_rect(62).center()
+        self._appuyer(vue, touche)
+        self.assertEqual(self.vus, [("keyPressed", 62)],
+                         "à l'appui : on entend la note sans attendre")
+        self._lacher(vue, touche)
+        self.assertEqual(self.vus, [("keyPressed", 62)])
+
+    def test_le_nom_d_une_rangee_s_annonce(self):
+        vue = self._batterie()
+        nom = vue.row_rect("Snare")
+        self.assertFalse(nom.isEmpty())
+        self.assertLess(nom.right(), vue.cell_center("Snare", 0).x())
+        self._appuyer(vue, nom.center())
+        self._lacher(vue, nom.center())
+        self.assertEqual(self.vus, [("rowPressed", "Snare")])
+        self.assertTrue(vue.row_rect("Cloche").isEmpty())
+        # Dans la grille, un clic reste un coup : le nom ne s'annonce pas.
+        self.vus.clear()
+        case = vue.cell_center("Snare", 6)
+        self._appuyer(vue, case)
+        self._lacher(vue, case)
+        self.assertEqual(self.vus, [("hitToggled", "Snare", 6)])
+
+    def test_lachee_hors_de_la_grille_elle_y_revient(self):
+        from PyQt6.QtCore import QPointF as P
+
+        vue = self._vue()
+        self._tirer(vue, vue.note_center(60, 5),
+                    P(vue.width() + 60.0, -40.0))
+        haute = vue.note_range()[1]
+        # Dernière case, plus haute rangée : la note y va, pas au-delà.
+        self.assertEqual(self.vus, [("noteMoved", 60, 4, haute, 14)])
+        self.vus.clear()
+        self._tirer(vue, vue.note_center(60, 5), P(-60.0, vue.height() + 40.0))
+        self.assertEqual(self.vus, [("noteMoved", 60, 4, vue.note_range()[0],
+                                     -1)])
+
+    def test_le_curseur_dit_le_geste(self):
+        vue = self._vue()
+        self._survoler(vue, vue.edge_point(60, 4))
+        self.assertEqual(vue.cursor().shape(), Qt.CursorShape.SizeHorCursor)
+        self._survoler(vue, vue.note_center(60, 5))
+        self.assertEqual(vue.cursor().shape(), Qt.CursorShape.OpenHandCursor)
+        self._survoler(vue, vue.note_center(70, 13))
+        self.assertEqual(vue.cursor().shape(),
+                         Qt.CursorShape.PointingHandCursor)
+        # La note étroite n'a pas de bord.
+        etroite = vue.note_rect(64, 10)
+        from PyQt6.QtCore import QPointF as P
+
+        self._survoler(vue, P(etroite.right() - 1, etroite.center().y()))
+        self.assertEqual(vue.cursor().shape(), Qt.CursorShape.OpenHandCursor)
+
+    def test_la_case_survolee_s_annonce(self):
+        vue = self._vue()
+        cases = []
+        vue.cellHovered.connect(cases.append)
+        self._survoler(vue, vue.note_center(62, 3))
+        self._survoler(vue, vue.note_center(62, 3))
+        self._survoler(vue, vue.key_rect(62).center())
+        self.assertEqual(cases, [(62, 3), None])
+        # La souris quitte la vue depuis une case : elle le dit aussi.
+        self._survoler(vue, vue.note_center(64, 9))
+        _APP.sendEvent(vue, QEvent(QEvent.Type.Leave))
+        self.assertEqual(cases, [(62, 3), None, (64, 9), None])
+        batterie = self._batterie()
+        cases.clear()
+        batterie.cellHovered.connect(cases.append)
+        self._survoler(batterie, batterie.cell_center("Snare", 6))
+        self.assertEqual(cases, [("Snare", 6)])
+
+    def test_une_vue_qu_on_ne_modifie_pas_ne_tient_rien(self):
+        vue = self._vue(modifiable=False)
+        self._tirer(vue, vue.note_center(60, 5), vue.note_center(64, 8))
+        self._tirer(vue, vue.edge_point(60, 4), vue.note_center(60, 11))
+        self._tirer(vue, vue.force_rects()[1].center(),
+                    vue.force_point(1, 80))
+        touche = vue.key_rect(62).center()
+        self._appuyer(vue, touche)
+        self._lacher(vue, touche)
+        self.assertEqual(self.vus, [])
+
+    def test_le_geste_en_cours_se_voit(self):
+        vue = self._vue()
+        self._appuyer(vue, vue.note_center(60, 5))
+        self._bouger(vue, vue.note_center(64, 8))
+        # Le contour de la note suit la souris : de l'or à sa nouvelle place.
+        image = vue.grab().toImage()
+        arrivee = vue.note_center(64, 7)
+        bord = image.pixelColor(int(arrivee.x() - (vue.note_center(64, 8).x()
+                                                   - arrivee.x()) / 2) + 2,
+                                int(arrivee.y()))
+        self.assertTrue(_de_la_teinte(bord, theme.GOLD, 90), bord.name())
+        self._lacher(vue, vue.note_center(64, 8))
+        with self.assertNoLogs("delugeapp.ui", level="DEBUG"):
+            vue.repaint()
+
+
+class TestLeRouleauQuiDefile(WidgetCase):
+    """Le rouleau en mode défilant — celui de l'éditeur de clip : tout le
+    clavier, des rangées de taille fixe, deux barres, la molette."""
+
+    NOTES = [(0, 2, 57, 100), (4, 4, 60, 40), (10, 2, 64, 70)]
+
+    def _clip(self, notes=None, mesures=1):
+        from delugeapp.core import atelier
+
+        clip = atelier.AtelierClip(key="A", bars=mesures)
+        clip.events = aides_guide.notes(*(self.NOTES if notes is None
+                                          else notes))
+        return clip
+
+    def _vue(self, notes=None, mesures=1, largeur=900, hauteur=420,
+             defilant=True):
+        from delugeapp.ui.widgets.atelierviews import ClipView
+
+        self.clip = self._clip(notes, mesures)
+        vue = ClipView(scrollable=defilant)
+        vue.set_clip(self.clip, "#3E86F5", editable=True)
+        self.shown(vue, largeur, hauteur)
+        self.vus = []
+        for nom in ("noteToggled", "noteMoved", "hitToggled"):
+            getattr(vue, nom).connect(
+                lambda *a, n=nom: self.vus.append((n,) + a))
+        return vue
+
+    def _batterie(self, rangees, hauteur=260):
+        from delugeapp.core import atelier, rhythm
+        from delugeapp.ui.widgets.atelierviews import ClipView
+
+        clip = atelier.AtelierClip(key="A", bars=1)
+        clip.pattern = rhythm.Pattern(name="", steps=16)
+        clip.pattern.add(rangees[0], rhythm.Step(pos=0))
+        vue = ClipView(scrollable=True)
+        vue.set_clip(clip, "#3DD160", list(rangees), editable=True)
+        self.shown(vue, 760, hauteur)
+        self.vus = []
+        vue.hitToggled.connect(lambda r, s: self.vus.append((r, s)))
+        return vue
+
+    def _molette(self, vue, point, cran,
+                 touches=Qt.KeyboardModifier.NoModifier):
+        evenement = _wheel(point.x(), point.y(), 120 * cran, touches)
+        _APP.sendEvent(vue, evenement)
+        return evenement
+
+    def _milieu(self, vue):
+        bas, haut = vue.visible_notes()
+        return vue.note_center((bas + haut) // 2, vue.visible_steps()[0] + 2)
+
+    def test_il_montre_tout_le_clavier(self):
+        vue = self._vue()
+        self.assertTrue(vue.is_scrollable())
+        self.assertEqual(vue.note_range(), (0, 127))
+        self.assertEqual(vue.row_px(), 18.0)
+        bas, haut = vue.visible_notes()
+        # Une rangée par 18 px de grille : une vingtaine, pas cent vingt-huit.
+        self.assertGreater(haut - bas, 12)
+        self.assertLess(haut - bas, 26)
+        vue.scroll_to(0, 0)
+        self.assertEqual(vue.visible_notes()[1], 127)
+        vue.scroll_to(1e9, 1e9)
+        self.assertEqual(vue.visible_notes()[0], 0)
+        # Au bout du clavier, et pas plus loin ; dans le temps, qui tient
+        # dans la largeur, nulle part.
+        self.assertEqual(vue.scroll_offset(),
+                         (0.0, 128 * 18.0 - vue.view_rect().height()))
+
+    def test_ses_notes_sont_au_milieu_a_l_ouverture(self):
+        vue = self._vue()
+        bas, haut = vue.visible_notes()
+        self.assertLess(bas, 57)
+        self.assertGreater(haut, 64)
+        self.assertAlmostEqual((bas + haut) / 2.0, 60.5, delta=1.5)
+
+    def test_un_clip_vide_s_ouvre_autour_du_do_3(self):
+        vue = self._vue(notes=[])
+        bas, haut = vue.visible_notes()
+        self.assertAlmostEqual((bas + haut) / 2.0, 60, delta=1.5)
+
+    def test_elles_y_restent_tant_qu_on_n_a_pas_defile(self):
+        vue = self._vue()
+        # La fenêtre prend sa taille en plusieurs fois : les notes restent
+        # au milieu.
+        vue.resize(900, 640)
+        _APP.processEvents()
+        bas, haut = vue.visible_notes()
+        self.assertGreater(haut - bas, 26)
+        self.assertAlmostEqual((bas + haut) / 2.0, 60.5, delta=1.5)
+        # Dès qu'on a défilé soi-même, c'est sa place qu'on garde : le haut
+        # de la vue ne bouge plus.
+        self._molette(vue, self._milieu(vue), 2)
+        haut = vue.visible_notes()[1]
+        vue.resize(900, 420)
+        _APP.processEvents()
+        self.assertEqual(vue.visible_notes()[1], haut)
+
+    def test_la_molette_defile_en_hauteur(self):
+        vue = self._vue()
+        bas, haut = vue.visible_notes()
+        evenement = self._molette(vue, self._milieu(vue), 1)
+        self.assertTrue(evenement.isAccepted())
+        self.assertEqual(vue.visible_notes(), (bas + 3, haut + 3),
+                         "un cran vers le haut : trois rangées plus aigu")
+        self._molette(vue, self._milieu(vue), -2)
+        self.assertEqual(vue.visible_notes(), (bas - 3, haut - 3))
+        # En butée : elle s'arrête au bout du clavier.
+        for _ in range(60):
+            self._molette(vue, self._milieu(vue), 1)
+        self.assertEqual(vue.visible_notes()[1], 127)
+        self.assertEqual(vue.scroll_offset()[1], 0.0)
+
+    def test_maj_molette_defile_dans_le_temps(self):
+        vue = self._vue(mesures=4)
+        vue.set_step_px(40)
+        self.assertEqual(vue.step_px(), 40.0)
+        self.assertEqual(vue.scroll_offset()[0], 0.0)
+        avant = vue.note_center(60, 0).x()
+        maj = Qt.KeyboardModifier.ShiftModifier
+        self._molette(vue, self._milieu(vue), -1, maj)
+        self.assertEqual(vue.scroll_offset()[0], 4 * 40.0,
+                         "un cran : quatre pas plus tard")
+        self.assertAlmostEqual(vue.note_center(60, 0).x(), avant - 160.0)
+        self.assertEqual(vue.visible_steps()[0], 4)
+        self._molette(vue, self._milieu(vue), 5, maj)
+        self.assertEqual(vue.scroll_offset()[0], 0.0)
+        # La hauteur, elle, n'a pas bougé.
+        self.assertAlmostEqual(sum(vue.visible_notes()) / 2.0, 60.5,
+                               delta=1.5)
+
+    def test_une_molette_qui_penche_defile_dans_le_temps(self):
+        from PyQt6.QtGui import QWheelEvent
+
+        vue = self._vue(mesures=4)
+        vue.set_step_px(40)
+        haut = vue.scroll_offset()[1]
+        point = self._milieu(vue)
+        de_cote = QWheelEvent(
+            QPointF(point.x(), point.y()), QPointF(point.x(), point.y()),
+            QPoint(0, 0), QPoint(-240, 0), Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase,
+            False)
+        _APP.sendEvent(vue, de_cote)
+        self.assertTrue(de_cote.isAccepted())
+        self.assertEqual(vue.scroll_offset(), (8 * 40.0, haut))
+
+    def test_ctrl_molette_grossit_les_hauteurs(self):
+        vue = self._vue()
+        ctrl = Qt.KeyboardModifier.ControlModifier
+        point = vue.note_center(62, 5)
+        self._molette(vue, point, 1, ctrl)
+        self.assertGreater(vue.row_px(), 18.0)
+        # La rangée sous la souris y reste.
+        self.assertEqual(vue.note_at(point.x(), point.y()), (62, 5))
+        for _ in range(20):
+            self._molette(vue, point, 1, ctrl)
+        self.assertEqual(vue.row_px(), 36.0)
+        self.assertEqual(vue.note_at(point.x(), point.y()), (62, 5))
+        for _ in range(40):
+            self._molette(vue, point, -1, ctrl)
+        self.assertEqual(vue.row_px(), 10.0)
+        self.assertEqual(vue.note_at(point.x(), point.y()), (62, 5))
+
+    def test_ctrl_maj_molette_grossit_le_temps(self):
+        vue = self._vue(mesures=4)
+        tient = vue.step_px()
+        self.assertAlmostEqual(tient, vue.view_rect().width() / 64.0)
+        les_deux = Qt.KeyboardModifier.ControlModifier \
+            | Qt.KeyboardModifier.ShiftModifier
+        point = vue.note_center(60, 10)
+        self._molette(vue, point, 1, les_deux)
+        self.assertGreater(vue.step_px(), tient)
+        # Le pas sous la souris y reste, à un pixel près.
+        self.assertEqual(vue.note_at(point.x(), point.y()), (60, 10))
+        for _ in range(30):
+            self._molette(vue, point, 1, les_deux)
+        self.assertEqual(vue.step_px(), 64.0)
+        for _ in range(60):
+            self._molette(vue, point, -1, les_deux)
+        self.assertAlmostEqual(vue.step_px(), tient)
+        self.assertEqual(vue.scroll_offset()[0], 0.0)
+
+    def test_un_clic_apres_defilement_pose_la_bonne_note(self):
+        from PyQt6.QtTest import QTest
+
+        vue = self._vue(mesures=4)
+        vue.set_step_px(40)
+        vue.scroll_to(13 * 40.0, 40 * 18.0)
+        bas, haut = vue.visible_notes()
+        debut, fin = vue.visible_steps()
+        note, pas = haut - 2, debut + 3
+        centre = vue.note_center(note, pas)
+        self.assertTrue(vue.view_rect().contains(centre))
+        self.assertEqual(vue.note_at(centre.x(), centre.y()), (note, pas))
+        QTest.mouseClick(vue, Qt.MouseButton.LeftButton,
+                         Qt.KeyboardModifier.NoModifier, centre.toPoint())
+        self.assertEqual(self.vus, [("noteToggled", note, pas)])
+        # Une case qui n'est pas dans la vue n'est sous aucun point.
+        cachee = vue.note_center(bas - 10, pas)
+        self.assertFalse(vue.view_rect().contains(cachee))
+        self.assertIsNone(vue.note_at(cachee.x(), cachee.y()))
+
+    def test_le_clavier_et_les_bandes_restent_en_place(self):
+        vue = self._vue(mesures=4)
+        vue.set_step_px(40)
+        touche = vue.key_rect(60)
+        force = vue.force_rects()[1]
+        self.assertGreater(force.height(), 5.0, "une force de 40")
+        vue.scroll_to(300.0, vue.scroll_offset()[1])
+        # Dans le temps : le clavier ne bouge pas, la barre de force suit
+        # sa note.
+        self.assertEqual(vue.key_rect(60), touche)
+        self.assertAlmostEqual(vue.force_rects()[1].left(),
+                               force.left() - 300.0)
+        # En hauteur : la touche suit sa rangée, la bande des forces reste.
+        vue.scroll_to(0.0, vue.scroll_offset()[1] - 54.0)
+        self.assertAlmostEqual(vue.key_rect(60).top(), touche.top() + 54.0)
+        self.assertEqual(vue.key_rect(60).left(), touche.left())
+        self.assertEqual(vue.force_rects()[1], force)
+        with self.assertNoLogs("delugeapp.ui", level="DEBUG"):
+            vue.repaint()
+
+    def test_ce_qui_defile_ne_deborde_pas_sur_le_clavier(self):
+        vue = self._vue(notes=[(0, 16, 60, 100)], mesures=4)
+        vue.set_step_px(40)
+        vue.scroll_to(200.0, vue.scroll_offset()[1])
+        # La note commence à gauche de la vue : son pad s'arrête au bord de
+        # la grille, le clavier reste un clavier.
+        touche = vue.key_rect(60)
+        image = vue.grab().toImage()
+        sur_la_touche = image.pixelColor(int(touche.left() + 6),
+                                         int(touche.center().y()))
+        self.assertGreater(sur_la_touche.lightness(), 150,
+                           sur_la_touche.name())
+        self.assertFalse(_de_la_teinte(sur_la_touche, "#3E86F5", 110),
+                         "la note ne passe pas sur le clavier : %s"
+                         % sur_la_touche.name())
+        dans_la_grille = image.pixelColor(int(vue.view_rect().left() + 8),
+                                          int(touche.center().y()))
+        self.assertTrue(_de_la_teinte(dans_la_grille, "#3E86F5", 110),
+                        dans_la_grille.name())
+
+    def test_les_deux_barres_de_defilement(self):
+        from PyQt6.QtWidgets import QScrollBar
+
+        vue = self._vue(mesures=4)
+        verticale, horizontale = vue.scroll_bars()
+        self.assertEqual(set(vue.findChildren(QScrollBar)),
+                         {verticale, horizontale})
+        self.assertTrue(verticale.isVisibleTo(vue))
+        self.assertFalse(horizontale.isVisibleTo(vue),
+                         "le temps tient dans la largeur : pas de barre")
+        vue.set_step_px(40)
+        self.assertTrue(horizontale.isVisibleTo(vue))
+        # La barre mène le rouleau, et le rouleau la barre.
+        verticale.setValue(0)
+        self.assertEqual(vue.visible_notes()[1], 127)
+        horizontale.setValue(horizontale.maximum())
+        self.assertEqual(vue.visible_steps()[1], 63)
+        vue.scroll_to(0.0, 360.0)
+        self.assertEqual((horizontale.value(), verticale.value()), (0, 360))
+        # Un clic sur la flèche d'une barre : une rangée, un pas ; dans sa
+        # gorge : une page.
+        self.assertEqual((verticale.singleStep(), horizontale.singleStep()),
+                         (18, 40))
+        self.assertEqual((verticale.pageStep(), horizontale.pageStep()),
+                         (int(vue.view_rect().height()),
+                          int(vue.view_rect().width())))
+        # Elles tiennent dans la vue, à côté de la grille.
+        grille = vue.view_rect()
+        self.assertGreaterEqual(verticale.geometry().left(), grille.right())
+        self.assertGreaterEqual(horizontale.geometry().top(),
+                                grille.bottom())
+        self.assertLessEqual(verticale.geometry().right(), vue.width())
+        self.assertLessEqual(horizontale.geometry().bottom(), vue.height())
+
+    def test_tirer_pres_du_bord_fait_defiler(self):
+        from PyQt6.QtCore import QPointF as P
+        from PyQt6.QtTest import QTest
+
+        vue = self._vue()
+        depart = vue.scroll_offset()[1]
+        prise = vue.note_center(60, 5)
+        QTest.mousePress(vue, Qt.MouseButton.LeftButton,
+                         Qt.KeyboardModifier.NoModifier, prise.toPoint())
+        haut = P(prise.x(), vue.view_rect().top() + 3)
+        _APP.sendEvent(vue, _mouse(QEvent.Type.MouseMove, haut.x(),
+                                   haut.y()))
+        vise = vue.moving()[2]
+        _pump(260)
+        self.assertLess(vue.scroll_offset()[1], depart,
+                        "tenue contre le bord du haut : la vue monte")
+        self.assertGreater(vue.moving()[2], vise,
+                           "et la note monte avec elle")
+        QTest.mouseRelease(vue, Qt.MouseButton.LeftButton,
+                           Qt.KeyboardModifier.NoModifier, haut.toPoint())
+        arret = vue.scroll_offset()[1]
+        _pump(160)
+        self.assertEqual(vue.scroll_offset()[1], arret,
+                         "lâchée : plus rien ne défile")
+        from PyQt6.QtCore import QTimer
+
+        self.assertFalse(any(m.isActive() for m in vue.findChildren(QTimer)),
+                         "et sa minuterie ne tourne plus à vide")
+        (geste,) = self.vus
+        self.assertEqual(geste[:3], ("noteMoved", 60, 4))
+        self.assertGreater(geste[3], vise)
+
+    def test_tenir_une_note_pres_du_bord_sans_bouger_ne_fait_rien_defiler(
+            self):
+        """Un clic un peu long sur une note proche du bord de la vue faisait
+        défiler, et la note partait avec : le défilement n'attendait pas que
+        le geste commence."""
+        from PyQt6.QtTest import QTest
+
+        vue = self._vue()
+        # La rangée du do 4 tout en haut de la vue, à six pixels du bord.
+        centre = vue.note_center(60, 5)
+        sx, sy = vue.scroll_offset()
+        vue.scroll_to(sx, sy + centre.y() - vue.view_rect().top() - 6.0)
+        prise = vue.note_center(60, 5)
+        self.assertLess(prise.y() - vue.view_rect().top(), vue.EDGE_SCROLL)
+        ou = vue.scroll_offset()
+        QTest.mousePress(vue, Qt.MouseButton.LeftButton,
+                         Qt.KeyboardModifier.NoModifier, prise.toPoint())
+        _pump(200)
+        self.assertEqual(vue.scroll_offset(), ou, "la vue est partie seule")
+        self.assertIsNone(vue.moving())
+        QTest.mouseRelease(vue, Qt.MouseButton.LeftButton,
+                           Qt.KeyboardModifier.NoModifier, prise.toPoint())
+        self.assertEqual(self.vus, [("noteToggled", 60, 5)])
+
+    def test_un_clip_reaffiche_en_plein_geste_ne_defile_plus(self):
+        from PyQt6.QtCore import QPointF as P
+        from PyQt6.QtTest import QTest
+
+        vue = self._vue()
+        prise = vue.note_center(60, 5)
+        QTest.mousePress(vue, Qt.MouseButton.LeftButton,
+                         Qt.KeyboardModifier.NoModifier, prise.toPoint())
+        haut = P(prise.x(), vue.view_rect().top() + 3)
+        _APP.sendEvent(vue, _mouse(QEvent.Type.MouseMove, haut.x(),
+                                   haut.y()))
+        # La page réaffiche le clip (le guide vient de relire le morceau) :
+        # le geste est lâché, et la vue ne s'en va pas toute seule.
+        vue.set_clip(self.clip, "#3E86F5", editable=True)
+        self.assertIsNone(vue.moving())
+        ou = vue.scroll_offset()
+        _pump(160)
+        self.assertEqual(vue.scroll_offset(), ou)
+        from PyQt6.QtCore import QTimer
+
+        self.assertFalse(any(m.isActive() for m in vue.findChildren(QTimer)))
+        QTest.mouseRelease(vue, Qt.MouseButton.LeftButton,
+                           Qt.KeyboardModifier.NoModifier, haut.toPoint())
+        self.assertEqual(self.vus, [])
+
+    def test_tiree_hors_de_la_vue_elle_va_au_bord_de_ce_qu_on_voit(self):
+        from PyQt6.QtCore import QPointF as P
+        from PyQt6.QtTest import QTest
+
+        vue = self._vue(mesures=4)
+        vue.set_step_px(40)
+        bas, haut = vue.visible_notes()
+        debut, fin = vue.visible_steps()
+        prise = vue.note_center(60, 5)
+        QTest.mousePress(vue, Qt.MouseButton.LeftButton,
+                         Qt.KeyboardModifier.NoModifier, prise.toPoint())
+        # Loin au-dessus et à droite de la fenêtre : la note vise le coin
+        # de ce qu'on voit, pas le sol 8 ni la fin du clip.
+        _APP.sendEvent(vue, _mouse(QEvent.Type.MouseMove,
+                                   vue.width() + 300.0, -200.0))
+        self.assertEqual(vue.moving(), (60, 4, haut, 4 + fin - 5))
+        _APP.sendEvent(vue, _mouse(QEvent.Type.MouseMove, -300.0,
+                                   vue.height() + 200.0))
+        self.assertEqual(vue.moving(), (60, 4, bas, 4 + debut - 5))
+        QTest.mouseRelease(vue, Qt.MouseButton.LeftButton,
+                           Qt.KeyboardModifier.NoModifier, P(5, 5).toPoint())
+
+    def test_une_barre_de_force_hors_de_la_vue_ne_se_tient_pas(self):
+        from PyQt6.QtCore import QPointF as P
+        from PyQt6.QtTest import QTest
+
+        vue = self._vue(mesures=4)
+        vue.set_step_px(40)
+        vue.scroll_to(4 * 40.0, vue.scroll_offset()[1])
+        # La barre de la première note a défilé sous le clavier.
+        barre = vue.force_rects()[0]
+        self.assertLess(barre.right(), vue.view_rect().left())
+        point = P(barre.center().x(), barre.center().y())
+        QTest.mousePress(vue, Qt.MouseButton.LeftButton,
+                         Qt.KeyboardModifier.NoModifier, point.toPoint())
+        self.assertIsNone(vue.forcing())
+        QTest.mouseRelease(vue, Qt.MouseButton.LeftButton,
+                           Qt.KeyboardModifier.NoModifier, point.toPoint())
+        # Celle de la noire, restée en vue, se tient.
+        barre = vue.force_rects()[1]
+        QTest.mousePress(vue, Qt.MouseButton.LeftButton,
+                         Qt.KeyboardModifier.NoModifier,
+                         barre.center().toPoint())
+        self.assertEqual(vue.forcing(), (1, 40))
+        QTest.mouseRelease(vue, Qt.MouseButton.LeftButton,
+                           Qt.KeyboardModifier.NoModifier,
+                           barre.center().toPoint())
+
+    def test_la_tete_de_lecture_est_suivie(self):
+        vue = self._vue(mesures=4)
+        vue.set_step_px(40)
+        vue.set_playhead(3.0)
+        self.assertEqual(vue.scroll_offset()[0], 0.0, "elle est en vue")
+        vue.set_playhead(40.0)
+        debut, fin = vue.visible_steps()
+        self.assertLessEqual(debut, 40)
+        self.assertGreater(fin, 41, "et la suite se voit venir")
+        # Elle n'attend pas d'être sortie : au dernier pas en vue, la vue
+        # avance déjà.
+        ou = vue.scroll_offset()[0]
+        vue.set_playhead(float(fin))
+        self.assertGreater(vue.scroll_offset()[0], ou)
+        # Revenue au début (une boucle) : la vue aussi.
+        vue.set_playhead(1.0)
+        self.assertEqual(vue.visible_steps()[0], 0)
+        ou = vue.scroll_offset()
+        vue.set_playhead(None)
+        self.assertEqual(vue.scroll_offset(), ou)
+        # Pendant qu'on tient une note, la vue ne s'en va pas.
+        from PyQt6.QtTest import QTest
+
+        QTest.mousePress(vue, Qt.MouseButton.LeftButton,
+                         Qt.KeyboardModifier.NoModifier,
+                         vue.note_center(60, 5).toPoint())
+        vue.set_playhead(50.0)
+        self.assertEqual(vue.scroll_offset(), ou)
+        QTest.mouseRelease(vue, Qt.MouseButton.LeftButton,
+                           Qt.KeyboardModifier.NoModifier,
+                           vue.note_center(60, 5).toPoint())
+
+    def test_une_batterie_defile_aussi(self):
+        rangees = ["R%02d" % i for i in range(30)]
+        vue = self._batterie(rangees)
+        self.assertEqual(vue.row_px(), 34.0)
+        # Trente rangées de 34 px dans 260 px : les premières (en bas) sont
+        # là où la vue s'ouvre, les dernières plus haut.
+        self.assertTrue(vue.view_rect().contains(vue.cell_center("R00", 3)))
+        self.assertFalse(vue.view_rect().contains(vue.cell_center("R29", 3)))
+        self.assertIsNone(vue.cell_at(vue.cell_center("R29", 3).x(),
+                                      vue.cell_center("R29", 3).y()))
+        vue.scroll_to(0.0, 0.0)
+        centre = vue.cell_center("R29", 3)
+        self.assertTrue(vue.view_rect().contains(centre))
+        from PyQt6.QtTest import QTest
+
+        QTest.mouseClick(vue, Qt.MouseButton.LeftButton,
+                         Qt.KeyboardModifier.NoModifier, centre.toPoint())
+        self.assertEqual(self.vus, [("R29", 3)])
+        # Le nom de la rangée suit sa rangée — et reste à gauche de la
+        # grille quand le temps défile.
+        self.assertAlmostEqual(vue.row_rect("R29").center().y(), centre.y(),
+                               delta=0.6)
+        nom = vue.row_rect("R29")
+        vue.set_step_px(64)
+        vue.scroll_to(200.0, 0.0)
+        self.assertEqual(vue.row_rect("R29"), nom)
+        self.assertLess(nom.right(), vue.view_rect().left())
+        with self.assertNoLogs("delugeapp.ui", level="DEBUG"):
+            vue.repaint()
+
+    def test_peu_de_rangees_remplissent_la_vue(self):
+        vue = self._batterie(["Kick", "Snare"], hauteur=320)
+        self.assertGreater(vue.row_px(), 100.0)
+        self.assertEqual(vue.scroll_offset(), (0.0, 0.0))
+        verticale, _horizontale = vue.scroll_bars()
+        self.assertFalse(verticale.isVisibleTo(vue))
+        # Un pad prend alors de la hauteur — une touche, pas un point perdu
+        # dans sa rangée : au-dessus de ce que serait un pad carré, c'est
+        # encore lui.
+        centre = vue.cell_center("Kick", 0)
+        pas = vue.step_px()
+        image = vue.grab().toImage()
+        au_dessus = image.pixelColor(int(centre.x()),
+                                     int(centre.y() - 0.8 * pas))
+        self.assertTrue(_de_la_teinte(au_dessus, "#3DD160", 120),
+                        au_dessus.name())
+        hors = image.pixelColor(int(centre.x()),
+                                int(centre.y() - 1.1 * pas))
+        self.assertFalse(_de_la_teinte(hors, "#3DD160", 120),
+                         "deux fois et demie sa largeur, pas davantage : %s"
+                         % hors.name())
+
+    def test_sans_defilement_un_pad_reste_carre(self):
+        from delugeapp.core import atelier, rhythm
+        from delugeapp.ui.widgets.atelierviews import ClipView
+
+        clip = atelier.AtelierClip(key="A", bars=1)
+        clip.pattern = rhythm.Pattern(name="", steps=16)
+        clip.pattern.add("Kick", rhythm.Step(pos=0))
+        vue = ClipView()
+        vue.set_clip(clip, "#3DD160", ["Kick", "Snare"], editable=True)
+        self.shown(vue, 760, 320)
+        centre = vue.cell_center("Kick", 0)
+        pas = vue.cell_center("Kick", 1).x() - centre.x()
+        image = vue.grab().toImage()
+        dedans = image.pixelColor(int(centre.x()), int(centre.y()))
+        self.assertTrue(_de_la_teinte(dedans, "#3DD160", 120), dedans.name())
+        au_dessus = image.pixelColor(int(centre.x()),
+                                     int(centre.y() - 0.8 * pas))
+        self.assertFalse(_de_la_teinte(au_dessus, "#3DD160", 120),
+                         "le rouleau de l'atelier ne change pas : %s"
+                         % au_dessus.name())
+
+    def test_un_mot_trop_long_se_resserre_puis_rapetisse(self):
+        from PyQt6.QtGui import QFont
+
+        from delugeapp.ui.widgets.atelierviews import fit_font
+
+        police = QFont()
+        police.setPointSizeF(8.0)
+        # (Qt garde l'espacement au seizième de point.)
+        police.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 1.25)
+
+        def mesure(p, texte):
+            # Une police d'essai : chaque lettre fait sa taille en points,
+            # plus son espacement.
+            return len(texte) * (p.pointSizeF() + p.letterSpacing())
+
+        # « FORCE » tient : la police ne change pas.
+        tient = fit_font(police, "FORCE", 47.0, mesure)
+        self.assertEqual((tient.pointSizeF(), tient.letterSpacing()),
+                         (8.0, 1.25))
+        # « VELOCITY » ne tient pas : l'espacement s'en va d'abord, puis la
+        # taille descend, jusqu'à tenir.
+        serree = fit_font(police, "VELOCITY", 60.0, mesure)
+        self.assertEqual(serree.letterSpacing(), 0.0)
+        self.assertLessEqual(mesure(serree, "VELOCITY"), 60.0)
+        self.assertLess(serree.pointSizeF(), 8.0)
+        self.assertGreaterEqual(serree.pointSizeF(), 7.0)
+        # Jamais sous cinq points et demi : au-delà, le mot est rogné.
+        self.assertEqual(fit_font(police, "VELOCITY", 10.0,
+                                  mesure).pointSizeF(), 5.5)
+
+    def test_le_meme_clip_garde_son_defilement(self):
+        vue = self._vue()
+        vue.scroll_to(0.0, 90.0)
+        vue.set_row_px(24)
+        ou = vue.scroll_offset()
+        vue.set_clip(self.clip, "#3E86F5", editable=True)
+        self.assertEqual(vue.scroll_offset(), ou)
+        self.assertEqual(vue.row_px(), 24.0)
+        # Un autre clip : ses notes viennent au milieu.
+        autre = self._clip(notes=[(0, 2, 100, 90)])
+        vue.set_clip(autre, "#3E86F5", editable=True)
+        bas, haut = vue.visible_notes()
+        self.assertAlmostEqual((bas + haut) / 2.0, 100, delta=1.5)
+        self.assertEqual(vue.row_px(), 24.0, "le grossissement, lui, reste")
+
+    def test_tout_voir_remet_le_temps_dans_la_largeur(self):
+        vue = self._vue(mesures=4)
+        vue.set_step_px(48)
+        vue.scroll_to(900.0, 0.0)
+        vue.fit()
+        self.assertEqual(vue.scroll_offset()[0], 0.0)
+        self.assertAlmostEqual(vue.step_px(), vue.view_rect().width() / 64.0)
+        bas, haut = vue.visible_notes()
+        self.assertAlmostEqual((bas + haut) / 2.0, 60.5, delta=1.5)
+
+    def test_les_bornes_du_grossissement(self):
+        vue = self._vue()
+        vue.set_row_px(4)
+        self.assertEqual(vue.row_px(), 10.0)
+        vue.set_row_px(400)
+        self.assertEqual(vue.row_px(), 36.0)
+        vue.set_step_px(1)
+        self.assertAlmostEqual(vue.step_px(), vue.view_rect().width() / 16.0)
+        vue.set_step_px(1000)
+        self.assertEqual(vue.step_px(), 64.0)
+
+    def test_sans_defilement_la_molette_passe_son_chemin(self):
+        vue = self._vue(defilant=False)
+        self.assertFalse(vue.is_scrollable())
+        self.assertEqual(vue.scroll_bars(), (None, None))
+        avant = (vue.note_range(), vue.note_center(60, 5))
+        evenement = self._molette(vue, vue.note_center(60, 5), 1)
+        self.assertFalse(evenement.isAccepted(),
+                         "la page qui le porte défile à sa place")
+        vue.scroll_to(100.0, 100.0)
+        vue.set_row_px(30)
+        vue.set_step_px(50)
+        vue.fit()
+        self.assertEqual((vue.note_range(), vue.note_center(60, 5)), avant)
+        self.assertEqual(vue.scroll_offset(), (0.0, 0.0))
+
+    def test_sans_clip_la_molette_passe_aussi_son_chemin(self):
+        from delugeapp.ui.widgets.atelierviews import ClipView
+
+        vue = ClipView(scrollable=True)
+        self.shown(vue, 600, 300)
+        evenement = _wheel(300.0, 150.0, 120)
+        _APP.sendEvent(vue, evenement)
+        self.assertFalse(evenement.isAccepted())
+        with self.assertNoLogs("delugeapp.ui", level="DEBUG"):
+            vue.repaint()
+
+    def test_les_gestes_tiennent_en_defilant(self):
+        from PyQt6.QtTest import QTest
+
+        vue = self._vue(mesures=4)
+        vue.set_step_px(40)
+        vue.scroll_to(80.0, vue.scroll_offset()[1])
+        prise, lachee = vue.note_center(60, 5), vue.note_center(67, 9)
+        QTest.mousePress(vue, Qt.MouseButton.LeftButton,
+                         Qt.KeyboardModifier.NoModifier, prise.toPoint())
+        _APP.sendEvent(vue, _mouse(QEvent.Type.MouseMove, lachee.x(),
+                                   lachee.y()))
+        QTest.mouseRelease(vue, Qt.MouseButton.LeftButton,
+                           Qt.KeyboardModifier.NoModifier, lachee.toPoint())
+        self.assertEqual(self.vus, [("noteMoved", 60, 4, 67, 8)])
 
 
 # --------------------------------------------------------------------------- #
@@ -17665,6 +18849,653 @@ class TestLAtelierEcouteEnBoucle(EcouteCase):
         self.assertEqual(self.lecteur.joues, [])
 
 
+class TestLeRouleauFaitEntendre(EcouteCase):
+    """Une touche du clavier du rouleau, le nom d'une rangée de batterie :
+    la note seule, le coup seul, avec le son de la piste."""
+
+    def _appui(self, vue, point):
+        from PyQt6.QtTest import QTest
+
+        with self.assertNoLogs("delugeapp.ui", level="ERROR"):
+            QTest.mouseClick(vue, Qt.MouseButton.LeftButton,
+                             Qt.KeyboardModifier.NoModifier, point.toPoint())
+            _APP.processEvents()
+
+    def _rendus_de_son(self):
+        """Note, le temps d'un ``with``, la hauteur de chaque son rendu."""
+        import contextlib
+        from unittest import mock
+
+        from delugeapp.core import render
+
+        vrai, hauteurs = render.render_sound, []
+
+        def note(sound, note=48, seconds=2.5, sr=44100):
+            hauteurs.append(int(note))
+            return vrai(sound, note, seconds, sr)
+
+        @contextlib.contextmanager
+        def le_temps():
+            with mock.patch.object(render, "render_sound", note):
+                yield hauteurs
+
+        return le_temps()
+
+    def test_une_touche_fait_entendre_la_note(self):
+        page = self._page()
+        self._composer(page)
+        self._clip_de(page)
+        vue = page._clip_view
+        haute = vue.note_range()[1] - 2
+        with self._rendus_de_son() as hauteurs:
+            self._appui(vue, vue.key_rect(haute).center())
+            _audio, boucle = self._joue()
+        self.assertEqual(hauteurs, [haute])
+        self.assertFalse(boucle, "une note seule ne tourne pas en boucle")
+        # Aucune note n'est posée, rien n'est à défaire.
+        self.assertFalse(page._undo_button.isEnabled()
+                         and "note" in page._undo_button.toolTip())
+        # Une autre touche prend sa place : une note seule ne fait pas
+        # attendre la suivante.
+        self.lecteur.is_playing = True
+        with self._rendus_de_son() as hauteurs:
+            self._appui(vue, vue.key_rect(haute - 5).center())
+            self.assertTrue(_attendre_les_fils(
+                lambda: len(self.lecteur.joues) == 2))
+        self.assertEqual(hauteurs, [haute - 5])
+
+    def test_une_touche_n_interrompt_pas_l_ecoute(self):
+        page = self._page()
+        self._composer(page)
+        self._clip_de(page)
+        self._clic(page._listen_clip_button)
+        self._joue()
+        vue = page._clip_view
+        arrets = self.lecteur.arrets
+        with self._rendus_de_son() as hauteurs:
+            self._appui(vue, vue.key_rect(vue.note_range()[1] - 2).center())
+            self.assertTrue(_attendre_les_fils(lambda: True))
+        self.assertEqual(hauteurs, [])
+        self.assertEqual(len(self.lecteur.joues), 1)
+        self.assertEqual(self.lecteur.arrets, arrets)
+        self.assertIn("L'écoute en cours joue déjà ce son",
+                      self.messages[-1])
+
+    def test_le_nom_d_une_rangee_fait_entendre_son_coup(self):
+        page = self._page()
+        self._composer(page)
+        self._clip_de(page, "Batterie")
+        vue = page._clip_view
+        clip = page._clip()
+        avant = clip.note_count
+        with self._rendus_de_boucle() as rendus:
+            self._appui(vue, vue.row_rect("Snare").center())
+            _audio, boucle = self._joue()
+        self.assertFalse(boucle)
+        # Un seul coup, sur cette rangée ; le clip, lui, n'a pas bougé.
+        (passage,) = rendus
+        (piste,) = passage.tracks
+        self.assertEqual({nom: len(coups) for nom, coups
+                          in piste.pattern.tracks.items() if coups},
+                         {"Snare": 1})
+        self.assertEqual(clip.note_count, avant)
+        # Pendant une écoute, le nom ne la coupe pas.
+        self._clic(page._stop_button)
+        self._clic(page._listen_clip_button)
+        self.assertTrue(_attendre_les_fils(
+            lambda: len(self.lecteur.joues) == 2))
+        self._appui(vue, vue.row_rect("Kick").center())
+        self.assertIn("L'écoute en cours joue déjà ce son",
+                      self.messages[-1])
+        self.assertEqual(len(self.lecteur.joues), 2)
+
+
+class TestLEditeurDeClip(EcouteCase):
+    """[Agrandir] ouvre le rouleau en grand, dans une fenêtre à part : elle
+    défile, se grossit, et montre toujours le clip choisi dans l'atelier."""
+
+    def _ouvrir(self, page):
+        self._clic(page._expand_button)
+        fenetre = page.clip_editor()
+        self.assertIsNotNone(fenetre)
+        self._widgets.append(fenetre)
+        self.addCleanup(fenetre.close)
+        _APP.processEvents()
+        return fenetre
+
+    def _vide(self, page):
+        """La basse, sur un clip vide."""
+        self._composer(page)
+        self._clip_de(page)
+        self._clic(page._empty_clip_button)
+        return page._clip()
+
+    def _clic_dans(self, vue, note, pas):
+        from PyQt6.QtTest import QTest
+
+        with self.assertNoLogs("delugeapp.ui", level="ERROR"):
+            QTest.mouseClick(vue, Qt.MouseButton.LeftButton,
+                             Qt.KeyboardModifier.NoModifier,
+                             vue.note_center(note, pas).toPoint())
+            _APP.processEvents()
+
+    def _notes(self, page):
+        return [(e.start, e.length, e.note) for e in page._clip().events]
+
+    def test_agrandir_ouvre_la_fenetre_sur_le_clip_choisi(self):
+        page = self._page()
+        self._composer(page)
+        piste, clip = self._clip_de(page)
+        self.assertIsNone(page.clip_editor(), "rien tant qu'on ne l'ouvre pas")
+        fenetre = self._ouvrir(page)
+        self.assertTrue(fenetre.isVisible())
+        self.assertTrue(fenetre.isWindow())
+        self.assertEqual(fenetre.windowModality(),
+                         Qt.WindowModality.NonModal)
+        vue = fenetre.view
+        self.assertTrue(vue.is_scrollable())
+        self.assertTrue(vue.is_editable())
+        premiere = clip.events[0]
+        self.assertFalse(vue.note_rect(int(premiere.note),
+                                       int(premiere.start)).isEmpty())
+        # Elle dit ce qu'elle montre : la piste, le clip, sa longueur.
+        self.assertIn("Basse", fenetre.title.text())
+        self.assertIn("clip %s" % clip.key, fenetre.title.text())
+        self.assertIn("%d mesures" % clip.bars, fenetre.title.text())
+        self.assertIn("Basse", fenetre.windowTitle())
+        self.assertIn("%d notes sur %d mesures"
+                      % (clip.note_count, clip.bars), fenetre.info.text())
+        # Le ton du morceau s'y lit comme dans l'atelier : la tonique dorée.
+        self.assertIsNotNone(vue.key())
+        self.assertEqual(vue.key(), page._clip_view.key())
+        # Un second clic ne fait pas une seconde fenêtre.
+        self._clic(page._expand_button)
+        self.assertIs(page.clip_editor(), fenetre)
+
+    def test_sans_morceau_rien_a_agrandir(self):
+        page = self._page()
+        self._onglet(page, 2)
+        self.assertFalse(page._expand_button.isEnabled())
+        self._composer(page)
+        self.assertTrue(page._expand_button.isEnabled())
+
+    def test_f11_l_ouvre_aussi(self):
+        from PyQt6.QtGui import QKeySequence, QShortcut
+
+        page = self._page()
+        self._composer(page)
+        self._clip_de(page)
+        (touche,) = [r for r in page.findChildren(QShortcut)
+                     if r.key() == QKeySequence(Qt.Key.Key_F11)]
+        touche.activated.emit()
+        _APP.processEvents()
+        fenetre = page.clip_editor()
+        self.assertIsNotNone(fenetre)
+        self._widgets.append(fenetre)
+        self.addCleanup(fenetre.close)
+        self.assertTrue(fenetre.isVisible())
+        self.assertIn("F11", page._expand_button.toolTip())
+
+    def test_dessiner_dans_l_editeur_dessine_dans_le_morceau(self):
+        page = self._page()
+        self._vide(page)
+        fenetre = self._ouvrir(page)
+        self._clic_dans(fenetre.view, 64, 4)
+        self.assertEqual(self._notes(page), [(4.0, 2.0, 64)])
+        # Les deux rouleaux montrent la même note.
+        self.assertFalse(fenetre.view.note_rect(64, 4).isEmpty())
+        self.assertFalse(page._clip_view.note_rect(64, 4).isEmpty())
+        # Et dans l'autre sens.
+        self._clic_dans(page._clip_view, 62, 8)
+        self.assertFalse(fenetre.view.note_rect(62, 8).isEmpty())
+        self.assertIn("2 notes sur", fenetre.info.text())
+        # Tirer une note dans l'éditeur la déplace dans le morceau.
+        from PyQt6.QtTest import QTest
+
+        vue = fenetre.view
+        QTest.mousePress(vue, Qt.MouseButton.LeftButton,
+                         Qt.KeyboardModifier.NoModifier,
+                         vue.note_center(64, 4).toPoint())
+        bout = vue.note_center(67, 9)
+        _APP.sendEvent(vue, _mouse(QEvent.Type.MouseMove, bout.x(),
+                                   bout.y()))
+        QTest.mouseRelease(vue, Qt.MouseButton.LeftButton,
+                           Qt.KeyboardModifier.NoModifier, bout.toPoint())
+        _APP.processEvents()
+        self.assertIn((9.0, 2.0, 67), self._notes(page))
+
+    def test_il_suit_la_piste_choisie(self):
+        page = self._page()
+        self._composer(page)
+        self._clip_de(page)
+        fenetre = self._ouvrir(page)
+        self.assertEqual(fenetre.view.rows(), [])
+        self._piste(page, "Batterie")
+        self._choisir(page._clip_list, 0)
+        self.assertIn("Batterie", fenetre.title.text())
+        self.assertIn("Kick", fenetre.view.rows())
+        self.assertIn("Batterie", fenetre.windowTitle())
+        # Un coup posé dans l'éditeur est dans le morceau.
+        from PyQt6.QtTest import QTest
+
+        clip = page._clip()
+        avant = clip.note_count
+        libre = next(pas for pas in range(clip.steps) if pas not in {
+            rhythm.cell(s) for s in clip.pattern.tracks.get("Kick", [])})
+        vue = fenetre.view
+        vue.scroll_to(0.0, 1e9)
+        QTest.mouseClick(vue, Qt.MouseButton.LeftButton,
+                         Qt.KeyboardModifier.NoModifier,
+                         vue.cell_center("Kick", libre).toPoint())
+        _APP.processEvents()
+        self.assertEqual(clip.note_count, avant + 1)
+        # Les octaves n'ont pas de sens pour une batterie.
+        self.assertFalse(fenetre.octave_up_button.isEnabled())
+        self._piste(page, "Accords")
+        self._choisir(page._clip_list, 0)
+        self.assertIn("Accords", fenetre.title.text())
+        self.assertTrue(fenetre.octave_up_button.isEnabled())
+
+    def test_un_clip_supprime_la_laisse_vide(self):
+        page = self._page()
+        self._composer(page)
+        piste, _clip = self._clip_de(page)
+        fenetre = self._ouvrir(page)
+        while piste.clips:
+            self._clic(page._delete_clip_button)
+        self.assertTrue(fenetre.view.is_empty())
+        self.assertFalse(fenetre.view.is_editable())
+        self.assertIn("Basse", fenetre.title.text())
+        self.assertIn("aucun clip", fenetre.title.text())
+        self.assertEqual(fenetre.info.text(), "")
+        self.assertFalse(fenetre.listen_button.isEnabled())
+        with self.assertNoLogs("delugeapp.ui", level="DEBUG"):
+            fenetre.view.repaint()
+        # Un autre morceau ouvert sous elle : elle montre son clip.
+        self._clic(page._new_clip_button)
+        self.assertFalse(fenetre.view.is_empty())
+        self.assertTrue(fenetre.listen_button.isEnabled())
+
+    def _ce_qu_elle_doit_montrer(self, page) -> tuple[str, str]:
+        """Le nom de la piste choisie et ce que porte son clip, tels que
+        l'éditeur doit les dire."""
+        from delugeapp.core import atelier
+
+        piste, clip = page._track(), page._clip()
+        self.assertIsNotNone(piste)
+        self.assertIsNotNone(clip)
+        return atelier.track_label(piste), "%d note%s sur %d mesure" % (
+            clip.note_count, "s" if clip.note_count > 1 else "", clip.bars)
+
+    def test_un_autre_morceau_sous_elle(self):
+        """Recomposer, défaire, ouvrir un morceau de la carte : l'éditeur
+        montre le clip choisi du morceau du moment, jamais un clip qui
+        n'existe plus."""
+        from unittest import mock
+
+        from PyQt6.QtWidgets import QMessageBox
+
+        page = self._page()
+        self._composer(page)
+        self._clip_de(page)
+        fenetre = self._ouvrir(page)
+        avant = (fenetre.title.text(), fenetre.info.text())
+        self._onglet(page, 0)
+        self._clic(page._genre_buttons["house"])
+        with mock.patch.object(QMessageBox, "question",
+                               return_value=QMessageBox.StandardButton.Yes):
+            self._clic(page._compose_button)
+        self.assertEqual(page._project.style.genre, "house")
+        nom, porte = self._ce_qu_elle_doit_montrer(page)
+        self.assertIn(nom, fenetre.title.text())
+        self.assertIn(porte, fenetre.info.text())
+        with self.assertNoLogs("delugeapp.ui", level="DEBUG"):
+            fenetre.view.repaint()
+        # Défaire la recomposition rend le premier morceau, et son clip.
+        self._clic(fenetre.undo_button)
+        self.assertEqual((fenetre.title.text(), fenetre.info.text()), avant)
+        # Un morceau de la carte, ouvert pendant qu'elle est là.
+        self.assertTrue(page.open_song("SONGS/M.XML"))
+        _APP.processEvents()
+        if page._clip() is None:
+            self.assertTrue(fenetre.view.is_empty())
+        else:
+            nom, porte = self._ce_qu_elle_doit_montrer(page)
+            self.assertIn(nom, fenetre.title.text())
+            self.assertIn(porte, fenetre.info.text())
+        self.assertNotEqual(fenetre.title.text(), avant[0])
+
+    def test_defaire_depuis_l_editeur(self):
+        page = self._page()
+        self._vide(page)
+        fenetre = self._ouvrir(page)
+        self._clic_dans(fenetre.view, 64, 4)
+        self.assertTrue(fenetre.undo_button.isEnabled())
+        self.assertFalse(fenetre.redo_button.isEnabled())
+        self.assertIn("note", fenetre.undo_button.toolTip())
+        self._clic(fenetre.undo_button)
+        self.assertEqual(self._notes(page), [])
+        self.assertTrue(fenetre.view.note_rect(64, 4).isEmpty())
+        self.assertTrue(fenetre.redo_button.isEnabled())
+        self.assertEqual(page._redo_button.isEnabled(),
+                         fenetre.redo_button.isEnabled())
+        self._clic(fenetre.redo_button)
+        self.assertEqual(self._notes(page), [(4.0, 2.0, 64)])
+        self.assertFalse(fenetre.redo_button.isEnabled())
+        # Au clavier aussi, depuis la fenêtre : Ctrl+Z, Ctrl+Y.
+        from PyQt6.QtTest import QTest
+
+        ctrl = Qt.KeyboardModifier.ControlModifier
+        QTest.keyClick(fenetre, Qt.Key.Key_Z, ctrl)
+        _APP.processEvents()
+        self.assertEqual(self._notes(page), [])
+        QTest.keyClick(fenetre, Qt.Key.Key_Y, ctrl)
+        _APP.processEvents()
+        self.assertEqual(self._notes(page), [(4.0, 2.0, 64)])
+        # Rien à refaire : la touche ne fait rien, et ne lève rien.
+        with self.assertNoLogs("delugeapp.ui", level="ERROR"):
+            QTest.keyClick(fenetre, Qt.Key.Key_Y, ctrl)
+        self.assertEqual(self._notes(page), [(4.0, 2.0, 64)])
+
+    def test_la_boucle_et_le_morceau_sont_les_memes_reglages(self):
+        page = self._page()
+        self._composer(page)
+        self._clip_de(page)
+        self._clic(page._context_button)
+        fenetre = self._ouvrir(page)
+        self.assertTrue(fenetre.context_button.isChecked(),
+                        "allumé dans l'atelier avant de l'ouvrir")
+        self._clic(fenetre.context_button)
+        self.assertFalse(page._context_button.isChecked())
+        self.assertTrue(fenetre.loop_button.isChecked())
+        self._clic(fenetre.loop_button)
+        self.assertFalse(page._loop_button.isChecked())
+        self.assertFalse(page._loop_song_button.isChecked())
+        self._clic(page._loop_button)
+        self.assertTrue(fenetre.loop_button.isChecked())
+        self.assertFalse(fenetre.context_button.isChecked())
+        self._clic(fenetre.context_button)
+        self.assertTrue(page._context_button.isChecked())
+        self.assertIn("avec les autres pistes", self.messages[-1])
+        self._clic(page._context_button)
+        self.assertFalse(fenetre.context_button.isChecked())
+
+    def test_le_pinceau_est_le_meme_reglage(self):
+        page = self._page()
+        self._avance(page)
+        self._vide(page)
+        page._brush.setCurrentIndex(3)
+        page._brush.activated.emit(3)
+        fenetre = self._ouvrir(page)
+        self.assertTrue(fenetre.brush.isVisibleTo(fenetre))
+        self.assertEqual(fenetre.brush.count(), page._brush.count())
+        self.assertEqual(fenetre.brush.currentIndex(), 3,
+                         "le pinceau choisi dans l'atelier avant de l'ouvrir")
+        fenetre.brush.setCurrentIndex(0)
+        fenetre.brush.activated.emit(0)
+        self._clic_dans(fenetre.view, 64, 4)
+        fenetre.brush.setCurrentIndex(2)
+        fenetre.brush.activated.emit(2)
+        self.assertEqual(page._brush.currentIndex(), 2)
+        # Le clic pose maintenant une condition, il ne retire pas la note.
+        self._clic_dans(fenetre.view, 64, 4)
+        self.assertEqual(len(self._notes(page)), 1)
+        note = page._clip().events[0]
+        self.assertNotEqual((note.probability, note.iterance, note.fill),
+                            (100, 0, 0))
+        page._brush.setCurrentIndex(0)
+        page._brush.activated.emit(0)
+        self.assertEqual(fenetre.brush.currentIndex(), 0)
+
+    def test_le_pinceau_reste_au_niveau_avance(self):
+        page = self._page()
+        self._vide(page)
+        fenetre = self._ouvrir(page)
+        self.assertFalse(fenetre.brush.isVisibleTo(fenetre))
+        self._avance(page)
+        self.assertTrue(fenetre.brush.isVisibleTo(fenetre))
+
+    def test_la_souris_dit_la_note_et_sa_place(self):
+        from PyQt6.QtGui import QMouseEvent
+
+        page = self._page()
+        self._vide(page)
+        fenetre = self._ouvrir(page)
+        vue = fenetre.view
+
+        def survoler(point):
+            _APP.sendEvent(vue, QMouseEvent(
+                QEvent.Type.MouseMove, QPointF(point.x(), point.y()),
+                Qt.MouseButton.NoButton, Qt.MouseButton.NoButton,
+                Qt.KeyboardModifier.NoModifier))
+
+        self.assertEqual(fenetre.readout.text(), "")
+        survoler(vue.note_center(64, 4))
+        self.assertEqual(fenetre.readout.text(), "Mi3 — mesure 1, temps 2")
+        survoler(vue.note_center(62, 22))
+        self.assertEqual(fenetre.readout.text(),
+                         "Ré3 — mesure 2, temps 2, double croche 3")
+        _APP.sendEvent(vue, QEvent(QEvent.Type.Leave))
+        self.assertEqual(fenetre.readout.text(), "")
+        # Une batterie : le nom de la rangée. Ce que la souris disait de
+        # l'autre piste s'efface.
+        survoler(vue.note_center(64, 4))
+        self._piste(page, "Batterie")
+        self._choisir(page._clip_list, 0)
+        self.assertEqual(fenetre.readout.text(), "")
+        vue.scroll_to(0.0, 1e9)
+        survoler(vue.cell_center("Kick", 8))
+        self.assertEqual(fenetre.readout.text(), "Kick — mesure 1, temps 3")
+
+    def test_ses_commandes_s_expliquent(self):
+        from delugeapp.ui import aide
+
+        page = self._page()
+        self._avance(page)
+        self._composer(page)
+        self._clip_de(page)
+        fenetre = self._ouvrir(page)
+        self.assertEqual(aide.manquantes(fenetre, "ClipEditor"), [])
+        self.assertIn("F11", page._expand_button.toolTip())
+
+    def test_le_manuel_cite_ses_commandes(self):
+        """L'éditeur n'est pas une page : l'essai des douze pages ne voit
+        pas ses boutons. Chacun est cité dans le manuel, sous son libellé,
+        dans les deux langues."""
+        from PyQt6.QtWidgets import QAbstractButton
+
+        from delugeapp import i18n
+        from delugeapp.ui import manuel
+
+        for langue in ("fr", "en"):
+            with self.subTest(langue=langue):
+                i18n.set_language(langue)
+                self.addCleanup(i18n.set_language, "fr")
+                page = self._page()
+                self._avance(page)
+                self._composer(page)
+                self._clip_de(page)
+                fenetre = self._ouvrir(page)
+                libelles = {b.text().replace("&", "").strip()
+                            for b in fenetre.findChildren(QAbstractButton)
+                            if b.text().strip()}
+                self.assertGreaterEqual(len(libelles), 8)
+                cites = manuel.charger(langue).libelles
+                self.assertEqual(sorted(libelles - cites), [])
+                self.assertIn(page._expand_button.text(), cites)
+
+    def test_echap_la_ferme(self):
+        from PyQt6.QtTest import QTest
+
+        page = self._page()
+        self._composer(page)
+        _piste, clip = self._clip_de(page)
+        avant = clip.note_count
+        fenetre = self._ouvrir(page)
+        QTest.keyClick(fenetre, Qt.Key.Key_Escape)
+        _APP.processEvents()
+        self.assertFalse(fenetre.isVisible())
+        self.assertEqual(clip.note_count, avant)
+        # On la rouvre telle quelle, sur le clip du moment.
+        self._clic(page._expand_button)
+        self.assertTrue(fenetre.isVisible())
+
+    def test_fermer_l_application_la_ferme(self):
+        page = self._page()
+        self._composer(page)
+        self._clip_de(page)
+        fenetre = self._ouvrir(page)
+        page.release_audio()
+        self.assertFalse(fenetre.isVisible())
+
+    def test_elle_retient_sa_place(self):
+        from PyQt6.QtCore import QRect
+
+        from delugeapp.ui.pages.atelier import AtelierPage
+
+        page = self._page()
+        self._composer(page)
+        self._clip_de(page)
+        fenetre = self._ouvrir(page)
+        # (Dans l'écran des essais, 800 × 800 : Qt y ramène une fenêtre
+        # qui en sort ; et la fenêtre a sa largeur minimale.)
+        fenetre.setGeometry(QRect(40, 60, 700, 520))
+        _APP.processEvents()
+        voulue = fenetre.geometry()
+        self.assertEqual((voulue.x(), voulue.y(), voulue.height()),
+                         (40, 60, 520))
+        fenetre.close()
+        page.save_draft()
+        seconde = self.open(AtelierPage)
+        self.addCleanup(_lacher_les_pistes, seconde)
+        self._onglet(seconde, 2)
+        autre = self._ouvrir(seconde)
+        self.assertIsNot(autre, fenetre)
+        self.assertEqual(autre.geometry(), voulue)
+
+    def test_ecouter_depuis_l_editeur(self):
+        from PyQt6.QtTest import QTest
+
+        page = self._page()
+        self._composer(page)
+        self._clip_de(page)
+        fenetre = self._ouvrir(page)
+        self._clic(fenetre.listen_button)
+        _audio, boucle = self._joue()
+        self.assertTrue(boucle)
+        # La tête de lecture court dans les deux rouleaux.
+        self.lecteur.lu = 0.2
+        _pump(120)
+        self.assertIsNotNone(fenetre.view._playhead)
+        self.assertEqual(fenetre.view._playhead, page._clip_view._playhead)
+        # Espace arrête, puis relance.
+        QTest.keyClick(fenetre, Qt.Key.Key_Space)
+        _APP.processEvents()
+        self.assertFalse(self.lecteur.is_playing)
+        self.assertIsNone(fenetre.view._playhead)
+        QTest.keyClick(fenetre, Qt.Key.Key_Space)
+        self.assertTrue(_attendre_les_fils(
+            lambda: len(self.lecteur.joues) == 2))
+
+    def test_espace_ecoute_meme_quand_un_bouton_tient_le_clavier(self):
+        """Un bouton cliqué à la souris garde le clavier, et Espace
+        l'actionnait de nouveau : après [En boucle], la touche éteignait la
+        boucle au lieu d'écouter ; après le pinceau, elle ouvrait sa liste.
+        Espace va à l'écoute, où que soit le clavier."""
+        from PyQt6.QtTest import QTest
+
+        page = self._page()
+        self._avance(page)
+        self._composer(page)
+        self._clip_de(page)
+        fenetre = self._ouvrir(page)
+        fenetre.activateWindow()
+        _APP.processEvents()
+        for nom, piece in (("En boucle", fenetre.loop_button),
+                           ("le pinceau", fenetre.brush)):
+            with self.subTest(piece=nom):
+                if self.lecteur.is_playing:
+                    self._clic(page._stop_button)
+                deja = len(self.lecteur.joues)
+                QTest.mouseClick(piece, Qt.MouseButton.LeftButton)
+                _APP.processEvents()
+                if piece is fenetre.brush:
+                    piece.hidePopup()
+                    _APP.processEvents()
+                allumee = fenetre.loop_button.isChecked()
+                tient = fenetre.focusWidget()
+                self.assertIs(tient, piece, "la pièce cliquée tient le "
+                                            "clavier")
+                QTest.keyClick(tient, Qt.Key.Key_Space)
+                _APP.processEvents()
+                self.assertEqual(fenetre.loop_button.isChecked(), allumee,
+                                 "Espace a actionné le bouton")
+                self.assertFalse(fenetre.brush.view().isVisible(),
+                                 "Espace a ouvert la liste du pinceau")
+                self.assertTrue(_attendre_les_fils(
+                    lambda: len(self.lecteur.joues) == deja + 1),
+                    "Espace n'a pas lancé l'écoute")
+
+    def test_grossir_et_tout_voir(self):
+        page = self._page()
+        self._composer(page)
+        self._clip_de(page)
+        fenetre = self._ouvrir(page)
+        vue = fenetre.view
+        rangee, pas = vue.row_px(), vue.step_px()
+        self._clic(fenetre.zoom_in_rows)
+        self.assertGreater(vue.row_px(), rangee)
+        self._clic(fenetre.zoom_out_rows)
+        self._clic(fenetre.zoom_out_rows)
+        self.assertLess(vue.row_px(), rangee)
+        self._clic(fenetre.zoom_in_time)
+        self.assertGreater(vue.step_px(), pas)
+        self._clic(fenetre.fit_button)
+        self.assertAlmostEqual(vue.step_px(), pas)
+        self._clic(fenetre.zoom_out_time)
+        self.assertAlmostEqual(vue.step_px(), pas,
+                               msg="le temps ne se serre pas sous la largeur")
+
+    def test_une_octave_depuis_l_editeur(self):
+        page = self._page()
+        self._composer(page)
+        _piste, clip = self._clip_de(page)
+        hauteurs = [e.note for e in clip.events]
+        fenetre = self._ouvrir(page)
+        self._clic(fenetre.octave_up_button)
+        self.assertEqual([e.note for e in clip.events],
+                         [n + 12 for n in hauteurs])
+        self._clic(fenetre.octave_down_button)
+        self.assertEqual([e.note for e in clip.events], hauteurs)
+
+    def test_tout_tient_dans_980_de_large(self):
+        page = self._page()
+        self._avance(page)
+        self._composer(page)
+        self._clip_de(page)
+        fenetre = self._ouvrir(page)
+        fenetre.resize(980, 640)
+        _APP.processEvents()
+        for bouton in (fenetre.listen_button, fenetre.loop_button,
+                       fenetre.context_button, fenetre.undo_button,
+                       fenetre.redo_button, fenetre.brush,
+                       fenetre.zoom_out_rows, fenetre.zoom_in_rows,
+                       fenetre.zoom_out_time, fenetre.zoom_in_time,
+                       fenetre.fit_button, fenetre.octave_down_button,
+                       fenetre.octave_up_button):
+            cadre = bouton.geometry()
+            coin = bouton.mapTo(fenetre, QPoint(0, 0))
+            quoi = bouton.toolTip()
+            self.assertTrue(bouton.isVisibleTo(fenetre), quoi)
+            self.assertGreaterEqual(coin.x(), 0, quoi)
+            self.assertLessEqual(coin.x() + cadre.width(), fenetre.width(),
+                                 quoi)
+            self.assertLessEqual(coin.y() + cadre.height(), fenetre.height(),
+                                 quoi)
+        self.assertGreater(fenetre.view.height(), 380,
+                           "le rouleau garde la hauteur")
+
+
 class _FauxLecteurDirect(_FauxLecteur):
     """Un lecteur qui sait jouer une source — le moteur de mixage — : il la
     garde, et la tire quand l'essai le demande, comme le ferait la sortie
@@ -17960,13 +19791,14 @@ class TestLEcouteEnDirect(EcouteCase):
                 _molette(page._strips[piste.uid].fader, -200)
             self.lecteur.tirer(8192)
             self.assertLess(self._crete(self.lecteur.tirer(8192)), 1e-6)
-            # L'une d'elles remise à 0 dB d'un double-clic, puis envoyée à
-            # la réverbération par son bouton du volet Tranche.
+            # L'une d'elles remise à 0 dB d'un double-clic, puis placée à
+            # gauche par son bouton du volet Tranche — la place est celle du
+            # moteur.
             basse = next(t for t in projet.tracks if t.part == "Basse")
             self._clic(page._strips[basse.uid].name_label)
             _double_clic(page._strips[basse.uid].fader)
-            _molette(page._strip_knobs["reverb"], 10)
-            self.assertEqual(projet.mix.strips[basse.uid].reverb, 0.5)
+            _molette(page._strip_knobs["pan"], -10)
+            self.assertEqual(projet.mix.strips[basse.uid].pan, -0.5)
             self.lecteur.tirer(8192)
             self.assertGreater(self._crete(self.lecteur.tirer(44100)), 1e-4)
             _pump(400)          # la minuterie de la boucle aurait sonné
@@ -17978,6 +19810,39 @@ class TestLEcouteEnDirect(EcouteCase):
         self.assertFalse(page._relisten_timer.isActive())
         self.assertEqual(len(self.lecteur.sources), 1)
         self.assertTrue(self.lecteur.is_playing)
+
+    def test_un_reglage_de_la_machine_recalcule_la_boucle_sans_la_couper(self):
+        """Chantier 4 : un réglage de la machine change la piste elle-même.
+        Une boucle qui tourne la recalcule en fond — un seul calcul pour un
+        bouton qu'on tourne —, le volet le dit, et la lecture continue,
+        avec le réglage dedans."""
+        from delugeapp.core import strip
+
+        page = self._page()
+        projet = self._composer(page)
+        self._section(page, projet)
+        self._en_direct()
+        self._onglet(page, 5)
+        self.assertTrue(page._looping())
+        basse = next(t for t in projet.tracks if t.part == "Basse")
+        self._clic(page._strips[basse.uid].name_label)
+        porte = strip.carried(page._strip_target(basse.uid), "hpf")
+        with self._rendus_de_boucle() as rendus:
+            for _ in range(5):
+                _molette(page._strip_knobs["hpf"], 2)
+            self.assertEqual(projet.mix.strips[basse.uid].deluge.hpf,
+                             porte + 10)
+            self.assertTrue(page._strip_pane.busy_label.isVisibleTo(page))
+            self.assertTrue(_attendre_les_fils(
+                lambda: rendus and not page._strip_pane.busy_label
+                .isVisibleTo(page)), "la piste ne s'est pas recalculée")
+        self.assertEqual(len(rendus), 1)
+        piste = next(t for t in rendus[0].tracks if t.uid == basse.uid)
+        self.assertEqual(strip.carried(piste.sound, "hpf"), porte + 10)
+        self.assertEqual(len(self.lecteur.sources), 1, "la boucle est repartie")
+        self.assertTrue(self.lecteur.is_playing)
+        # Le son du projet, lui, n'a pas bougé.
+        self.assertEqual(strip.carried(basse.preset.sound, "hpf"), porte)
 
     def test_defaire_un_geste_de_console_ne_coupe_pas_l_ecoute(self):
         """Mixer, c'est comparer : [Défaire] et [Refaire] rendent un réglage
@@ -18060,16 +19925,10 @@ class TestLEcouteEnDirect(EcouteCase):
         coups, crete = ecouter([tranche.meter, sortie.meter])
         self.assertEqual(coups, mixer.FLOOR)
         self.assertGreater(crete, -60.0)
-        # Un envoi : le retour de la réverbération se lit, pas celui de
-        # l'écho.
+        # (Les retours du studio s'en sont allés au chantier 4 : la
+        # réverbération qu'on entend est celle de la machine, dans chaque
+        # piste.)
         basse = next(t for t in projet.tracks if t.part == "Basse")
-        reverb = page._return_strips["reverb"].meter
-        echo = page._return_strips["echo"].meter
-        self.assertEqual(reverb.levels(), repos)
-        _molette(page._strips[basse.uid].send_knob, 10)
-        salle, repetitions = ecouter([reverb, echo], 24)
-        self.assertGreater(salle, -80.0)
-        self.assertEqual(repetitions, mixer.FLOOR)
         # La marge rendue, et douze décibels de plus : le limiteur
         # travaille, et la sortie le dit.
         self.assertEqual(sortie.limiter_text(), "")
@@ -18105,8 +19964,7 @@ class TestLEcouteEnDirect(EcouteCase):
         self._clic(page._stop_button)
         _pump(120)
         for vumetre in (sortie.meter, tranche.meter,
-                        page._strips[basse.uid].meter,
-                        page._return_strips["reverb"].meter):
+                        page._strips[basse.uid].meter):
             self.assertEqual(vumetre.levels(), repos)
         self.assertEqual(sortie.loudness_text(), "— LUFS")
         self.assertEqual(sortie.limiter_text(), "")
@@ -18228,6 +20086,75 @@ class TestLEcouteEnDirect(EcouteCase):
         _pump(100)
         self.assertIsNone(page._loudness.live())
         self.assertFalse(self.lecteur.is_playing)
+
+    def test_la_mesure_du_guide_ne_chasse_pas_la_boucle(self):
+        """Le guide mesure la section la plus pleine ; la boucle peut en
+        jouer une autre. Leurs rendus ne se chassent pas du cache : sans
+        cela, chaque bouton de la machine refaisait toutes les voix de la
+        boucle, puis toutes celles de la mesure (relecture de la partie C,
+        point 3)."""
+        page = self._page()
+        projet = self._composer(page)
+        pleine = atelier_core().fullest_section(projet)
+        autre = next(i for i, s in enumerate(projet.sections)
+                     if i != pleine and any(s.cells.values()))
+        self._onglet(page, 3)
+        self._case(page, autre, -1)
+        self._clic(page._listen_section_button)
+        self._en_direct()
+
+        def voix():
+            return {cle: valeur[0]
+                    for cle, valeur in page._render_cache.items()
+                    if isinstance(cle, str) and cle.startswith("voix#")}
+
+        avant = voix()
+        self.assertTrue(avant)
+        self._onglet(page, 5)       # le guide mesure la section la plus pleine
+        self.assertTrue(_attendre_les_fils(
+            lambda: page._mix_measure is not None
+            and not page._mix_timer.isActive()), "pas de mesure")
+        self.assertEqual(voix(), avant,
+                         "la mesure a chassé les voix de la boucle")
+
+    def test_au_morceau_entier_un_reglage_de_la_machine_s_entend(self):
+        """Chantier 4 : pendant l'écoute du morceau entier, un réglage de la
+        machine recalcule sa piste en fond — le volet le dit —, puis la
+        piste neuve prend la place de l'ancienne sans que la lecture reparte
+        du début. Avant, le bouton tournait et rien ne changeait."""
+        from delugeapp.core import strip
+
+        page = self._page()
+        self._composer(page)
+        projet = _morceau_court(page)
+        self._onglet(page, 5)
+        self._clic(page._whole_button)
+        moteur = self._en_direct()
+        self.lecteur.tirer(22050)
+        position = moteur.position()
+        basse = next(t for t in projet.tracks if t.part == "Basse")
+        self._clic(page._strips[basse.uid].name_label)
+        avant = moteur._tracks[basse.uid]
+        porte = strip.carried(page._strip_target(basse.uid), "hpf")
+        for _ in range(5):
+            _molette(page._strip_knobs["hpf"], 2)
+        self.assertEqual(projet.mix.strips[basse.uid].deluge.hpf, porte + 10)
+        self.assertTrue(page._strip_pane.busy_label.isVisibleTo(page))
+        self.assertTrue(_attendre_les_fils(
+            lambda: moteur._tracks.get(basse.uid) is not avant
+            and not page._strip_pane.busy_label.isVisibleTo(page)),
+            "la piste ne s'est pas recalculée")
+        self.assertEqual(len(self.lecteur.sources), 1, "l'écoute est repartie")
+        self.assertTrue(self.lecteur.is_playing)
+        self.assertEqual(page._heard[0], "song")
+        self.assertGreaterEqual(moteur.position(), position,
+                                "la lecture est repartie du début")
+        neuve = np.asarray(moteur._tracks[basse.uid])
+        ancienne = np.asarray(avant)
+        commun = min(neuve.shape[0], ancienne.shape[0])
+        ecart = float(np.max(np.abs(neuve[:commun] - ancienne[:commun])))
+        del neuve, ancienne, avant
+        self.assertGreater(ecart, 1e-4, "le passe-haut ne s'entend pas")
 
     def test_le_morceau_entier_ne_part_pas_sans_rien_a_jouer(self):
         page = self._page()
@@ -19957,7 +21884,6 @@ class TestLeGuideAuxEtapesMixerEtMasteriser(EcouteCase, _AuMixage):
         return projet
 
     def test_a_l_etape_masteriser_les_points_attendent_la_mesure(self):
-        from delugeapp import i18n
         from delugeapp.core.guide import mixing
 
         page = self._page()
@@ -19980,9 +21906,11 @@ class TestLeGuideAuxEtapesMixerEtMasteriser(EcouteCase, _AuMixage):
         carte = self._carte(page, "niveau")
         self.assertIn("Atteindre -14 LUFS", carte.keep_button.text())
         self.assertEqual(page._guide.points_note(), "")
+        # Le ruban dit les deux masterings : le Deluge, puis le fichier — ses
+        # points à voir, le niveau en tête.
         etat = page._ribbon.buttons[4].status()
-        self.assertTrue(etat.startswith(
-            "%s LUFS · " % i18n.decimal(mesure.integrated, 1)), etat)
+        self.assertTrue(etat.startswith("Deluge "), etat)
+        self.assertIn(" · fichier ", etat)
         self.assertTrue(etat.endswith("à voir"), etat)
         self.assertFalse(page._ribbon.buttons[4].is_done())
 
@@ -20033,7 +21961,7 @@ class TestLeGuideAuxEtapesMixerEtMasteriser(EcouteCase, _AuMixage):
             self.assertEqual(cibles, [-14.0])
             carte = self._carte(page, "niveau")
             self._clic(carte.keep_button)
-            self.assertEqual(projet.mix.master.drive, 5.5)
+            self.assertEqual(projet.mix.master.audio.drive, 5.5)
             self.assertEqual(page._master_knobs["drive"].text(), "+5,5 dB")
             self.assertIn("Atteindre -14 LUFS", self.messages[-1])
             # La mesure d'avant ne vaut plus : les points attendent, le
@@ -20047,7 +21975,7 @@ class TestLeGuideAuxEtapesMixerEtMasteriser(EcouteCase, _AuMixage):
                                delta=0.6)
         # [Défaire] rend le niveau poussé.
         self._clic(page._undo_button)
-        self.assertEqual(page._project.mix.master.drive, 0.0)
+        self.assertEqual(page._project.mix.master.audio.drive, 0.0)
         self.assertEqual(page._master_knobs["drive"].text(), "0,0 dB")
 
     def test_le_niveau_calcule_est_celui_qui_atteint_la_cible(self):
@@ -20258,7 +22186,7 @@ class TestLeGuideAuxEtapesMixerEtMasteriser(EcouteCase, _AuMixage):
             # La proposition est là, avec son estimation : ce qui manque
             # pour atteindre la cible.
             self._clic(self._carte(page, "niveau").keep_button)
-            self.assertAlmostEqual(projet.mix.master.drive,
+            self.assertAlmostEqual(projet.mix.master.audio.drive,
                                    -14.0 - mesure.integrated, delta=1.0)
 
     def test_une_destination_libre_n_attend_pas_de_niveau(self):
@@ -20319,6 +22247,53 @@ class TestLeGuideCompareEnDirect(EcouteCase, _AuMixage):
             return vrai(celui, mix, audible, source)
 
         return mock.patch.object(mixer.Engine, "set_mix", espion)
+
+    def test_une_proposition_de_la_machine_se_rend_puis_bascule(self):
+        """Chantier 4 : « Une même pièce » règle l'envoi de la machine — le
+        son lui-même change. « Avec… » rend la copie du projet une fois,
+        dans un cache à elle, sans couper la boucle ; « Tel quel » rejoue
+        les pistes du projet, gardées ; le projet ne bouge pas."""
+        from delugeapp.core import strip
+
+        page = self._page()
+        projet = self._compose_court(page)
+        # Tout sec, par la console : ni envoi ni écho.
+        for piste in projet.tracks:
+            if piste.kind in ("synth", "kit"):
+                projet.mix.strip(piste.uid).deluge.reverb = 0
+                projet.mix.strip(piste.uid).deluge.echo = 0
+        self._onglet(page, 5)
+        self._melange_mesure(page)
+        carte = self._carte(page, "espace")
+        # La boucle de la section la plus pleine, en direct.
+        self._onglet(page, 3)
+        self._case(page, atelier_core().fullest_section(projet), -1)
+        self._clic(page._listen_section_button)
+        self.assertTrue(_attendre_les_fils(
+            lambda: len(self.lecteur.sources) >= 1), "rien ne joue")
+        self._onglet(page, 5)
+        self.assertTrue(page._looping())
+        with self._rendus_de_boucle() as rendus:
+            self._clic(carte.listen_buttons["piece"])
+            self.assertTrue(_attendre_les_fils(lambda: len(rendus) >= 1))
+            avec = rendus[-1]
+            chantes = [t for t in avec.tracks if t.kind == "synth"
+                       and strip.carried(t.sound, "reverb") == 8]
+            self.assertTrue(chantes, "la copie porte l'envoi proposé")
+            self.assertEqual(len(self.lecteur.sources), 1,
+                             "la boucle est repartie")
+            self._clic(carte.listen_buttons[""])
+            self.assertTrue(_attendre_les_fils(lambda: len(rendus) >= 2))
+            tel = rendus[-1]
+            self.assertFalse(any(strip.carried(t.sound, "reverb") == 8
+                                 for t in tel.tracks if t.kind == "synth"))
+        # La copie a rangé ses rendus à part, dans le même cache.
+        self.assertTrue(any(isinstance(cle, tuple) and cle[0] == "jumeau"
+                            for cle in page._render_cache))
+        self.assertEqual(len(self.lecteur.sources), 1)
+        self.assertTrue(all(s.deluge.reverb == 0 for s in
+                            projet.mix.strips.values()
+                            if s.deluge.reverb is not None))
 
     def test_avec_et_tel_quel_ne_recalculent_rien(self):
         page = self._page()
@@ -20502,10 +22477,13 @@ class TestLaConsoleDeLAtelier(AtelierCase):
     def _partie(projet, partie):
         return next(t for t in projet.tracks if t.part == partie)
 
-    def test_une_tranche_par_piste_deux_retours_et_la_sortie(self):
+    def test_une_tranche_par_piste_et_la_sortie(self):
+        """Chantier 4 : les deux retours du studio s'en vont — la
+        réverbération qu'on entend est celle de la machine, où chaque piste
+        envoie son bouton Réverb., au cran que son son porte."""
         from PyQt6.QtCore import QPoint
 
-        from delugeapp.core import atelier
+        from delugeapp.core import atelier, strip
         from delugeapp.ui.widgets import console
 
         page = self._page()
@@ -20516,18 +22494,17 @@ class TestLaConsoleDeLAtelier(AtelierCase):
             self.assertIsInstance(tranche, console.ConsoleStrip)
             self.assertTrue(tranche.isVisibleTo(page))
             self.assertEqual(tranche.name(), atelier.track_label(piste))
-            # Au neutre : 0 dB, au centre, rien vers la réverbération.
+            # Au neutre : 0 dB, au centre, l'envoi que le son porte.
             self.assertEqual(tranche.fader.value(), 0.0)
             self.assertEqual(tranche.gain_text(), "0,0 dB")
             self.assertEqual(tranche.pan_knob.value(), 0.0)
-            self.assertEqual(tranche.send_knob.value(), 0.0)
+            cible = page._strip_target(piste.uid)
+            self.assertEqual(tranche.send_knob.value(),
+                             strip.carried(cible, "reverb"))
+            self.assertEqual(tranche.send_knob.neutral(),
+                             tranche.send_knob.value())
             self.assertTrue(tranche.fader.isEnabled())
-        self.assertEqual(list(page._return_strips), ["reverb", "echo"])
-        self.assertEqual([t.name() for t in page._return_strips.values()],
-                         ["Réverb.", "Écho"])
-        for retour in page._return_strips.values():
-            self.assertTrue(retour.isVisibleTo(page))
-            self.assertEqual(retour.level_text(), "0,0 dB")
+        self.assertFalse(hasattr(page, "_return_strips"))
         sortie = page._output_strip
         self.assertTrue(sortie.isVisibleTo(page))
         # Un morceau composé ici part avec douze décibels de marge.
@@ -20536,9 +22513,8 @@ class TestLaConsoleDeLAtelier(AtelierCase):
         # Rien ne joue : aucun chiffre de niveau.
         self.assertEqual(sortie.loudness_text(), "— LUFS")
         self.assertFalse(page._mix_empty.isVisibleTo(page))
-        # De gauche à droite : le volet, les pistes, les retours, la sortie.
-        pieces = [page._mix_panes, *page._strips.values(),
-                  *page._return_strips.values(), sortie]
+        # De gauche à droite : le volet, les pistes, la sortie.
+        pieces = [page._mix_panes, *page._strips.values(), sortie]
         places = [p.mapTo(page, QPoint(0, 0)).x() for p in pieces]
         self.assertEqual(places, sorted(places))
         self.assertEqual(len(set(places)), len(places))
@@ -20607,9 +22583,9 @@ class TestLaConsoleDeLAtelier(AtelierCase):
 
     def test_tenir_un_reglage_n_est_qu_un_geste(self):
         """Tant que la souris tient un curseur ou un bouton — d'une tranche,
-        du volet, d'un retour, de la sortie —, ce qu'elle en fait n'est
-        qu'un geste, quelle que soit sa durée ; lâché, le temps sépare de
-        nouveau les gestes."""
+        du volet, de la sortie —, ce qu'elle en fait n'est qu'un geste,
+        quelle que soit sa durée ; lâché, le temps sépare de nouveau les
+        gestes."""
         from unittest import mock
 
         from delugeapp.ui.pages import atelier as module
@@ -20620,10 +22596,7 @@ class TestLaConsoleDeLAtelier(AtelierCase):
         tranche = page._strips[basse.uid]
         self._clic(tranche.name_label)
         pieces = (tranche.fader, tranche.pan_knob, tranche.send_knob,
-                  page._strip_knobs["low"],
-                  page._return_strips["reverb"].fader,
-                  page._return_strips["echo"].fader,
-                  page._output_strip.fader)
+                  page._strip_knobs["bass"], page._output_strip.fader)
         heure = [1000.0]
         with mock.patch.object(module.time, "monotonic", lambda: heure[0]):
             for rang, piece in enumerate(pieces):
@@ -20658,8 +22631,13 @@ class TestLaConsoleDeLAtelier(AtelierCase):
                                  "pièce %d lâchée" % rang)
                 heure[0] += 3.0
             reglee = projet.mix.strips[basse.uid]
-            self.assertEqual((reglee.pan, reglee.reverb, reglee.low),
-                             (0.15, 0.1, 2.0))
+            # +18 px puis −6 px : six crans, puis deux de moins — d'où
+            # partait le bouton, ce que le son porte.
+            from delugeapp.core import strip
+
+            porte = strip.carried(page._strip_target(basse.uid), "reverb")
+            self.assertEqual((reglee.pan, reglee.deluge.reverb,
+                              reglee.deluge.bass), (0.15, porte + 4, 4))
             # Trois crans coup sur coup : un seul.
             avant = len(page._undo_stack)
             for _ in range(3):
@@ -20771,6 +22749,10 @@ class TestLaConsoleDeLAtelier(AtelierCase):
         self.assertFalse(page._spectrum_tab.isChecked())
 
     def test_les_boutons_du_volet_reglent_la_tranche_choisie(self):
+        """Chantier 4 : chaque bouton du volet règle la machine, au cran ;
+        il part de ce que le son porte."""
+        from delugeapp.core import strip
+
         page = self._page()
         projet = self._console(page)
         basse = self._partie(projet, "Basse")
@@ -20779,124 +22761,101 @@ class TestLaConsoleDeLAtelier(AtelierCase):
         self._clic(tranche.name_label)
         boutons = page._strip_knobs
         self.assertIs(boutons, page._strip_pane.knobs)
-        _molette(boutons["low_cut"], 4)
-        _molette(boutons["low"], 2)
-        _molette(boutons["mid"], -3)
-        _molette(boutons["high"], 1)
-        _molette(boutons["comp"], 6)
-        _molette(boutons["duck"], 10)
-        _molette(boutons["reverb"], 5)
-        _molette(boutons["echo"], 3)
+        son = page._strip_target(basse.uid)
+        porte = {cle: strip.carried(son, cle) for cle in strip.KEYS}
+        for cle, crans in (("hpf", 4), ("bass", 2), ("treble", -3),
+                           ("comp", 6), ("duck", 10), ("reverb", 5),
+                           ("echo", 3)):
+            _molette(boutons[cle], crans)
         _molette(boutons["pan"], -4)
         reglee = projet.mix.strips[basse.uid]
         self.assertEqual(
-            (reglee.low_cut, reglee.low, reglee.mid, reglee.high, reglee.comp,
-             reglee.duck, reglee.reverb, reglee.echo, reglee.pan),
-            (40.0, 1.0, -1.5, 0.5, 0.3, 0.5, 0.25, 0.15, -0.2))
+            (reglee.deluge.hpf, reglee.deluge.bass, reglee.deluge.treble,
+             reglee.deluge.comp, reglee.deluge.duck, reglee.deluge.reverb,
+             reglee.deluge.echo, reglee.pan),
+            (porte["hpf"] + 4, porte["bass"] + 2, porte["treble"] - 3,
+             porte["comp"] + 6, porte["duck"] + 10, porte["reverb"] + 5,
+             porte["echo"] + 3, -0.2))
         self.assertEqual(reglee.gain, 0.0)
+        # Le son du projet n'a pas bougé : la tranche porte ce qu'elle veut.
+        self.assertEqual(strip.carried(son, "hpf"), porte["hpf"])
+        self.assertEqual(boutons["pan"].text(), "G 20 %")
+        self.assertEqual(boutons["reverb"].text(), str(porte["reverb"] + 5))
+        # Huit réglages, huit gestes — chacun porte son nom pour [Défaire].
         self.assertEqual(
-            [boutons[cle].text() for cle in ("low_cut", "low", "comp",
-                                             "duck", "pan")],
-            ["40 Hz", "+1,0 dB", "30 %", "-6,0 dB", "G 20 %"])
-        # Neuf réglages, neuf gestes — chacun porte son nom pour [Défaire].
-        self.assertEqual(
-            [geste for geste, _projet, _vue in page._undo_stack[-9:]],
-            ["passe-haut", "égaliseur", "égaliseur", "égaliseur",
-             "compression", "pompe", "envoi vers la réverbération",
-             "envoi vers l'écho", "place de la piste"])
+            [geste for geste, _projet, _vue in page._undo_stack[-8:]],
+            ["passe-haut", "égaliseur", "égaliseur", "compression", "pompe",
+             "envoi vers la réverbération", "écho", "place de la piste"])
         # La tranche le montre : ses deux boutons sont ceux du volet.
         self.assertEqual(tranche.pan_knob.value(), -0.2)
-        self.assertEqual(tranche.send_knob.value(), 0.25)
+        self.assertEqual(tranche.send_knob.value(), porte["reverb"] + 5)
         # Et l'inverse : le bouton de la tranche règle celui du volet.
         _molette(tranche.send_knob, 1)
-        self.assertEqual(projet.mix.strips[basse.uid].reverb, 0.3)
-        self.assertEqual(boutons["reverb"].value(), 0.3)
-        self.assertEqual(boutons["reverb"].text(), "30 %")
+        self.assertEqual(projet.mix.strips[basse.uid].deluge.reverb,
+                         porte["reverb"] + 6)
+        self.assertEqual(boutons["reverb"].value(), porte["reverb"] + 6)
+        # Revenu à ce que le son porte : la tranche n'en veut plus rien.
+        _molette(boutons["hpf"], -4)
+        self.assertIsNone(projet.mix.strips[basse.uid].deluge.hpf)
         # Une autre piste choisie : le volet montre ses réglages à elle.
         self._clic(page._strips[accords.uid].name_label)
-        self.assertEqual(boutons["low"].value(), 0.0)
-        self.assertEqual(boutons["low_cut"].text(), "éteint")
-        _molette(boutons["high"], -2)
-        self.assertEqual(projet.mix.strips[accords.uid].high, -1.0)
+        autre = page._strip_target(accords.uid)
+        self.assertEqual(boutons["treble"].value(),
+                         strip.carried(autre, "treble"))
+        _molette(boutons["treble"], -2)
+        self.assertEqual(projet.mix.strips[accords.uid].deluge.treble,
+                         strip.carried(autre, "treble") - 2)
         # Rien de la basse n'a bougé.
-        self.assertEqual(projet.mix.strips[basse.uid].high, 0.5)
-        self.assertEqual(projet.mix.strips[basse.uid].low, 1.0)
+        self.assertEqual(projet.mix.strips[basse.uid].deluge.treble,
+                         porte["treble"] - 3)
 
-    def test_les_retours_et_la_sortie_se_reglent(self):
-        from delugeapp.core import atelier
+    def test_la_sortie_et_le_deluge_se_reglent(self):
+        """La marge de la sortie, à l'étape Mixer ; à l'étape Masteriser,
+        « Sur le Deluge » : le compresseur maître et la réverbération du
+        morceau, au cran de la machine."""
+        from delugeapp.core import atelier, songmaster
 
         page = self._page()
         projet = self._console(page)
         self._avance(page)
-        reverb = page._return_strips["reverb"]
-        echo = page._return_strips["echo"]
-        _molette(reverb.fader, -6)
-        self.assertEqual(projet.mix.space.reverb_level, -3.0)
-        self.assertEqual(reverb.level_text(), "-3,0 dB")
-        _molette(echo.fader, 2)
-        self.assertEqual(projet.mix.space.echo_level, 1.0)
-        self.assertEqual(projet.mix.space.reverb_level, -3.0)
-        # Un clic sur le nom d'un retour montre ses réglages.
-        self._clic(reverb.name_label)
-        self.assertTrue(page._strip_pane.isVisibleTo(page))
-        self.assertTrue(page._strip_tab.isChecked())
-        self.assertEqual(page._strip_title.text(), "Réverb.")
-        self.assertTrue(reverb.chosen())
-        self.assertFalse(echo.chosen())
-        self.assertFalse(any(t.chosen() for t in page._strips.values()))
-        self.assertEqual(page._strip_pane.shown_keys(),
-                         ["reverb_size", "reverb_tone"])
-        _molette(page._strip_knobs["reverb_size"], 2)
-        self.assertEqual(projet.mix.space.reverb_size, 0.6)
-        _molette(page._strip_knobs["reverb_tone"], -2)
-        self.assertEqual(projet.mix.space.reverb_tone, 0.4)
-        self._clic(echo.name_label)
-        self.assertEqual(page._strip_title.text(), "Écho")
-        self.assertTrue(echo.chosen())
-        self.assertFalse(reverb.chosen())
-        _molette(page._strip_knobs["echo_time"], -1)
-        self.assertEqual(projet.mix.space.echo_time, "1/8")
-        _molette(page._strip_knobs["echo_feedback"], 1)
-        self.assertEqual(projet.mix.space.echo_feedback, 0.4)
-        # Aucune tranche de piste n'en a rien su.
-        self.assertEqual(projet.mix.strips, {})
-        # La marge de la sortie.
         sortie = page._output_strip
         _molette(sortie.fader, 4)
         self.assertEqual(projet.mix.master.gain, -10.0)
         self.assertEqual(sortie.gain_text(), "-10,0 dB")
         self.assertIn("marge", page._undo_button.toolTip())
+        self._onglet(page, 6)
+        # Ses boutons sont au volet « Sur le Deluge » (partie D).
+        self._clic(page._master_volets["deluge"])
+        boutons = page._deluge_master_knobs
+        self.assertTrue(boutons["comp"].isVisibleTo(page))
+        self.assertTrue(boutons["width"].isVisibleTo(page))
+        porte = songmaster.carried(projet.mix.song, "room")
+        _molette(boutons["comp"], 20)
+        _molette(boutons["room"], 5)
+        _molette(boutons["comp_ratio"], -10)
+        deluge = projet.mix.master.deluge
+        self.assertEqual((deluge.comp, deluge.room, deluge.comp_ratio),
+                         (20, porte + 5, 54))
+        self.assertEqual(boutons["room"].text(), str(porte + 5))
         self.assertEqual(
-            [geste for geste, _projet, _vue in page._undo_stack[-7:]],
-            ["niveau de la réverbération", "niveau de l'écho",
-             "réverbération", "réverbération", "écho", "écho",
-             "marge de la sortie"])
+            [geste for geste, _projet, _vue in page._undo_stack[-4:]],
+            ["marge de la sortie", "colle du Deluge",
+             "réverbération du Deluge", "colle du Deluge"])
+        # Aucune tranche de piste n'en a rien su.
+        self.assertEqual(projet.mix.strips, {})
         self._clic(page._undo_button)
+        self.assertIsNone(page._project.mix.master.deluge.comp_ratio)
+        self.assertEqual(boutons["comp_ratio"].value(), 64)
+        self.assertEqual(page._project.mix.master.gain, -10.0)
+        for _ in range(3):
+            self._clic(page._undo_button)
         self.assertEqual(page._project.mix.master.gain,
                          atelier.START_MARGIN_DB)
-        self.assertEqual(sortie.fader.value(), atelier.START_MARGIN_DB)
-        self.assertEqual(page._project.mix.space.echo_feedback, 0.4)
-        # Défaire ne quitte pas le retour qu'on réglait.
-        self.assertEqual(page._strip_title.text(), "Écho")
-        self.assertEqual(page._strip_knobs["echo_feedback"].text(), "40 %")
-        # Choisir une piste rend le volet à la piste.
-        basse = self._piste(page, "Basse")
-        self.assertEqual(page._strip_title.text(), atelier.track_label(basse))
-        self.assertEqual(page._strip_pane.subject(), "strip")
-        self.assertFalse(echo.chosen())
-        # La piste déjà choisie, cliquée sur sa tranche : de même.
-        self._clic(echo.name_label)
-        self._clic(page._strips[basse.uid].name_label)
-        self.assertEqual(page._strip_title.text(), atelier.track_label(basse))
-        # Une piste ajoutée pendant qu'on regardait un retour : le volet
-        # est le sien.
-        self._clic(reverb.name_label)
-        self._clic(page._add_track_button)
-        neuve = page._project.tracks[-1]
-        self.assertEqual(page._strip_pane.subject(), "strip")
-        self.assertEqual(page._strip_title.text(), atelier.track_label(neuve))
+        self.assertTrue(page._project.mix.master.deluge.neutral())
 
     def test_la_pompe_suit_la_batterie(self):
+        """Sur le Deluge, la pompe suit les coups d'une batterie : sans
+        elle, rien à suivre ; la batterie elle-même peut pomper."""
         page = self._page()
         projet = self._console(page)
         batterie = next(t for t in projet.tracks if t.is_drums)
@@ -20904,12 +22863,18 @@ class TestLaConsoleDeLAtelier(AtelierCase):
         pompe = page._strip_knobs["duck"]
         self._clic(page._strips[basse.uid].name_label)
         self.assertTrue(pompe.isEnabled())
-        # La batterie commande la pompe des autres : la sienne ne se règle
-        # pas, et le dit.
         self._clic(page._strips[batterie.uid].name_label)
+        self.assertTrue(pompe.isEnabled())
+        # Une batterie sans kit n'envoie aucun coup : rien ne la déclenche.
+        kit, batterie.kit = batterie.kit, None
+        self._clic(page._strips[basse.uid].name_label)
         self.assertFalse(pompe.isEnabled())
-        self.assertIn("commande la pompe", pompe.toolTip())
+        self.assertIn("pas encore de kit", pompe.toolTip())
+        batterie.kit = kit
+        self._clic(page._strips[basse.uid].name_label)
+        self.assertTrue(pompe.isEnabled())
         # Sans batterie, la pompe n'a rien à suivre.
+        self._clic(page._strips[batterie.uid].name_label)
         self._clic(page._remove_track_button)
         self.assertFalse(any(t.is_drums for t in page._project.tracks))
         self._clic(page._strips[basse.uid].name_label)
@@ -20922,7 +22887,7 @@ class TestLaConsoleDeLAtelier(AtelierCase):
         self._clic(page._strips[basse.uid].name_label)
         self.assertTrue(pompe.isEnabled())
         _molette(pompe, 4)
-        self.assertEqual(page._project.mix.strips[basse.uid].duck, 0.2)
+        self.assertEqual(page._project.mix.strips[basse.uid].deluge.duck, 4)
 
     def test_m_et_s_d_une_tranche(self):
         page = self._page()
@@ -21043,10 +23008,12 @@ class TestLaConsoleDeLAtelier(AtelierCase):
         page = self._page()
         projet = self._console(page)
         basse = self._partie(projet, "Basse")
+        envoi = page._strips[basse.uid].send_knob.value()
         _molette(page._strips[basse.uid].fader, -6)
         _molette(page._strips[basse.uid].send_knob, 4)
-        _molette(page._return_strips["reverb"].fader, -4)
         _molette(page._output_strip.fader, 6)
+        self._onglet(page, 6)
+        _molette(page._deluge_master_knobs["comp"], 7)
         page.save_draft()
 
         seconde = self.open(AtelierPage)
@@ -21054,35 +23021,51 @@ class TestLaConsoleDeLAtelier(AtelierCase):
         tranche = seconde._strips[basse.uid]
         self.assertEqual(tranche.fader.value(), -3.0)
         self.assertEqual(tranche.gain_text(), "-3,0 dB")
-        self.assertEqual(tranche.send_knob.value(), 0.2)
-        self.assertEqual(seconde._return_strips["reverb"].level_text(),
-                         "-2,0 dB")
+        self.assertEqual(tranche.send_knob.value(), envoi + 4)
         self.assertEqual(seconde._output_strip.gain_text(), "-9,0 dB")
+        self.assertEqual(seconde._project.mix.master.deluge.comp, 7)
+        self._onglet(seconde, 6)
+        self.assertEqual(seconde._deluge_master_knobs["comp"].value(), 7)
 
     def test_le_mode_avance_ouvre_les_reglages_fins(self):
         page = self._page()
         projet = self._console(page)
         basse = self._partie(projet, "Basse")
         self._clic(page._strips[basse.uid].name_label)
-        frequence = page._strip_knobs["mid_freq"]
+        frequence = page._strip_knobs["bass_freq"]
         self.assertFalse(frequence.isVisibleTo(page))
-        # Au niveau simple, un retour dit ce qu'il est : il n'a que son
-        # curseur.
-        self._clic(page._return_strips["reverb"].name_label)
-        self.assertEqual(page._strip_pane.shown_keys(), [])
-        self.assertTrue(page._strip_pane.hint_label.isVisibleTo(page))
-        self.assertIn("réverbération", page._strip_pane.hint_label.text())
-        self._clic(page._return_strips["echo"].name_label)
-        self.assertIn("répétitions", page._strip_pane.hint_label.text())
+        self.assertEqual(page._strip_pane.shown_keys(), [
+            "pan", "hpf", "bass", "treble", "comp", "duck", "reverb",
+            "echo"])
         self._avance(page)
-        self.assertEqual(page._strip_pane.shown_keys(),
-                         ["echo_time", "echo_feedback"])
-        self._clic(page._strips[basse.uid].name_label)
         self.assertTrue(frequence.isVisibleTo(page))
-        self.assertFalse(page._strip_pane.hint_label.isVisibleTo(page))
-        _molette(frequence, 10)
-        self.assertEqual(projet.mix.strips[basse.uid].mid_freq, 1500.0)
-        self.assertEqual(frequence.text(), "1500 Hz")
+        self.assertEqual(page._strip_pane.shown_keys()[8:], [
+            "bass_freq", "treble_freq", "comp_ratio", "comp_attack",
+            "comp_release", "echo_time"])
+        _molette(frequence, 3)
+        self.assertEqual(projet.mix.strips[basse.uid].deluge.bass_freq, 3)
+        self.assertIn("Hz", frequence.text())
+        _molette(page._strip_knobs["comp_ratio"], 10)
+        self.assertIn(" : 1", page._strip_knobs["comp_ratio"].text())
+
+    def test_une_piste_midi_n_a_que_son_niveau_et_sa_place(self):
+        """Une piste MIDI sonne hors du Deluge : sa tranche ne promet rien
+        que la machine ne fera pas."""
+        page = self._page()
+        projet = self._composer(page, basse_midi=True)
+        self._onglet(page, 5)
+        midi = next(t for t in projet.tracks if t.kind == "midi")
+        tranche = page._strips[midi.uid]
+        self._clic(tranche.name_label)
+        self.assertEqual(page._strip_pane.shown_keys(), ["pan"])
+        self.assertIn("ordinateur seulement",
+                      page._strip_pane.hint_label.text())
+        self.assertFalse(tranche.send_knob.isEnabled())
+        _molette(tranche.fader, -4)
+        _molette(page._strip_knobs["pan"], 2)
+        reglee = projet.mix.strips[midi.uid]
+        self.assertEqual((reglee.gain, reglee.pan), (-2.0, 0.1))
+        self.assertTrue(reglee.deluge.neutral())
 
     def test_dans_une_fenetre_basse_la_console_reste_a_portee(self):
         """Vu à 980 × 640 : la page n'a que 560 px de haut. Les tranches se
@@ -21151,7 +23134,10 @@ class TestLaConsoleDeLAtelier(AtelierCase):
         _APP.processEvents()
         self.assertEqual(page.width(), 800)
         self.assertLess(page._mix_host.height(), module.MIX_BOTH_OVER)
-        self.assertEqual(page._mix_panes.width(), etroit)
+        # Sans les deux retours d'avant, les tranches laissent au volet un
+        # peu plus que sa largeur la plus étroite.
+        self.assertGreaterEqual(page._mix_panes.width(), etroit)
+        self.assertLessEqual(page._mix_panes.width(), module.MIX_PANE_MAX)
         page.resize(1500, 1150)
         _APP.processEvents()
         self.assertGreaterEqual(page._mix_host.height(), module.MIX_BOTH_OVER)
@@ -21167,13 +23153,6 @@ class TestLaConsoleDeLAtelier(AtelierCase):
         # Le spectre prend la hauteur ; la tranche, celle de ses boutons.
         self.assertGreaterEqual(page._spectrum.height(), 300)
         self.assertLessEqual(page._strip_pane.height(), 200)
-        # Les retours restent près de la sortie : la place libre est entre
-        # eux et les pistes.
-        derniere = list(page._strips.values())[-1]
-        retour = page._return_strips["reverb"]
-        self.assertGreater(
-            retour.mapTo(page, QPoint(0, 0)).x()
-            - derniere.mapTo(page, QPoint(0, 0)).x() - derniere.width(), 40)
         # Le spectre prend la largeur que les tranches laissent, jusqu'à sa
         # borne — et les tranches ne défilent pas pour autant.
         self.assertEqual(page._mix_panes.width(), module.MIX_PANE_MAX)
@@ -21185,7 +23164,9 @@ class TestLaConsoleDeLAtelier(AtelierCase):
         self.assertTrue(page._spectrum.isVisibleTo(page))
         self.assertTrue(page._strip_pane.isVisibleTo(page))
         # Une fenêtre moins large : le volet rend la place aux tranches.
-        page.resize(1250, 1150)
+        # (Sans les deux retours d'avant, il faut la serrer davantage : à
+        # 1 250 px comme à 1 000, le volet tient encore sa borne.)
+        page.resize(900, 1150)
         _APP.processEvents()
         self.assertGreater(page._mix_panes.width(), etroit)
         self.assertLess(page._mix_panes.width(), module.MIX_PANE_MAX)
@@ -21235,10 +23216,8 @@ def _morceau_court(page):
     return projet
 
 
-class TestLEtapeMasteriser(AtelierCase):
-    """L'étape Masteriser : la destination du morceau, son niveau mesuré
-    sur le morceau entier, l'équilibre de son spectre, et la sortie — sa
-    couleur, son ton, sa colle, sa largeur, son niveau."""
+class _AuMastering:
+    """Les deux gestes de l'étape Masteriser que ses essais partagent."""
 
     def _mastering(self, page):
         self._composer(page)
@@ -21255,6 +23234,12 @@ class TestLEtapeMasteriser(AtelierCase):
             and page._song_measure is not avant
             and not page._loudness.stale()), "le morceau n'a pas été mesuré")
         return page._song_measure
+
+
+class TestLEtapeMasteriser(AtelierCase, _AuMastering):
+    """L'étape Masteriser : la destination du morceau, son niveau mesuré
+    sur le morceau entier, l'équilibre de son spectre, le master du Deluge
+    et celui du fichier."""
 
     def test_avant_toute_mesure_l_ecran_dit_a_mesurer(self):
         page = self._page()
@@ -21301,7 +23286,7 @@ class TestLEtapeMasteriser(AtelierCase):
         mesure = self._mesuree(page)
         self.assertIsInstance(mesure, mixer.SongMeasure)
         self.assertTrue(math.isfinite(mesure.integrated))
-        self.assertLessEqual(mesure.true_peak, projet.mix.master.ceiling + 0.05)
+        self.assertLessEqual(mesure.true_peak, projet.mix.master.audio.ceiling + 0.05)
         lignes = page._loudness.text_lines()
         self.assertEqual(lignes[0],
                          "%s LUFS" % i18n.decimal(mesure.integrated, 1))
@@ -21378,24 +23363,25 @@ class TestLEtapeMasteriser(AtelierCase):
         self._clic(page._colour_buttons[True])
         self.assertTrue(sortie.machine)
         boutons = page._master_knobs
-        _molette(boutons["tone"], 4)
+        _molette(boutons["eq_high"], 4)
         _molette(boutons["glue"], 6)
         _molette(boutons["width"], -4)
         _molette(boutons["drive"], 5)
-        self.assertEqual((sortie.tone, sortie.glue, sortie.width,
-                          sortie.drive), (0.2, 0.3, 0.8, 2.5))
+        self.assertEqual((sortie.audio.eq_high, sortie.audio.glue,
+                          sortie.audio.width, sortie.audio.drive),
+                         (2.0, 0.3, 0.8, 2.5))
         self.assertEqual([boutons[cle].text()
-                          for cle in ("tone", "glue", "width", "drive")],
-                         ["brillant 20 %", "30 %", "80 %", "+2,5 dB"])
+                          for cle in ("eq_high", "glue", "width", "drive")],
+                         ["+2,0 dB", "30 %", "80 %", "+2,5 dB"])
         self.assertEqual(
             [geste for geste, _projet, _vue in page._undo_stack[-6:]],
             ["couleur de la sortie", "couleur de la sortie",
-             "ton de la sortie", "colle de la sortie",
-             "largeur de la sortie", "niveau de la sortie"])
+             "égaliseur du fichier", "dynamique du fichier",
+             "largeur du fichier", "niveau du fichier"])
         # La marge de la console n'a pas bougé : ce sont d'autres réglages.
         self.assertEqual(sortie.gain, atelier_core().START_MARGIN_DB)
         self._clic(page._undo_button)
-        self.assertEqual(page._project.mix.master.drive, 0.0)
+        self.assertEqual(page._project.mix.master.audio.drive, 0.0)
         self.assertEqual(boutons["drive"].text(), "0,0 dB")
         # Le brouillon garde la sortie.
         from delugeapp.ui.pages.atelier import AtelierPage
@@ -21404,8 +23390,7 @@ class TestLEtapeMasteriser(AtelierCase):
         seconde = self.open(AtelierPage)
         self.addCleanup(_lacher_les_pistes, seconde)
         self._onglet(seconde, 6)
-        self.assertEqual(seconde._master_knobs["tone"].text(),
-                         "brillant 20 %")
+        self.assertEqual(seconde._master_knobs["eq_high"].text(), "+2,0 dB")
         self.assertEqual(seconde._master_knobs["width"].value(), 0.8)
 
     def test_tenir_un_bouton_de_la_sortie_n_est_qu_un_geste(self):
@@ -21429,13 +23414,71 @@ class TestLEtapeMasteriser(AtelierCase):
             _souris(bouton, QEvent.Type.MouseButtonRelease, centre.x(),
                     centre.y() - 30)
             self.assertEqual(len(page._undo_stack), avant + 1)
-            self.assertGreater(projet.mix.master.glue, 0.15)
+            self.assertGreater(projet.mix.master.audio.glue, 0.15)
             # Lâché : deux crans à trois secondes l'un de l'autre, deux
             # gestes.
-            _molette(page._master_knobs["tone"], 1)
+            _molette(page._master_knobs["eq_high"], 1)
             heure[0] += 3.0
-            _molette(page._master_knobs["tone"], 1)
+            _molette(page._master_knobs["eq_high"], 1)
             self.assertEqual(len(page._undo_stack), avant + 3)
+
+    def test_un_brouillon_d_avant_montre_sa_chaine_convertie(self):
+        """Un brouillon d'avant la partie D — ton, colle, largeur, niveau
+        poussé, plafond à même la sortie — rouvert : la chaîne du fichier
+        les montre, le ton en deux plateaux de l'égaliseur."""
+        import pickle
+
+        from delugeapp.ui.pages.atelier import AtelierPage, draft_paths
+
+        page = self._page()
+        self._mastering(page)
+        page.save_draft()
+        chemin = draft_paths()[0]
+        donnees = pickle.loads(chemin.read_bytes())
+        maitre = donnees["project"].mix.master
+        del maitre.__dict__["audio"]
+        maitre.__dict__.update(tone=0.5, glue=0.3, width=1.2, drive=4.0,
+                               ceiling=-2.0)
+        chemin.write_bytes(pickle.dumps(donnees))
+        seconde = self.open(AtelierPage)
+        self.addCleanup(_lacher_les_pistes, seconde)
+        self._onglet(seconde, 6)
+        boutons = seconde._master_knobs
+        self.assertEqual([boutons[cle].text() for cle in (
+            "eq_low", "eq_high", "glue", "width", "drive")],
+            ["-1,5 dB", "+1,5 dB", "30 %", "120 %", "+4,0 dB"])
+        self._avance(seconde)
+        self.assertEqual((boutons["eq_low_hz"].text(),
+                          boutons["eq_high_hz"].text(),
+                          boutons["ceiling"].text()),
+                         ("250 Hz", "4,0 kHz", "-2,0 dBTP"))
+
+    def test_la_mesure_donne_l_entree_et_la_sortie(self):
+        """La mesure du morceau donne à l'assistant l'entrée de la chaîne, et
+        aux chiffres la sortie : l'avant et l'après, le niveau de chaque
+        section, la corrélation, la cible de la couleur."""
+        from delugeapp import i18n
+
+        page = self._page()
+        projet = self._mastering(page)
+        mesure = self._mesuree(page)
+        self.assertIsNotNone(mesure.input)
+        self.assertEqual(len(mesure.sections), len(projet.sections))
+        self.assertIn("avant %s LUFS" % i18n.decimal(mesure.input.integrated,
+                                                     1),
+                      " ".join(page._loudness.text_lines()))
+        self.assertEqual([s[0] for s in page._sections_view.sections()],
+                         [i18n.tr(s.name) for s in projet.sections])
+        self.assertEqual(page._correlation.value(), mesure.input.corr)
+        self.assertIsNotNone(page._balance.target())
+        # L'égaliseur à plat ne se dessine pas ; réglé, sa courbe paraît.
+        self.assertIsNone(page._balance.eq_curve())
+        _molette(page._master_knobs["eq_high"], 4)
+        self.assertIsNotNone(page._balance.eq_curve())
+        self.assertNotIn("attente", {page._master_pane.module_state(m)
+                                     for m in page._master_pane.rows})
+        self.assertIn(i18n.decimal(mesure.input.machine_peak, 1),
+                      page._machine_peak_label.text())
 
     def test_un_bouton_tourne_perime_la_mesure_et_la_relance(self):
         from unittest import mock
@@ -21503,8 +23546,10 @@ class TestLEtapeMasteriser(AtelierCase):
             and not page._loudness.stale()), "la mesure n'est pas repartie")
         poussee = page._song_measure
         self.assertGreater(poussee.limiter, 0.5)
-        self.assertEqual(page._loudness.text_lines()[-1],
+        # Puis, sous lui, les chiffres d'avant le master du fichier.
+        self.assertEqual(page._loudness.text_lines()[-2],
                          "limiteur -%s dB" % i18n.decimal(poussee.limiter, 1))
+        self.assertTrue(page._loudness.text_lines()[-1].startswith("avant "))
 
     def test_un_reglage_pendant_la_mesure_la_fait_repartir(self):
         """Un bouton tourné pendant que la mesure tourne : elle mesurait le
@@ -21814,6 +23859,442 @@ class TestLEtapeMasteriser(AtelierCase):
         self.assertTrue(_attendre_les_fils(lambda: True))
         _pump(100)
         self.assertEqual(len([m for m in messages if "illisible" in m]), 1)
+
+
+
+class TestLesDeuxMasteringsALEcoute(EcouteCase, _AuMastering):
+    """L'étape Masteriser, à l'écoute (chantier 4, partie D) : le volet
+    qu'on regarde règle ce qu'on entend, l'interrupteur le redit aux étapes
+    Mixer et Sortir ; l'assistant propose, on écoute avant et après à niveau
+    égal, on garde ; les écoutes de contrôle ne sont que pour l'oreille."""
+
+    def setUp(self):
+        super().setUp()
+        from delugeapp.core import mixer
+
+        if not mixer.live():
+            self.skipTest("numba n'est pas installé : pas d'écoute en direct")
+        self.lecteur = _FauxLecteurDirect()
+        self.ctx.player = self.lecteur
+
+    def test_deux_volets_et_ce_qu_on_entend(self):
+        """« Sur le Deluge » et « Fichier audio » : chacun dit ce qu'il
+        règle, et choisir l'un règle l'écoute — la sortie de la machine, ou
+        le fichier."""
+        page = self._page()
+        self._mastering(page)
+        self.assertEqual([b.text() for b in page._master_volets.values()],
+                         ["Sur le Deluge", "Fichier audio"])
+        # Au départ, le fichier : ce que sera l'export.
+        self.assertEqual(page._listen_mode, "fichier")
+        self.assertTrue(page._master_volets["fichier"].isChecked())
+        self.assertTrue(page._master_pane.isVisibleTo(page))
+        self.assertFalse(page._deluge_master_pane.isVisibleTo(page))
+        self.assertEqual(page._volet_phrase.text(),
+                         "Ces réglages ne sont que dans le fichier exporté.")
+        self._clic(page._master_volets["deluge"])
+        self.assertEqual(page._listen_mode, "deluge")
+        self.assertTrue(page._master_volets["deluge"].isChecked())
+        self.assertFalse(page._master_volets["fichier"].isChecked())
+        self.assertTrue(page._deluge_master_pane.isVisibleTo(page))
+        self.assertFalse(page._master_pane.isVisibleTo(page))
+        self.assertEqual(page._volet_phrase.text(),
+                         "Ces réglages partent avec le morceau.")
+        self.assertTrue(page._listen_buttons["deluge"].isChecked())
+        self.assertIn("la sortie du Deluge", self.messages[-1])
+        # Le moteur, dès qu'il joue, l'entend ainsi.
+        self._clic(page._whole_button)
+        self.assertTrue(_attendre_les_fils(lambda: page._engine is not None))
+        self.assertEqual(page._engine._listen, "deluge")
+        self._clic(page._master_volets["fichier"])
+        self.assertEqual(page._engine._listen, "fichier")
+        self.assertIn("le fichier", self.messages[-1])
+        # Choisir le volet déjà montré ne dit rien de plus.
+        dits = len(self.messages)
+        self._clic(page._master_volets["fichier"])
+        self.assertEqual(len(self.messages), dits)
+
+    def test_l_interrupteur_d_ecoute_aux_trois_etapes(self):
+        """« Écoute : Deluge | Fichier » se redit aux étapes Mixer et Sortir
+        — le même état qu'à l'étape Masteriser."""
+        page = self._page()
+        self._mastering(page)
+        for onglet, montre in ((0, False), (2, False), (3, False), (4, True),
+                               (5, True), (6, True)):
+            self._onglet(page, onglet)
+            for bouton in page._listen_buttons.values():
+                self.assertEqual(bouton.isVisibleTo(page), montre, onglet)
+                self.assertGreater(len(bouton.toolTip()), 30)
+        self._onglet(page, 5)
+        self._clic(page._listen_buttons["deluge"])
+        self.assertEqual(page._listen_mode, "deluge")
+        self.assertIn("la sortie du Deluge", self.messages[-1])
+        self._onglet(page, 6)
+        self.assertTrue(page._master_volets["deluge"].isChecked())
+        self.assertTrue(page._deluge_master_pane.isVisibleTo(page))
+        self._clic(page._listen_buttons["fichier"])
+        self.assertTrue(page._master_volets["fichier"].isChecked())
+        self._onglet(page, 4)
+        self.assertTrue(page._listen_buttons["fichier"].isChecked())
+        self.assertFalse(page._listen_buttons["deluge"].isChecked())
+
+    def test_proposer_un_mastering_s_ecoute_avant_de_se_garder(self):
+        from delugeapp.core import mastering, mixer
+
+        page = self._page()
+        projet = self._mastering(page)
+        self.assertFalse(page._candidate_bar.isVisibleTo(page))
+        # Sans mesure, la proposition attend la mesure, qui part d'elle-même.
+        self._clic(page._propose_button)
+        self.assertTrue(_attendre_les_fils(
+            lambda: page._candidate is not None),
+            "aucune proposition après la mesure")
+        mesure = page._song_measure
+        # Celle de l'assistant — le niveau poussé, estimé ou calculé selon
+        # que le calcul du niveau a fini avant elle.
+        attendu = mastering.propose(mesure, projet.mix.master, "equilibre",
+                                    page._master_reference(), None)
+        self.assertIn(page._candidate.drive,
+                      (attendu.drive, mastering.propose(
+                          mesure, projet.mix.master, "equilibre",
+                          page._master_reference(), page._reach_drive).drive))
+        attendu.drive = page._candidate.drive
+        self.assertEqual(page._candidate, attendu)
+        self.assertEqual(projet.mix.master.audio, mixer.AudioMaster())
+        self.assertTrue(page._candidate_bar.isVisibleTo(page))
+        self.assertIn("équilibré", page._candidate_label.text())
+        # Une autre force : une autre proposition.
+        self._clic(page._strength_buttons["appuye"])
+        self._clic(page._propose_button)
+        self.assertEqual(page._candidate.warmth, 0.25)
+        # « Avec » la fait entendre, sur une copie ; « Tel quel », le
+        # morceau.
+        self._clic(page._with_button)
+        self.assertTrue(_attendre_les_fils(lambda: page._engine is not None))
+        self.assertEqual(page._preview_mix.master.audio, page._candidate)
+        self.assertTrue(page._with_button.isChecked())
+        self._clic(page._as_is_button)
+        self.assertIsNone(page._preview_mix)
+        self.assertTrue(page._as_is_button.isChecked())
+        self.assertEqual(projet.mix.master.audio, mixer.AudioMaster())
+        # Gardée : la chaîne du projet ; [Défaire] la rend.
+        propose = page._candidate
+        self._clic(page._keep_candidate_button)
+        self.assertEqual(page._project.mix.master.audio, propose)
+        self.assertIsNone(page._candidate)
+        self.assertFalse(page._candidate_bar.isVisibleTo(page))
+        self.assertIn("mastering proposé", page._undo_button.toolTip())
+        self.assertEqual(page._master_knobs["warmth"].text(), "25 %")
+        self._clic(page._undo_button)
+        self.assertEqual(page._project.mix.master.audio, mixer.AudioMaster())
+        # [Laisser] la retire sans rien changer. Défaite, la chaîne a changé :
+        # la proposition suit la nouvelle mesure.
+        self._clic(page._propose_button)
+        self.assertTrue(_attendre_les_fils(
+            lambda: page._candidate is not None),
+            "aucune proposition après la nouvelle mesure")
+        self._clic(page._drop_candidate_button)
+        self.assertIsNone(page._candidate)
+        self.assertEqual(page._project.mix.master.audio, mixer.AudioMaster())
+
+    def _proposee(self, page) -> float:
+        """Mesure le morceau, [Proposer un mastering] (« équilibré »), attend
+        le niveau de la proposition : rend son écart au morceau tel quel, en
+        dB."""
+        self._mesuree(page)
+        self._clic(page._propose_button)
+        self.assertTrue(_attendre_les_fils(
+            lambda: page._candidate_level is not None),
+            "le niveau de la proposition n'a pas été mesuré")
+        return page._candidate_level - page._song_measure.integrated
+
+    def _plus_fort(self, page, ecart: float):
+        """Le bouton qui fait entendre le plus fort des deux — celui que le
+        niveau égal baisse."""
+        return page._with_button if ecart > 0 else page._as_is_button
+
+    def test_avant_et_apres_a_niveau_egal(self):
+        """Plus fort paraît meilleur : on entend les deux au niveau du moins
+        fort — le plus fort est baissé, rien n'est jamais monté (relecture
+        finale : monté, « tel quel » sortait à +4,6 dBFS, sans limiteur
+        derrière)."""
+        page = self._page()
+        self._mastering(page)
+        ecart = self._proposee(page)
+        self.assertGreater(abs(ecart), 0.5)
+        self._clic(page._as_is_button)
+        self.assertTrue(_attendre_les_fils(lambda: page._engine is not None))
+        self.assertAlmostEqual(page._engine._match_db, min(0.0, ecart),
+                               places=6)
+        self._clic(page._with_button)
+        self.assertAlmostEqual(page._engine._match_db, min(0.0, -ecart),
+                               places=6)
+        self.assertIn("niveau égal", page._candidate_label.text())
+
+    def test_le_rattrapage_ne_vaut_que_dans_la_comparaison(self):
+        """Le niveau égal ne vaut qu'à l'étape Masteriser, à l'écoute du
+        fichier, pour le morceau dont vient la proposition : ni à l'écoute
+        « Deluge », ni à une autre étape, ni pour un autre morceau
+        (relecture finale : il restait appliqué partout)."""
+        page = self._page()
+        self._mastering(page)
+        ecart = self._proposee(page)
+        self._clic(self._plus_fort(page, ecart))
+        self.assertTrue(_attendre_les_fils(lambda: page._engine is not None))
+        baisse = -abs(ecart)
+        self.assertAlmostEqual(page._engine._match_db, baisse, places=6)
+        self._clic(page._master_volets["deluge"])
+        self.assertEqual(page._engine._match_db, 0.0)
+        self._clic(page._master_volets["fichier"])
+        self.assertAlmostEqual(page._engine._match_db, baisse, places=6)
+        self._onglet(page, 5)
+        self.assertEqual(page._engine._match_db, 0.0)
+        self._onglet(page, 6)
+        self.assertAlmostEqual(page._engine._match_db, baisse, places=6)
+        # Un autre morceau : la proposition s'en va avec l'ancien.
+        from unittest import mock
+
+        from PyQt6.QtWidgets import QMessageBox
+
+        self._onglet(page, 0)
+        self._clic(page._genre_buttons["house"])
+        with mock.patch.object(QMessageBox, "question",
+                               return_value=QMessageBox.StandardButton.Yes):
+            self._clic(page._compose_button)
+        self.assertEqual(page._project.style.genre, "house")
+        self.assertIsNone(page._candidate)
+        self.assertFalse(page._candidate_bar.isVisibleTo(page))
+        self.assertEqual(page._match_db(), 0.0)
+
+    def test_un_reglage_remesure_le_niveau_de_la_proposition(self):
+        """Le morceau change sous la proposition — la marge, une piste — :
+        son niveau ne vaut plus, la comparaison attend qu'il soit remesuré
+        avec la nouvelle mesure, et la barre le dit."""
+        page = self._page()
+        self._mastering(page)
+        self._proposee(page)
+        avant = page._candidate_level
+        self._onglet(page, 5)
+        _molette(page._output_strip.fader, -40)
+        self._onglet(page, 6)
+        self.assertIsNone(page._candidate_level)
+        self.assertEqual(page._match_db(), 0.0)
+        self.assertIn("mesure de son niveau", page._candidate_label.text())
+        self._mesuree(page)
+        self.assertTrue(_attendre_les_fils(
+            lambda: page._candidate_level is not None),
+            "le niveau de la proposition n'a pas été remesuré")
+        self.assertLess(page._candidate_level, avant - 1.0)
+        self.assertIn("niveau égal", page._candidate_label.text())
+
+    def test_la_barre_dit_ce_qu_on_entend(self):
+        """[Avec] coché veut dire qu'on entend la proposition : à l'arrêt, à
+        la reprise, après une nouvelle proposition, la barre suit le
+        son."""
+        page = self._page()
+        self._mastering(page)
+        self._proposee(page)
+        self._clic(page._with_button)
+        self.assertTrue(_attendre_les_fils(lambda: page._engine is not None))
+        self.assertTrue(page._with_button.isChecked())
+        self._clic(page._stop_button)
+        self.assertFalse(page._with_button.isChecked())
+        self.assertTrue(page._as_is_button.isChecked())
+        self._clic(page._whole_button)
+        self.assertTrue(_attendre_les_fils(page._live_playing))
+        self.assertIsNone(page._preview_mix)
+        self.assertFalse(page._with_button.isChecked())
+        # Une nouvelle proposition pendant qu'on écoute l'ancienne : on
+        # entend le morceau tel quel, et la barre le dit.
+        self._clic(page._with_button)
+        self.assertIsNotNone(page._preview_mix)
+        self._clic(page._propose_button)
+        self.assertIsNone(page._preview_mix)
+        self.assertTrue(page._as_is_button.isChecked())
+        self.assertFalse(page._with_button.isChecked())
+
+    def test_changer_de_force_change_la_proposition(self):
+        """[Appuyé] après une proposition équilibrée : la proposition
+        appuyée — pas seulement son nom — et, si on l'écoutait, on
+        l'entend."""
+        page = self._page()
+        self._mastering(page)
+        self._proposee(page)
+        self._clic(page._with_button)
+        self.assertTrue(_attendre_les_fils(lambda: page._engine is not None))
+        self._clic(page._strength_buttons["appuye"])
+        self.assertEqual(page._candidate.warmth, 0.25)
+        self.assertIn("appuyée", page._candidate_label.text())
+        self.assertTrue(page._with_button.isChecked())
+        self.assertEqual(page._preview_mix.master.audio, page._candidate)
+
+    def test_garder_un_module_ne_touche_que_ses_reglages(self):
+        """[Écouter] le niveau, tourner la colle, puis [Garder] dans la barre :
+        le niveau proposé est posé, la colle reste celle qu'on a tournée
+        (relecture finale : toute la chaîne d'avant revenait)."""
+        page = self._page()
+        projet = self._mastering(page)
+        self._mesuree(page)
+        conseil = page._module_advice["level"]
+        _clic_gauche(page._master_pane.rows["level"].listen_button)
+        _molette(page._master_knobs["glue"], 20)
+        colle = projet.mix.master.audio.glue
+        self.assertGreater(colle, 0.0)
+        self.assertIsNotNone(page._candidate)
+        self._clic(page._keep_candidate_button)
+        self.assertEqual(projet.mix.master.audio.glue, colle)
+        self.assertEqual(projet.mix.master.audio.drive,
+                         conseil.proposal["drive"])
+
+    def test_les_ecoutes_de_controle_s_eteignent_hors_du_mastering(self):
+        """[Mono] et [Petit haut-parleur] ne valent qu'à l'étape Masteriser,
+        en mode avancé, où on les voit ; l'écoute « Deluge », qu'aux étapes
+        où son interrupteur se montre (relecture finale : on mixait en
+        mono sans rien qui le dise)."""
+        page = self._page()
+        self._mastering(page)
+        self._avance(page)
+        self._clic(page._check_buttons["mono"])
+        self._clic(page._whole_button)
+        self.assertTrue(_attendre_les_fils(lambda: page._engine is not None))
+        self.assertEqual(page._engine._check, "mono")
+        self._onglet(page, 5)
+        self.assertIsNone(page._check)
+        self.assertIsNone(page._engine._check)
+        self._onglet(page, 6)
+        self._clic(page._check_buttons["phone"])
+        self.assertEqual(page._engine._check, "phone")
+        self.ctx.settings.interface_level = "simple"
+        page.apply_level()
+        _APP.processEvents()
+        self.assertIsNone(page._check)
+        self.assertIsNone(page._engine._check)
+        self._clic(page._listen_buttons["deluge"])
+        self.assertEqual(page._engine._listen, "deluge")
+        self._onglet(page, 3)
+        self.assertEqual(page._listen_mode, "fichier")
+        self.assertEqual(page._engine._listen, "fichier")
+
+    def test_une_section_s_ecoute_reglee_contre_le_morceau_entier(self):
+        """Mesuré, le morceau donne au moteur le niveau fort de chaque piste
+        sur le morceau entier : une section en boucle règle sa colle et sa
+        dynamique comme l'export."""
+        page = self._page()
+        self._mastering(page)
+        mesure = self._mesuree(page)
+        self.assertTrue(mesure.refs)
+        self._clic(page._whole_button)
+        self.assertTrue(_attendre_les_fils(lambda: page._engine is not None))
+        self.assertEqual(page._engine._refs, {int(uid): float(level)
+                                              for uid, level
+                                              in mesure.refs.items()})
+
+    def test_une_autre_destination_recalcule_le_niveau_a_pousser(self):
+        """[Club -9] après « Écoute en ligne » : le niveau à pousser se
+        recalcule pour la nouvelle cible — et le module « 6. Niveau » dit
+        celui qui est calculé, comme le guide."""
+        page = self._page()
+        self._mastering(page)
+        self._clic(page._target_buttons["streaming"])
+        self._mesuree(page)
+        self.assertTrue(_attendre_les_fils(
+            lambda: page._reach_drive is not None),
+            "le niveau à pousser n'a pas été calculé")
+        self.assertEqual(page._module_advice["level"].proposal.get("drive"),
+                         page._reach_drive)
+        avant = page._reach_drive
+        self._clic(page._target_buttons["club"])
+        self.assertTrue(_attendre_les_fils(
+            lambda: page._reach_drive is not None
+            and page._reach_drive != avant),
+            "le niveau à pousser n'a pas été recalculé")
+        self.assertGreater(page._reach_drive, avant + 1.0)
+
+    def test_un_module_s_ecoute_et_se_garde(self):
+        from delugeapp.core import mixer
+
+        page = self._page()
+        projet = self._mastering(page)
+        self._mesuree(page)
+        conseil = page._module_advice["level"]
+        self.assertEqual(conseil.state, "voir")
+        self.assertEqual(page._master_pane.module_state("level"), "voir")
+        _clic_gauche(page._master_pane.rows["level"].listen_button)
+        self.assertEqual(page._candidate.drive, conseil.proposal["drive"])
+        self.assertEqual(page._candidate.eq_high, 0.0)
+        self.assertTrue(page._master_pane.rows["level"].listen_button
+                        .isChecked())
+        # Un second clic rend le morceau tel quel ; la proposition reste.
+        _clic_gauche(page._master_pane.rows["level"].listen_button)
+        self.assertFalse(page._master_pane.rows["level"].listen_button
+                         .isChecked())
+        self.assertIsNone(page._preview_mix)
+        self.assertIsNotNone(page._candidate)
+        _clic_gauche(page._master_pane.rows["level"].keep_button)
+        self.assertEqual(projet.mix.master.audio.drive,
+                         conseil.proposal["drive"])
+        self.assertIsNone(page._candidate)
+        self.assertIn("proposition de l'assistant",
+                      page._undo_button.toolTip())
+        self._clic(page._undo_button)
+        self.assertEqual(page._project.mix.master.audio, mixer.AudioMaster())
+
+    def test_ce_que_retient_chaque_etage_se_lit_en_ecoutant(self):
+        page = self._page()
+        self._mastering(page)
+        # Poussé fort, avec de la colle : le limiteur et la colle retiennent.
+        _molette(page._master_knobs["drive"], 40)
+        _molette(page._master_knobs["glue"], 20)
+        self._clic(page._whole_button)
+        self.assertTrue(_attendre_les_fils(lambda: page._engine is not None))
+        for _ in range(16):
+            self.lecteur.tirer(4096)
+            _pump(40)
+        retenue = page._reduction.values()
+        self.assertGreater(retenue[3], 0.0)
+        self.assertGreater(retenue[4], 0.5)
+        # À l'arrêt, plus rien ne retient.
+        self._clic(page._stop_button)
+        _pump(120)
+        self.assertEqual(page._reduction.values(), (0.0,) * 5)
+
+    def test_mono_et_petit_haut_parleur_ne_sont_que_pour_l_oreille(self):
+        import copy
+
+        from delugeapp.core import mixer
+
+        page = self._page()
+        projet = self._mastering(page)
+        self.assertFalse(page._check_buttons["mono"].isVisibleTo(page))
+        self._avance(page)
+        for bouton in page._check_buttons.values():
+            self.assertTrue(bouton.isVisibleTo(page))
+            self.assertGreater(len(bouton.toolTip()), 30)
+        avant = copy.deepcopy(projet.mix)
+        self._clic(page._check_buttons["mono"])
+        self.assertEqual(page._check, "mono")
+        self._clic(page._whole_button)
+        self.assertTrue(_attendre_les_fils(lambda: page._engine is not None))
+        self.assertEqual(page._engine._check, "mono")
+        self._clic(page._check_buttons["phone"])
+        self.assertEqual((page._check, page._engine._check),
+                         ("phone", "phone"))
+        self.assertFalse(page._check_buttons["mono"].isChecked())
+        # Rien n'en passe dans le projet — ni dans le fichier, qui part du
+        # projet.
+        self.assertEqual(projet.mix, avant)
+        coeur = atelier_core()
+        passage = coeur.song_passage(projet)
+        pistes = coeur.raw_tracks(passage, sd=self.sd)
+        self.assertEqual(mixer.measure_song(pistes, projet.mix, passage.bpm,
+                                            source=passage.source,
+                                            inputs=False),
+                         mixer.measure_song(pistes, avant, passage.bpm,
+                                            source=passage.source,
+                                            inputs=False))
+        self._clic(page._check_buttons["phone"])
+        self.assertIsNone(page._check)
+        self.assertIsNone(page._engine._check)
 
 
 class TestLAtelierMuetEtSolo(AtelierCase):
@@ -22324,6 +24805,33 @@ class TestExporterLeMorceauFini(AtelierCase):
         self.assertTrue(_attendre_les_fils(lambda: not page._exporting),
                         "l'export ne finit pas")
 
+    def test_une_proposition_en_attente_n_est_pas_dans_le_fichier(self):
+        """Une proposition de l'assistant qu'on écoute — ou qu'on n'a pas
+        encore gardée — n'est pas dans le fichier : le plan le dit, avec
+        le geste qui la pose (relecture de la partie D)."""
+        from PyQt6.QtWidgets import QMessageBox
+
+        page = self._page()
+        self._composer(page)
+        _morceau_court(page)
+        self._onglet(page, 6)
+        self._clic(page._propose_button)
+        self.assertTrue(_attendre_les_fils(
+            lambda: page._candidate is not None), "aucune proposition")
+        self._onglet(page, 4)
+        question = self._exporter(page, Path(self._tmp.name) / "MORCEAU",
+                                  reponse=QMessageBox.StandardButton.No)
+        plan = question.call_args.args[2]
+        self.assertIn("pas dans ce fichier", plan)
+        self.assertIn("[Garder]", plan)
+        # Gardée, elle y est : la phrase s'en va.
+        self._onglet(page, 6)
+        self._clic(page._keep_candidate_button)
+        self._onglet(page, 4)
+        question = self._exporter(page, Path(self._tmp.name) / "MORCEAU",
+                                  reponse=QMessageBox.StandardButton.No)
+        self.assertNotIn("pas dans ce fichier", question.call_args.args[2])
+
     def test_le_fichier_fini_s_ecrit_apres_son_plan(self):
         from PyQt6.QtWidgets import QFileDialog
 
@@ -22359,6 +24867,9 @@ class TestExporterLeMorceauFini(AtelierCase):
         plan = question.call_args.args[2]
         mesure = page._song_measure
         self.assertIn(str(fichier), plan)
+        # Ce qu'il contient : le mixage, la sortie choisie, le master audio.
+        self.assertIn(atelier_core().file_contents(page._project), plan)
+        self.assertIn("Contient : le mixage", plan)
         self.assertIn("24 bits", plan)
         self.assertIn("Durée : ", plan)
         self.assertIn("%s LUFS" % i18n.decimal(mesure.integrated, 1), plan)
@@ -22710,7 +25221,7 @@ class TestReporterLeMixageALEcriture(AtelierCase):
         # Le plan le dit piste par piste, et dit ce qui reste ici.
         self.assertIn("Mixage reporté sur le Deluge", plan)
         self.assertIn("volume ", plan)
-        self.assertIn("Restent sur l'ordinateur", plan)
+        self.assertIn("Ne contient pas : le master audio", plan)
         # Le morceau écrit porte la marge de la console ; sans elle, la
         # machine le jouerait douze décibels plus fort.
         self.assertEqual(chemin.read_bytes(),
@@ -22760,13 +25271,20 @@ class TestReporterLeMixageALEcriture(AtelierCase):
         chemin, plan = self._ecrire_et_lire_le_plan(page)
         self.assertNotIn("Mixage reporté", plan)
         self.assertEqual(chemin.read_bytes(), self._attendu(projet, "SANS"))
-        # Un égaliseur, une compression : rien de cela ne se reporte, la
-        # case ne revient pas.
+        # Chantier 4 : un égaliseur, une compression sont des réglages de
+        # la machine — la case revient, et le plan les dit.
         self._onglet(page, 5)
         basse = next(t for t in projet.tracks if t.part == "Basse")
         self._clic(page._strips[basse.uid].name_label)
-        _molette(page._strip_knobs["low"], 4)
+        _molette(page._strip_knobs["bass"], 4)
         _molette(page._strip_knobs["comp"], 4)
+        self._onglet(page, 4)
+        self.assertTrue(page._report_check.isVisibleTo(page))
+        self.assertTrue(page._report_check.isChecked())
+        # Revenus à ce que le son porte : plus rien à reporter.
+        self._onglet(page, 5)
+        _molette(page._strip_knobs["bass"], -4)
+        _molette(page._strip_knobs["comp"], -4)
         self._onglet(page, 4)
         self.assertFalse(page._report_check.isVisibleTo(page))
         # Un curseur qui bouge : elle revient.
@@ -22776,7 +25294,10 @@ class TestReporterLeMixageALEcriture(AtelierCase):
         self.assertTrue(page._report_check.isVisibleTo(page))
         self.assertTrue(page._report_check.isChecked())
 
-    def test_une_copie_retouchee_ne_reporte_rien_et_le_dit(self):
+    def test_une_copie_retouchee_mixee_se_rebatit_si_on_reporte(self):
+        """Chantier 4 : un mixage à reporter fait rebâtir un morceau de la
+        carte, et l'étape dit pourquoi ; la case décochée garde l'écriture
+        d'avant — la copie retouchée, qui ne reporte rien et le dit."""
         from unittest import mock
 
         from PyQt6.QtWidgets import QMessageBox
@@ -22794,11 +25315,23 @@ class TestReporterLeMixageALEcriture(AtelierCase):
                      if t.part == "Basse"
                      or (t.name and "asse" in t.name.lower()))
         _molette(page._strips[basse.uid].fader, -6)
-        self.assertEqual(atelier_core().writing_mode(page._project), "patch")
+        coeur = atelier_core()
+        self.assertEqual(coeur.writing_mode(page._project), "patch")
+        self.assertEqual(coeur.writing_mode(page._project, report=True),
+                         "rewrite")
         self._onglet(page, 4)
-        # Cette écriture garde les sons du morceau tels quels : pas de
-        # case, et l'étape le dit.
-        self.assertFalse(page._report_check.isVisibleTo(page))
+        # La case est là, cochée : le morceau sera rebâti, et l'étape dit
+        # pourquoi.
+        self.assertTrue(page._report_check.isVisibleTo(page))
+        self.assertTrue(page._report_check.isChecked())
+        self.assertIn("sera rebâti", page._write_hint.text())
+        self.assertIn("le mixage de la console se reporte sur le Deluge",
+                      page._write_hint.text())
+        # Décochée : l'écriture d'avant, et l'étape le dit aussitôt.
+        self._clic(page._report_check)
+        self.assertFalse(page._report_check.isChecked())
+        self.assertTrue(page._report_check.isVisibleTo(page))
+        self.assertNotIn("sera rebâti", page._write_hint.text())
         self.assertIn("n'est pas reporté", page._write_hint.text())
         with mock.patch.object(QMessageBox, "question",
                                return_value=QMessageBox.StandardButton.Yes
@@ -22808,7 +25341,22 @@ class TestReporterLeMixageALEcriture(AtelierCase):
         self.assertIn("reste tel quel", plan)
         self.assertIn("n'est pas reporté", plan)
 
-    def test_une_version_completee_ne_reporte_rien_non_plus(self):
+    def test_un_reglage_de_tranche_seul_fait_apparaitre_la_case(self):
+        """Un passe-haut à donner au Deluge suffit : niveau et place
+        intouchés, la case apparaît, et le morceau se rebâtira."""
+        page = self._page()
+        TestLAtelierMorceau._une_note_de_plus(self, page)
+        projet = page._project
+        synthe = next(t for t in projet.tracks if t.kind == "synth")
+        projet.mix.strip(synthe.uid).deluge.hpf = 12
+        self.assertEqual([(l, p) for _u, l, p, _t
+                          in atelier_core().mix_report(projet)],
+                         [(None, None)])
+        self._onglet(page, 4)
+        self.assertTrue(page._report_check.isVisibleTo(page))
+        self.assertIn("sera rebâti", page._write_hint.text())
+
+    def test_une_version_completee_decochee_ne_reporte_rien(self):
         from unittest import mock
 
         from PyQt6.QtWidgets import QInputDialog, QMessageBox
@@ -22830,7 +25378,11 @@ class TestReporterLeMixageALEcriture(AtelierCase):
         self.assertEqual(atelier_core().writing_mode(page._project),
                          "complete")
         self._onglet(page, 4)
-        self.assertFalse(page._report_check.isVisibleTo(page))
+        # La case est là, cochée ; décochée, la version complétée garde
+        # les sons du morceau et le dit.
+        self.assertTrue(page._report_check.isVisibleTo(page))
+        self.assertIn("sera rebâti", page._write_hint.text())
+        self._clic(page._report_check)
         self.assertIn("n'est pas reporté", page._write_hint.text())
         with mock.patch.object(QMessageBox, "question",
                                return_value=QMessageBox.StandardButton.Yes
@@ -22906,6 +25458,120 @@ class TestLAtelierDessineALaMain(AtelierCase):
         self.assertEqual(page._track().uid, piste.uid)
         self.assertEqual([(e.start, e.length, e.note)
                           for e in page._clip().events], [(2.0, 6.0, 60)])
+
+    # -- tirer une note : la déplacer, la rallonger, régler sa force -------- #
+
+    def _vide(self, page):
+        """Un clip vide de la basse, et son rouleau."""
+        self._basse(page)
+        self._clic(page._empty_clip_button)
+        return page._clip(), page._clip_view
+
+    def _souris(self, vue, depart, bout):
+        from PyQt6.QtCore import QEvent
+        from PyQt6.QtTest import QTest
+
+        with self.assertNoLogs("delugeapp.ui", level="ERROR"):
+            QTest.mousePress(vue, Qt.MouseButton.LeftButton,
+                             Qt.KeyboardModifier.NoModifier, depart.toPoint())
+            _APP.sendEvent(vue, _mouse(QEvent.Type.MouseMove, bout.x(),
+                                       bout.y()))
+            QTest.mouseRelease(vue, Qt.MouseButton.LeftButton,
+                               Qt.KeyboardModifier.NoModifier, bout.toPoint())
+            _APP.processEvents()
+
+    def _poser(self, vue, note, pas):
+        from PyQt6.QtTest import QTest
+
+        QTest.mouseClick(vue, Qt.MouseButton.LeftButton,
+                         Qt.KeyboardModifier.NoModifier,
+                         vue.note_center(note, pas).toPoint())
+        _APP.processEvents()
+
+    def _notes(self, page):
+        return [(e.start, e.length, e.note) for e in page._clip().events]
+
+    def test_tirer_une_note_la_deplace_dans_le_morceau(self):
+        page = self._page()
+        _clip, vue = self._vide(page)
+        self._poser(vue, 60, 2)
+        self.assertEqual(self._notes(page), [(2.0, 2.0, 60)])
+        # Tenue par son second pas, lâchée quatre pas plus loin, une tierce
+        # plus haut.
+        self._souris(vue, vue.note_center(60, 3), vue.note_center(64, 7))
+        self.assertEqual(self._notes(page), [(6.0, 2.0, 64)])
+        self.assertEqual(self.messages[-1], "Do3 déplacée : Mi3, pas 7.")
+        # Le rouleau montre la note où elle est maintenant.
+        self.assertFalse(vue.note_rect(64, 6).isEmpty())
+        self.assertTrue(vue.note_rect(60, 2).isEmpty())
+        # Un seul geste : défaire la remet.
+        self._clic(page._undo_button)
+        self.assertEqual(self._notes(page), [(2.0, 2.0, 60)])
+        self.assertIn("note déplacée", self.messages[-1])
+
+    def test_un_deplacement_refuse_ne_laisse_pas_de_pas_a_defaire(self):
+        page = self._page()
+        _clip, vue = self._vide(page)
+        self._poser(vue, 60, 2)
+        self._poser(vue, 60, 8)
+        avant, gestes = self._notes(page), len(page._undo_stack)
+        # Lâchée dans l'autre note de même hauteur : elle n'y va pas.
+        self._souris(vue, vue.note_center(60, 2), vue.note_center(60, 9))
+        self.assertEqual(self._notes(page), avant)
+        self.assertIn("reste où elle était", self.messages[-1])
+        self.assertEqual(len(page._undo_stack), gestes)
+        # Défaire retire donc la dernière note posée, pas un geste vide.
+        self._clic(page._undo_button)
+        self.assertEqual(self._notes(page), [(2.0, 2.0, 60)])
+
+    def test_rallonger_une_note_a_la_souris(self):
+        page = self._page()
+        _clip, vue = self._vide(page)
+        self._poser(vue, 60, 2)
+        self._souris(vue, vue.edge_point(60, 2), vue.note_center(60, 9))
+        self.assertEqual(self._notes(page), [(2.0, 8.0, 60)])
+        self.assertEqual(self.messages[-1], "Do3 : du pas 3 au pas 10.")
+        # Arrêtée par la note suivante de même hauteur.
+        self._poser(vue, 60, 12)
+        gestes = len(page._undo_stack)
+        self._souris(vue, vue.edge_point(60, 2), vue.note_center(60, 15))
+        self.assertEqual(self._notes(page)[0], (2.0, 10.0, 60))
+        self.assertEqual(self.messages[-1], "Do3 : du pas 3 au pas 12.")
+        # Elle y est déjà : rien ne change, et rien n'est à défaire.
+        self._souris(vue, vue.edge_point(60, 2), vue.note_center(60, 14))
+        self.assertIn("garde sa longueur", self.messages[-1])
+        self.assertEqual(len(page._undo_stack), gestes + 1)
+        self._clic(page._undo_button)
+        self.assertEqual(self._notes(page)[0], (2.0, 8.0, 60))
+        self.assertIn("longueur d'une note", self.messages[-1])
+
+    def test_la_force_tiree_se_lit_dans_le_message(self):
+        page = self._page()
+        clip, vue = self._vide(page)
+        self._poser(vue, 60, 2)
+        # Dans la fenêtre de l'essai le rouleau est trop bas pour sa bande
+        # des forces (elle ne prend rien aux notes) : on lui donne la
+        # hauteur qu'il a dans une fenêtre ordinaire.
+        vue.setMinimumHeight(300)
+        _APP.processEvents()
+        (barre,) = vue.force_rects()
+        # Prise par son sommet et descendue : plus de quatre pixels, un
+        # geste — en deçà, ce serait un clic, qui ne change rien.
+        sommet = QPointF(barre.center().x(), barre.top() + 1.0)
+        self._souris(vue, sommet, vue.force_point(0, 37))
+        self.assertEqual(clip.events[0].velocity, 37)
+        self.assertEqual(self.messages[-1], "Do3, pas 3 : force 37.")
+        self._clic(page._undo_button)
+        self.assertEqual(page._clip().events[0].velocity, 90)
+
+    def test_la_phrase_du_rouleau_dit_les_gestes(self):
+        page = self._page()
+        self._basse(page)
+        self.assertIn("la tirer la déplace", page._clip_info.text())
+        self.assertIn("tirer son bord droit", page._clip_info.text())
+        self._piste(page, "Batterie")
+        self._choisir(page._clip_list, 0)
+        self.assertIn("le nom d'une rangée", page._clip_info.text())
 
     def test_un_clic_droit_change_la_force_d_un_coup(self):
         from PyQt6.QtTest import QTest
@@ -24643,3 +27309,1190 @@ class TestAutoverification(unittest.TestCase):
             with mock.patch.object(sys, "frozen", True, create=True), \
                     self.assertLogs("delugeapp.autotest", "ERROR"):
                 self.assertFalse(autotest._decodeur())
+
+
+# --------------------------------------------------------------------------- #
+# Les lots de volume (chantier 4, partie B)
+# --------------------------------------------------------------------------- #
+
+def _preset_de_lot(cran: float, nom: str = "A") -> "object":
+    """Un preset relevé, son volume au cran donné — sans fichier."""
+    from delugeapp.core import batch
+
+    data = (b'<?xml version="1.0" encoding="UTF-8"?>\n<sound\n\tmode='
+            b'"subtractive">\n\t<defaultParams\n\t\tvolume="0x%08X" />\n'
+            b'</sound>\n' % (batch.raw_of(cran) & 0xFFFFFFFF))
+    spots, left = batch.read_spots(data, "synth")
+    return batch.Reading(rel="SYNTHS/%s.XML" % nom, size=len(data),
+                         mtime_ns=0, digest="", spots=spots, left=left)
+
+
+def _morceau_de_lot(nom: str = "M") -> "object":
+    """Un morceau relevé : une basse sur deux clips (crans 37,1 et 40), un
+    kit (35,4)."""
+    from delugeapp.core import batch
+
+    data = (b'<?xml version="1.0" encoding="UTF-8"?>\n<song>\n'
+            b'<sessionClips>\n'
+            b'<instrumentClip instrumentPresetName="BASSE">\n'
+            b'<soundParams volume="0x3E000000" />\n</instrumentClip>\n'
+            b'<instrumentClip instrumentPresetName="KIT 909">\n'
+            b'<kitParams volume="0x3504F334" />\n</instrumentClip>\n'
+            b'<instrumentClip instrumentPresetName="BASSE">\n'
+            b'<soundParams volume="0x4CCCCCCC" />\n</instrumentClip>\n'
+            b'</sessionClips>\n</song>\n')
+    spots, left = batch.read_spots(data, "song")
+    return batch.Reading(rel="SONGS/%s.XML" % nom, size=len(data),
+                         mtime_ns=0, digest="", spots=spots, left=left)
+
+
+class TestLaFenetreDesLots(WidgetCase):
+    """[Volume par lots…] montre le plan avant d'écrire : sur quoi, quoi,
+    et, fichier par fichier, le cran d'avant et d'après."""
+
+    def _fenetre(self, nature="synth", affiches=None, choisis=(), filtre="",
+                 dernier=None, largeur=820, hauteur=560):
+        from delugeapp.ui.batchdialog import BatchDialog
+
+        if affiches is None:
+            affiches = [_preset_de_lot(40.0, "A"), _preset_de_lot(30.0, "B"),
+                        _preset_de_lot(47.5, "C")]
+        fenetre = BatchDialog(nature, affiches, choisis, filtre, dernier)
+        self.shown(fenetre, largeur, hauteur)
+        return fenetre
+
+    def _lignes(self, fenetre):
+        table = fenetre.table
+        return [tuple(table.item(rang, colonne).text()
+                      for colonne in range(table.columnCount()))
+                for rang in range(table.rowCount())]
+
+    def _crans(self, champ, crans: int):
+        """Tourne un champ de tant de crans, au clavier."""
+        from PyQt6.QtTest import QTest
+
+        touche = Qt.Key.Key_Up if crans > 0 else Qt.Key.Key_Down
+        for _ in range(abs(crans)):
+            QTest.keyClick(champ, touche)
+        _APP.processEvents()
+
+    def test_elle_dit_sur_quoi_elle_porte(self):
+        fenetre = self._fenetre(filtre="catégorie Basse")
+        self.assertEqual(fenetre.windowTitle(), "Volume par lots")
+        self.assertEqual([fenetre.scope.itemText(i)
+                          for i in range(fenetre.scope.count())],
+                         ["Les 3 presets affichés — catégorie Basse"])
+        self.assertEqual(len(fenetre.plan().items), 3)
+        self.assertEqual([fenetre.table.horizontalHeaderItem(c).text()
+                          for c in range(fenetre.table.columnCount())],
+                         ["Fichier", "Avant", "Après", "Remarque"])
+        self.assertEqual(self._lignes(fenetre),
+                         [("A", "40,0", "40,0", ""),
+                          ("B", "30,0", "30,0", ""),
+                          ("C", "47,5", "47,5", "")])
+        # Rien à remarquer : la colonne des remarques laisse sa place aux
+        # noms.
+        self.assertTrue(fenetre.table.isColumnHidden(3))
+        self.assertEqual(fenetre.table.item(0, 0).toolTip(), "SYNTHS/A.XML")
+        self.assertIn("0 preset change", fenetre.summary.text())
+        # Un seul fichier, un kit : le singulier, et son nom.
+        seul = self._fenetre("kit", [_preset_de_lot(35.0, "K")])
+        self.assertEqual(seul.scope.itemText(0), "Le kit affiché")
+
+    def test_des_lignes_choisies_passent_devant(self):
+        tous = [_preset_de_lot(40.0, "A"), _preset_de_lot(30.0, "B"),
+                _preset_de_lot(47.5, "C")]
+        fenetre = self._fenetre(affiches=tous, choisis=tous[1:],
+                                filtre="recherche « bass »")
+        self.assertEqual([fenetre.scope.itemText(i)
+                          for i in range(fenetre.scope.count())],
+                         ["Les 2 presets choisis",
+                          "Les 3 presets affichés — recherche « bass »"])
+        self.assertEqual(fenetre.scope.currentIndex(), 0)
+        self.assertEqual([i.reading.rel for i in fenetre.plan().items],
+                         ["SYNTHS/B.XML", "SYNTHS/C.XML"])
+        self.assertEqual(len(self._lignes(fenetre)), 2)
+        self._choisir(fenetre.scope, 1)
+        self.assertEqual(len(fenetre.plan().items), 3)
+        self.assertEqual(len(self._lignes(fenetre)), 3)
+        # Une seule ligne choisie n'est pas un choix : c'est la ligne où
+        # l'on est.
+        une = self._fenetre(affiches=tous, choisis=tous[:1])
+        self.assertEqual(une.scope.count(), 1)
+        self.assertEqual(len(une.plan().items), 3)
+
+    def test_un_ecart_positif_dit_son_signe(self):
+        """« +2,0 dB », pas « 2,0 dB » : l'écart dit toujours son sens
+        (laissé par la partie B) ; on peut aussi le taper avec son signe."""
+        fenetre = self._fenetre()
+        champ = fenetre.shifts["synth"]
+        self._crans(champ, 4)
+        self.assertEqual(champ.value(), 2.0)
+        self.assertTrue(champ.text().startswith("+2"), champ.text())
+        self._crans(champ, -8)
+        self.assertTrue(champ.text().startswith("-2"), champ.text())
+        self._crans(champ, 4)
+        self.assertFalse(champ.text().startswith("+"), champ.text())
+        champ.lineEdit().selectAll()
+        from PyQt6.QtTest import QTest
+
+        QTest.keyClicks(champ, "+3")
+        _APP.processEvents()
+        self.assertEqual(champ.value(), 3.0)
+
+    def _choisir(self, liste, rang):
+        liste.setCurrentIndex(rang)
+        liste.activated.emit(rang)
+        _APP.processEvents()
+
+    def test_l_apercu_suit_le_reglage(self):
+        fenetre = self._fenetre()
+        champ = fenetre.shifts["synth"]
+        self.assertTrue(fenetre.shift_mode.isChecked())
+        self.assertEqual((champ.minimum(), champ.maximum(),
+                          champ.singleStep(), champ.value()),
+                         (-12.0, 12.0, 0.5, 0.0))
+        self.assertIn("dB", champ.suffix())
+        self._crans(champ, -6)                      # −3 dB
+        self.assertEqual(champ.value(), -3.0)
+        self.assertEqual(self._lignes(fenetre),
+                         [("A", "40,0", "33,7", ""),
+                          ("B", "30,0", "25,2", ""),
+                          ("C", "47,5", "40,0", "")])
+        self.assertEqual(fenetre.summary.text(),
+                         "Volume −3 dB : 3 presets changent.")
+        plan = fenetre.plan()
+        self.assertEqual(plan.kind, "synth")
+        self.assertEqual(plan.settings["synth"].shift, -3.0)
+        self.assertIsNone(plan.settings["synth"].level)
+
+    def test_le_meme_cran(self):
+        from PyQt6.QtTest import QTest
+
+        fenetre = self._fenetre()
+        cran = fenetre.levels["synth"]
+        self.assertFalse(cran.isVisibleTo(fenetre))
+        self.assertTrue(fenetre.shifts["synth"].isVisibleTo(fenetre))
+        QTest.mouseClick(fenetre.level_mode, Qt.MouseButton.LeftButton)
+        _APP.processEvents()
+        self.assertTrue(fenetre.level_mode.isChecked())
+        self.assertTrue(cran.isVisibleTo(fenetre))
+        self.assertFalse(fenetre.shifts["synth"].isVisibleTo(fenetre))
+        # Tout en bas, « tel quel » (le 3 décembre) ; un preset part du
+        # cran 25.
+        self.assertEqual((cran.minimum(), cran.maximum(), cran.value()),
+                         (-1, 50, 25))
+        self.assertEqual([ligne[2] for ligne in self._lignes(fenetre)],
+                         ["25,0", "25,0", "25,0"])
+        self._crans(cran, 5)
+        self.assertEqual(fenetre.plan().settings["synth"].level, 30.0)
+        # Le preset déjà à ce cran passe après ceux qui changent.
+        self.assertEqual(self._lignes(fenetre)[-1],
+                         ("B", "30,0", "30,0", ""))
+        self.assertIn("au cran 30", fenetre.summary.text())
+        # Revenir au décalage : le champ en décibels reprend la main.
+        QTest.mouseClick(fenetre.shift_mode, Qt.MouseButton.LeftButton)
+        _APP.processEvents()
+        self.assertIsNone(fenetre.plan().settings["synth"].level)
+        self.assertFalse(cran.isVisibleTo(fenetre))
+
+    def test_un_morceau_a_deux_reglages(self):
+        from PyQt6.QtTest import QTest
+        from PyQt6.QtWidgets import QLabel
+
+        fenetre = self._fenetre("song", [_morceau_de_lot("M")])
+        self.assertEqual(sorted(fenetre.shifts), ["kit", "synth"])
+        textes = [e.text() for e in fenetre.findChildren(QLabel)]
+        self.assertIn("Pistes de synthé", textes)
+        self.assertIn("Pistes de kit", textes)
+        self.assertEqual(fenetre.scope.itemText(0), "Le morceau affiché")
+        self._crans(fenetre.shifts["synth"], -6)
+        self.assertEqual(self._lignes(fenetre), [
+            ("M", "synthés 37,1–40,0 · kits 35,4",
+             "synthés 31,2–33,7 · kits 35,4", "")])
+        self._crans(fenetre.shifts["kit"], 4)
+        self.assertEqual(self._lignes(fenetre)[0][2],
+                         "synthés 31,2–33,7 · kits 39,7")
+        # Les colonnes des crans se mettent à la largeur de ce qu'elles
+        # disent : rien n'y est coupé.
+        for colonne in (1, 2):
+            self.assertGreater(fenetre.table.sizeHintForColumn(colonne), 120)
+            self.assertGreaterEqual(
+                fenetre.table.columnWidth(colonne),
+                fenetre.table.sizeHintForColumn(colonne), colonne)
+        plan = fenetre.plan()
+        self.assertEqual((plan.settings["synth"].shift,
+                          plan.settings["kit"].shift), (-3.0, 2.0))
+        # Le détail de ses pistes, sous la souris.
+        detail = fenetre.table.item(0, 0).toolTip()
+        self.assertIn("SONGS/M.XML", detail)
+        self.assertIn("BASSE : 37,1 → 31,2", detail)
+        self.assertIn("KIT 909 : 35,4 → 39,7", detail)
+        # Une piste que le réglage ne touche pas garde son cran, sans flèche.
+        seul = self._fenetre("song", [_morceau_de_lot("N")])
+        self._crans(seul.shifts["kit"], 4)
+        detail = seul.table.item(0, 0).toolTip().split("\n")
+        self.assertEqual(detail, ["SONGS/N.XML", "BASSE : 37,1",
+                                  "KIT 909 : 35,4 → 39,7", "BASSE : 40,0"])
+        # Le même cran, lui aussi par nature de piste — et une nature qu'on
+        # ne règle pas reste telle quelle (relecture du 3 décembre : les
+        # kits passaient d'office au cran 25).
+        QTest.mouseClick(seul.level_mode, Qt.MouseButton.LeftButton)
+        _APP.processEvents()
+        self.assertEqual([seul.levels[r].text() for r in ("synth", "kit")],
+                         ["tel quel", "tel quel"])
+        self.assertEqual(self._lignes(seul)[0][2],
+                         "synthés 37,1–40,0 · kits 35,4")
+        self._taper(seul.levels["kit"], "30")
+        self.assertEqual(self._lignes(seul)[0][2],
+                         "synthés 37,1–40,0 · kits 30,0")
+        plan = seul.plan()
+        self.assertTrue(plan.settings["synth"].neutral())
+        self.assertEqual(plan.settings["kit"].level, 30.0)
+        # Un preset n'a qu'un réglage.
+        self.assertEqual(sorted(self._fenetre().shifts), ["synth"])
+
+    def _taper(self, champ, texte: str):
+        """Remplace ce que dit un champ par ``texte``, au clavier."""
+        from PyQt6.QtTest import QTest
+
+        champ.lineEdit().selectAll()
+        QTest.keyClicks(champ, texte)
+        _APP.processEvents()
+
+    def test_une_piste_sans_nom_est_dite_sans_nom(self):
+        from delugeapp.core import batch
+
+        data = (b'<?xml version="1.0" encoding="UTF-8"?>\n<song>\n'
+                b'<sessionClips>\n<instrumentClip>\n'
+                b'<soundParams volume="0x4CCCCCCC" />\n</instrumentClip>\n'
+                b'</sessionClips>\n</song>\n')
+        spots, left = batch.read_spots(data, "song")
+        fenetre = self._fenetre("song", [batch.Reading(
+            rel="SONGS/SANS.XML", size=len(data), mtime_ns=0, digest="",
+            spots=spots, left=left)])
+        self.assertEqual(fenetre.table.item(0, 0).toolTip().split("\n"),
+                         ["SONGS/SANS.XML", "(sans nom) : 40,0"])
+
+    def test_ce_qui_bute_et_ce_qui_est_laisse_sont_dits(self):
+        from delugeapp.core import batch
+
+        casse = batch.Reading(rel="SYNTHS/CASSE.XML", size=0, mtime_ns=0,
+                              digest="", error="introuvable")
+        fenetre = self._fenetre(affiches=[
+            casse, _preset_de_lot(50.0, "PLEIN"), _preset_de_lot(47.5, "HAUT"),
+            _preset_de_lot(30.0, "B")])
+        self._crans(fenetre.shifts["synth"], 12)    # +6 dB
+        # Ce qui change d'abord, puis ce qui ne change pas, puis ce qui est
+        # laissé.
+        self.assertEqual(self._lignes(fenetre), [
+            ("HAUT", "47,5", "50,0", "bute au maximum"),
+            ("B", "30,0", "42,4", ""),
+            ("PLEIN", "50,0", "50,0", "bute au maximum"),
+            ("CASSE", "", "", "fichier illisible : laissé")])
+        self.assertFalse(fenetre.table.isColumnHidden(3))
+        self.assertEqual(
+            fenetre.summary.text(),
+            "Volume +6 dB : 2 presets changent, 1 bute au maximum, 1 déjà "
+            "au maximum, 1 laissé.")
+        # Ce qui change se lit en clair ; le reste s'efface.
+        from PyQt6.QtGui import QColor
+
+        from delugeapp.ui.theme import PAD_WHITE, TEXT_SOFT
+
+        clair, efface = QColor(PAD_WHITE).name(), QColor(TEXT_SOFT).name()
+        self.assertNotEqual(clair, efface)
+        self.assertEqual(
+            [[fenetre.table.item(rang, colonne).foreground().color().name()
+              for colonne in range(4)] for rang in range(4)],
+            [[clair] * 4, [clair] * 4, [efface] * 4, [efface] * 4])
+
+    def test_appliquer_attend_qu_il_y_ait_a_ecrire(self):
+        from PyQt6.QtWidgets import QDialog
+
+        fenetre = self._fenetre()
+        self.assertEqual(_libelle(fenetre.apply_button), "Appliquer")
+        self.assertFalse(fenetre.apply_button.isEnabled())
+        self.assertEqual(fenetre.wants(), "")
+        self._crans(fenetre.shifts["synth"], -1)
+        self.assertTrue(fenetre.apply_button.isEnabled())
+        self._crans(fenetre.shifts["synth"], 1)
+        self.assertFalse(fenetre.apply_button.isEnabled())
+        self._crans(fenetre.shifts["synth"], 2)
+        fenetre.apply_button.click()
+        self.assertEqual(fenetre.wants(), "apply")
+        self.assertEqual(fenetre.result(), QDialog.DialogCode.Accepted)
+        self.assertEqual(fenetre.plan().settings["synth"].shift, 1.0)
+        # [Fermer] n'écrit rien.
+        autre = self._fenetre()
+        self._crans(autre.shifts["synth"], 2)
+        self.assertEqual(_libelle(autre.close_button), "Fermer")
+        self.assertTrue(autre.isVisible())
+        autre.close_button.click()
+        self.assertEqual(autre.wants(), "")
+        self.assertEqual(autre.result(), QDialog.DialogCode.Rejected)
+        self.assertFalse(autre.isVisible())
+
+    def test_annuler_le_dernier_lot_dit_lequel(self):
+        from PyQt6.QtWidgets import QDialog
+
+        from delugeapp.core import batch
+
+        sans = self._fenetre()
+        self.assertEqual(_libelle(sans.undo_button), "Annuler le dernier lot")
+        self.assertFalse(sans.undo_button.isEnabled())
+        self.assertIn("Aucun lot", sans.undo_button.toolTip())
+        lot = batch.Batch(
+            folder=Path("lots/20261128-104207"), when="2026-11-28T10:42:07",
+            kind="synth", settings={"synth": batch.Setting(shift=-3.0)},
+            files=[{"rel": "SYNTHS/%d.XML" % i} for i in range(37)])
+        fenetre = self._fenetre(dernier=lot)
+        self.assertTrue(fenetre.undo_button.isEnabled())
+        bulle = fenetre.undo_button.toolTip()
+        for attendu in ("28/11", "10h42", "37 presets", "−3 dB",
+                        "Écrit sur la carte"):
+            self.assertIn(attendu, bulle)
+        fenetre.undo_button.click()
+        self.assertEqual(fenetre.wants(), "undo")
+        self.assertEqual(fenetre.result(), QDialog.DialogCode.Accepted)
+        # Un lot de morceaux, ses deux réglages ; un seul kit.
+        morceaux = batch.Batch(
+            folder=Path("lots/x"), when="2026-11-28T09:05:00.250000",
+            kind="song", settings={"synth": batch.Setting(shift=-3.0),
+                                   "kit": batch.Setting(level=30.0)},
+            files=[{"rel": "SONGS/A.XML"}, {"rel": "SONGS/B.XML"}])
+        bulle = self._fenetre(dernier=morceaux).undo_button.toolTip()
+        self.assertIn("2 morceaux", bulle)
+        self.assertIn("09h05", bulle)
+        self.assertIn("pistes de synthé −3 dB, pistes de kit au cran 30",
+                      bulle)
+        # Un journal dont la date ne se lit plus : le lot reste dit, sans
+        # date.
+        sans_date = batch.Batch(
+            folder=Path("lots/y"), when="hier", kind="kit",
+            settings={"kit": batch.Setting(shift=2.0)},
+            files=[{"rel": "KITS/A.XML"}])
+        bulle = self._fenetre(dernier=sans_date).undo_button.toolTip()
+        self.assertTrue(bulle.endswith("\nDernier lot : 1 kit, +2 dB"), bulle)
+        self.assertNotIn("Lot du", bulle)
+
+    def test_entree_dans_un_champ_ne_declenche_aucun_bouton(self):
+        """Taper « −6 » puis Entrée valide le champ, rien de plus : le
+        premier bouton de la fenêtre — [Annuler le dernier lot] — était le
+        bouton par défaut, et Entrée le cliquait (relecture, 28 novembre)."""
+        from PyQt6.QtTest import QTest
+
+        from delugeapp.core import batch
+
+        lot = batch.Batch(
+            folder=Path("lots/z"), when="2026-11-28T10:42:07", kind="synth",
+            settings={"synth": batch.Setting(shift=-3.0)},
+            files=[{"rel": "SYNTHS/A.XML"}])
+        fenetre = self._fenetre(dernier=lot)
+        self.assertTrue(fenetre.undo_button.isEnabled())
+        champ = fenetre.shifts["synth"]
+        champ.setFocus()
+        self._crans(champ, -2)
+        QTest.keyClick(champ, Qt.Key.Key_Return)
+        QTest.keyClick(champ, Qt.Key.Key_Enter)
+        _APP.processEvents()
+        self.assertEqual(fenetre.wants(), "")
+        self.assertTrue(fenetre.isVisible())
+        self.assertEqual(champ.value(), -1.0)
+        for bouton in (fenetre.undo_button, fenetre.close_button,
+                       fenetre.apply_button):
+            self.assertFalse(bouton.isDefault(), _libelle(bouton))
+
+    def test_ses_commandes_s_expliquent(self):
+        from delugeapp.ui import aide
+
+        fenetre = self._fenetre("song", [_morceau_de_lot("M")])
+        self.assertEqual(aide.manquantes(fenetre, "BatchDialog"), [])
+        self.assertIn("Écrit sur la carte", fenetre.apply_button.toolTip())
+        self.assertIn("décibels", fenetre.shifts["kit"].toolTip())
+
+    def test_l_apercu_de_toute_une_bibliotheque_se_refait_sans_attendre(self):
+        """Neuf cents presets : un cran du réglage refait l'aperçu en une
+        fraction de seconde. Des colonnes « à la largeur du contenu » se
+        remesuraient à chaque case écrite — trente-quatre secondes sur sa
+        carte."""
+        import time
+
+        lot = [_preset_de_lot(10.0 + (rang % 400) / 10.0, "PRESET %03d" % rang)
+               for rang in range(900)]
+        fenetre = self._fenetre(affiches=lot)
+        self.assertEqual(fenetre.table.rowCount(), 900)
+        debut = time.perf_counter()
+        self._crans(fenetre.shifts["synth"], -1)
+        duree = time.perf_counter() - debut
+        self.assertEqual(self._lignes(fenetre)[0][:3],
+                         ("PRESET 000", "10,0", "9,7"))
+        self.assertEqual(self._lignes(fenetre)[-1][:3],
+                         ("PRESET 899", "19,9", "19,3"))
+        self.assertLess(duree, 2.0, "l'aperçu de 900 presets a mis %.1f s"
+                        % duree)
+        # Les colonnes des crans montrent leur contenu en entier.
+        for colonne in (1, 2):
+            self.assertGreaterEqual(
+                fenetre.table.columnWidth(colonne),
+                fenetre.table.sizeHintForColumn(colonne), colonne)
+
+    def test_tout_tient_dans_980_de_large(self):
+        lot = [_preset_de_lot(20.0 + i, "PRESET AU NOM TRES LONG %02d" % i)
+               for i in range(30)]
+        fenetre = self._fenetre(affiches=lot, choisis=lot[:5],
+                                filtre="recherche « un texte assez long »",
+                                largeur=700, hauteur=480)
+        for piece in (fenetre.scope, fenetre.shift_mode, fenetre.level_mode,
+                      fenetre.shifts["synth"], fenetre.table,
+                      fenetre.summary, fenetre.undo_button,
+                      fenetre.close_button, fenetre.apply_button):
+            coin = piece.mapTo(fenetre, QPoint(0, 0))
+            nom = type(piece).__name__
+            self.assertGreaterEqual(coin.x(), 0, nom)
+            self.assertLessEqual(coin.x() + piece.width(), fenetre.width(),
+                                 nom)
+            self.assertLessEqual(coin.y() + piece.height(), fenetre.height(),
+                                 nom)
+        self.assertFalse(fenetre.table.horizontalScrollBar().isVisible())
+
+
+class TestLeVolumeParLots(PageCase):
+    """[Volume par lots…], sur les pages Presets, Kits et Morceaux : ce que
+    la liste montre — ou les lignes choisies — change de volume d'un coup,
+    après un aperçu, et [Annuler le dernier lot] remet tout. Un morceau se
+    règle en place (3 décembre 2026) : ses seuls volumes de piste."""
+
+    def setUp(self):
+        super().setUp()
+        from delugeapp.core import batch
+
+        self.batch = batch
+        self.ctx.settings.interface_level = "avance"
+        trois = SynthPreset.new("TROIS")
+        trois.sound.set_param("volume", batch.raw_of(40.0))
+        trois.save(self.root / "SYNTHS" / "TROIS.XML", backup=False)
+        scan.scan_card(self.sd, self.lib, compute_hash=True)
+        self.vues: list = []
+        self.avertis: list = []
+        self.demandes: list = []
+        self.defauts: list = []
+
+    def _page(self, classe):
+        page = self.open(classe)
+        self.messages = []
+        page.status.connect(self.messages.append)
+        return page
+
+    def _lots(self) -> Path:
+        return self._config_mod.CONFIG_DIR / "lots"
+
+    def _volume(self, rel: str) -> int:
+        return SynthPreset.load(self.root / rel).sound.param("volume")
+
+    def _lancer_sans_garde(self, page, conduire):
+        """:meth:`_lancer`, quand l'essai attend une erreur au journal."""
+        self._lancer(page, conduire, garde=False)
+
+    def _lancer(self, page, conduire, reponse=None, garde=True):
+        """Clique [Volume par lots…] ; la fenêtre, au lieu de s'exécuter,
+        est menée par ``conduire`` — qui clique ses pièces."""
+        import contextlib as _ctx
+        from unittest import mock
+
+        from PyQt6.QtWidgets import QMessageBox
+
+        from delugeapp.ui.batchdialog import BatchDialog
+
+        def executer(fenetre):
+            self.vues.append({
+                "portees": [fenetre.scope.itemText(i)
+                            for i in range(fenetre.scope.count())],
+                "lignes": [tuple(fenetre.table.item(r, c).text()
+                                 for c in range(4))
+                           for r in range(fenetre.table.rowCount())],
+                "annuler": fenetre.undo_button.isEnabled()})
+            conduire(fenetre)
+            _APP.processEvents()
+            return fenetre.result()
+
+        def avertir(_parent, _titre, texte, *reste, **options):
+            self.avertis.append(texte)
+            return QMessageBox.StandardButton.Ok
+
+        def demander(_parent, _titre, texte, *reste, **options):
+            self.demandes.append(texte)
+            self.defauts.append(reste[-1] if reste else None)
+            return reponse or QMessageBox.StandardButton.Yes
+
+        with mock.patch.object(BatchDialog, "exec", executer), \
+                mock.patch.object(QMessageBox, "warning", avertir), \
+                mock.patch.object(QMessageBox, "information", avertir), \
+                mock.patch.object(QMessageBox, "question", demander), \
+                (self.assertNoLogs("delugeapp.ui", level="ERROR") if garde
+                 else _ctx.nullcontext()):
+            page._batch_button.click()
+            self.assertTrue(_attendre_les_fils(lambda: True))
+            # Le relevé rendu, la fenêtre s'ouvre ; puis l'écriture.
+            _APP.processEvents()
+            self.assertTrue(_attendre_les_fils(lambda: True))
+            _APP.processEvents()
+
+    @staticmethod
+    def _decaler(crans: int, role: str = "synth", puis="apply"):
+        """Un pilote de fenêtre : tourne le champ, puis clique."""
+        from PyQt6.QtTest import QTest
+
+        def conduire(fenetre):
+            touche = Qt.Key.Key_Up if crans > 0 else Qt.Key.Key_Down
+            for _ in range(abs(crans)):
+                QTest.keyClick(fenetre.shifts[role], touche)
+            _APP.processEvents()
+            if puis == "apply":
+                fenetre.apply_button.click()
+            elif puis == "undo":
+                fenetre.undo_button.click()
+            else:
+                fenetre.close_button.click()
+        return conduire
+
+    def test_le_bouton_est_au_niveau_avance(self):
+        from delugeapp.ui.pages.kits import KitsPage
+        from delugeapp.ui.pages.songs import SongsPage
+        from delugeapp.ui.pages.synths import SynthsPage
+
+        for classe in (SynthsPage, KitsPage, SongsPage):
+            with self.subTest(page=classe.__name__):
+                page = self._page(classe)
+                bouton = page._batch_button
+                self.assertEqual(_libelle(bouton), "Volume par lots…")
+                self.assertTrue(bouton.isVisibleTo(page))
+                self.assertIn("Écrit sur la carte", bouton.toolTip())
+                self.ctx.settings.interface_level = "simple"
+                page.apply_level()
+                self.assertFalse(bouton.isVisibleTo(page))
+                self.ctx.settings.interface_level = "avance"
+                page.apply_level()
+                self.assertTrue(bouton.isVisibleTo(page))
+
+    def _morceau_regle(self) -> bytes:
+        """Un second morceau, dont le clip de la basse porte son volume
+        (``soundParams``) — celui qu'un lot règle ; ``M.XML`` n'en a pas."""
+        data = (self.root / "SONGS" / "M.XML").read_bytes().replace(
+            b"<noteRows>", b'<soundParams volume="0x4CCCCCCC" /><noteRows>',
+            1)
+        (self.root / "SONGS" / "LOT.XML").write_bytes(data)
+        scan.scan_card(self.sd, self.lib, compute_hash=True)
+        return data
+
+    def _volumes_du_morceau(self, rel: str) -> list[int]:
+        (lu,) = self.batch.survey(self.sd, "song", [rel])
+        return [spot.raw for spot in lu.spots]
+
+    def test_les_morceaux_affiches_se_reglent_en_place(self):
+        """La page Morceaux : les pistes de synthé des morceaux affichés
+        baissent de trois décibels, **en place** — seul le volume change
+        dans le fichier — ; un morceau sans volume de piste reste tel quel ;
+        [Annuler le dernier lot] rend l'octet d'origine."""
+        from delugeapp.ui.pages.songs import SongsPage
+
+        avant = self._morceau_regle()
+        sans = (self.root / "SONGS" / "M.XML").read_bytes()
+        page = self._page(SongsPage)
+        self._lancer(page, self._decaler(-6, role="synth"))
+        (vue,) = self.vues
+        self.assertEqual(vue["portees"], ["Les 2 morceaux affichés"])
+        self.assertEqual(self._volumes_du_morceau("SONGS/LOT.XML"),
+                         [self.batch.shifted(0x4CCCCCCC, -3.0)])
+        ecrit = (self.root / "SONGS" / "LOT.XML").read_bytes()
+        self.assertEqual(len(ecrit), len(avant))
+        self.assertEqual((self.root / "SONGS" / "M.XML").read_bytes(), sans)
+        self.assertIn("1 fichier récrit", self.messages[-1])
+        (lot,) = self.batch.batches(self._lots())
+        self.assertEqual(lot.kind, "song")
+        self.assertFalse(str(lot.folder).startswith(str(self.root)))
+        # Récrire des morceaux se demande, et la question dit lesquels et ce
+        # qui change.
+        self.assertIn("1 morceau", self.demandes[0])
+        self.assertIn("en place", self.demandes[0])
+        # Et le retour — la question dit, elle aussi, des morceaux.
+        self.vues.clear()
+        self._lancer(page, self._decaler(0, puis="undo"))
+        self.assertTrue(self.vues[-1]["annuler"])
+        self.assertIn("1 morceau", self.demandes[-1])
+        self.assertEqual((self.root / "SONGS" / "LOT.XML").read_bytes(),
+                         avant)
+        self.assertIn("Lot annulé", self.messages[-1])
+
+    def test_recrire_des_morceaux_se_demande(self):
+        """[Appliquer] sur des morceaux pose la question, « non » par
+        défaut : « non » n'écrit rien (relecture du 3 décembre : un seul
+        morceau choisi n'est pas un choix, et le lot partait sur tous ceux
+        de la liste sans rien demander)."""
+        from PyQt6.QtWidgets import QMessageBox
+
+        from delugeapp.ui.pages.songs import SongsPage
+
+        avant = self._morceau_regle()
+        page = self._page(SongsPage)
+        self._lancer(page, self._decaler(-6),
+                     reponse=QMessageBox.StandardButton.No)
+        (question,) = self.demandes
+        self.assertIn("1 morceau", question)
+        self.assertEqual(self.defauts, [QMessageBox.StandardButton.No])
+        self.assertEqual((self.root / "SONGS" / "LOT.XML").read_bytes(),
+                         avant)
+        self.assertEqual(self.batch.batches(self._lots()), [])
+
+    def test_un_lot_previent_la_fenetre(self):
+        """Récrits ou remis, des fichiers de la carte changent : la page le
+        dit à la fenêtre (``cardModified``), qui rafraîchit et envoie au
+        Deluge — sans cela, rien ne partait vers la machine (relecture du 3
+        décembre). Pour des presets comme pour des morceaux."""
+        from delugeapp.ui.pages.songs import SongsPage
+        from delugeapp.ui.pages.synths import SynthsPage
+
+        self._morceau_regle()
+        for classe in (SynthsPage, SongsPage):
+            with self.subTest(page=classe.__name__):
+                page = self._page(classe)
+                signaux: list = []
+                page.cardModified.connect(lambda: signaux.append(1))
+                self._lancer(page, self._decaler(-6))
+                self.assertEqual(len(signaux), 1)
+                self._lancer(page, self._decaler(0, puis="undo"))
+                self.assertEqual(len(signaux), 2)
+
+    def test_pendant_une_synchronisation_le_lot_attend(self):
+        """Un lot ou une annulation pendant une synchronisation laisserait
+        la carte et la copie de travail différentes, sans le dire
+        (relecture du 3 décembre) : le lot attend qu'elle ait fini — au
+        clic, et encore à [Appliquer]."""
+        import types
+
+        from delugeapp.ui.pages.songs import SongsPage
+
+        avant = self._morceau_regle()
+        travail = types.SimpleNamespace(busy=True)
+        self.ctx.card_work = travail
+        page = self._page(SongsPage)
+        self._lancer(page, self._decaler(-6))
+        self.assertEqual(self.vues, [])
+        self.assertIn("se synchronise", self.messages[-1])
+        travail.busy = False
+
+        def pendant(fenetre):
+            travail.busy = True
+            self._decaler(-6)(fenetre)
+
+        self._lancer(page, pendant)
+        self.assertEqual(len(self.vues), 1)
+        self.assertEqual((self.root / "SONGS" / "LOT.XML").read_bytes(),
+                         avant)
+        self.assertIn("se synchronise", self.messages[-1])
+
+    def test_les_presets_affiches_baissent_de_trois_decibels(self):
+        from delugeapp.ui.pages.synths import SynthsPage
+
+        page = self._page(SynthsPage)
+        avant = {nom: self._volume("SYNTHS/%s.XML" % nom)
+                 for nom in ("BASSE", "CASSE", "TROIS")}
+        self._lancer(page, self._decaler(-6))
+        (vue,) = self.vues
+        self.assertEqual(vue["portees"], ["Les 3 presets affichés"])
+        self.assertEqual(len(vue["lignes"]), 3)
+        self.assertFalse(vue["annuler"], "aucun lot encore")
+        for nom, brut in avant.items():
+            self.assertEqual(self._volume("SYNTHS/%s.XML" % nom),
+                             self.batch.shifted(brut, -3.0), nom)
+        self.assertEqual(self.messages[-1],
+                         "Volume par lots : 3 fichiers récrits. [Annuler le "
+                         "dernier lot] revient en arrière.")
+        self.assertEqual(self.avertis, [])
+        # Les originaux sont gardés hors de la carte, dans le dossier de
+        # l'application.
+        (lot,) = self.batch.batches(self._lots())
+        self.assertEqual(lot.kind, "synth")
+        self.assertEqual(len(lot.files), 3)
+        self.assertFalse(str(lot.folder).startswith(str(self.root)))
+        self.assertEqual(sorted(p.name for p in
+                                (self.root / "SYNTHS").iterdir()),
+                         ["BASSE.XML", "CASSE.XML", "TROIS.XML"])
+
+    def test_fermer_n_ecrit_rien(self):
+        from delugeapp.ui.pages.synths import SynthsPage
+
+        page = self._page(SynthsPage)
+        avant = (self.root / "SYNTHS" / "BASSE.XML").read_bytes()
+        self._lancer(page, self._decaler(-6, puis="close"))
+        self.assertEqual(len(self.vues), 1)
+        self.assertEqual((self.root / "SYNTHS" / "BASSE.XML").read_bytes(),
+                         avant)
+        self.assertEqual(self.batch.batches(self._lots()), [])
+
+    def test_la_recherche_borne_le_lot(self):
+        from PyQt6.QtTest import QTest
+
+        from delugeapp.ui.pages.synths import SynthsPage
+
+        page = self._page(SynthsPage)
+        champ = page._search
+        QTest.keyClicks(champ, "TROIS ")        # l'espace de trop ne compte pas
+        QTest.keyClick(champ, Qt.Key.Key_Return)
+        _APP.processEvents()
+        self.assertEqual(page._proxy.rowCount(), 1)
+        basse = self._volume("SYNTHS/BASSE.XML")
+        self._lancer(page, self._decaler(-6))
+        (vue,) = self.vues
+        self.assertEqual(vue["portees"],
+                         ["Le preset affiché — recherche « TROIS »"])
+        self.assertEqual(self._volume("SYNTHS/TROIS.XML"),
+                         self.batch.shifted(self.batch.raw_of(40.0), -3.0))
+        self.assertEqual(self._volume("SYNTHS/BASSE.XML"), basse)
+        self.assertIn("1 fichier récrit", self.messages[-1])
+
+    def test_une_liste_vide_ne_propose_rien(self):
+        from PyQt6.QtTest import QTest
+
+        from delugeapp.ui.pages.synths import SynthsPage
+
+        page = self._page(SynthsPage)
+        champ = page._search
+        QTest.keyClicks(champ, "introuvable")
+        QTest.keyClick(champ, Qt.Key.Key_Return)
+        _APP.processEvents()
+        self.assertEqual(page._proxy.rowCount(), 0)
+        self._lancer(page, self._decaler(-6))
+        self.assertEqual(self.vues, [])
+        self.assertIn("rien à régler", self.messages[-1])
+
+    def test_des_lignes_choisies_bornent_le_lot(self):
+        from PyQt6.QtCore import QItemSelectionModel
+
+        from delugeapp.ui.pages.synths import SynthsPage
+
+        page = self._page(SynthsPage)
+        # La liste triée à l'envers : ce qu'on choisit est ce qu'on voit,
+        # pas le rang du fichier dans l'index.
+        page._table.sortByColumn(0, Qt.SortOrder.DescendingOrder)
+        _APP.processEvents()
+        noms = [page._proxy.index(r, 0).data() for r in range(3)]
+        self.assertEqual(noms, ["TROIS", "CASSE", "BASSE"])
+        selection = page._table.selectionModel()
+        for rang in (2, 0):
+            selection.select(page._proxy.index(rang, 0),
+                             QItemSelectionModel.SelectionFlag.Select
+                             | QItemSelectionModel.SelectionFlag.Rows)
+        _APP.processEvents()
+        avant = {nom: self._volume("SYNTHS/%s.XML" % nom) for nom in noms}
+        self._lancer(page, self._decaler(-6))
+        (vue,) = self.vues
+        self.assertEqual(vue["portees"],
+                         ["Les 2 presets choisis", "Les 3 presets affichés"])
+        # Dans l'ordre de la liste, pas dans celui des clics.
+        self.assertEqual([ligne[0] for ligne in vue["lignes"]],
+                         ["TROIS", "BASSE"])
+        for rang, nom in enumerate(noms):
+            attendu = self.batch.shifted(avant[nom], -3.0) \
+                if rang in (0, 2) else avant[nom]
+            self.assertEqual(self._volume("SYNTHS/%s.XML" % nom), attendu,
+                             nom)
+        self.assertIn("2 fichiers récrits", self.messages[-1])
+
+    def test_la_fiche_montre_le_nouveau_volume(self):
+        """Le preset ouvert à droite est relu : l'écouter joue le nouveau
+        volume, pas celui d'avant."""
+        from delugeapp.ui.pages.synths import SynthsPage
+
+        page = self._page(SynthsPage)
+        page.reveal_item("SYNTHS/TROIS.XML")
+        _APP.processEvents()
+        self.assertEqual(page._preset.sound.param("volume"),
+                         self.batch.raw_of(40.0))
+        self._lancer(page, self._decaler(-12))
+        self.assertEqual(page._preset.sound.param("volume"),
+                         self.batch.shifted(self.batch.raw_of(40.0), -6.0))
+        # … et celui d'avant, une fois le lot annulé.
+        self._lancer(page, self._decaler(0, puis="undo"))
+        self.assertEqual(page._preset.sound.param("volume"),
+                         self.batch.raw_of(40.0))
+
+    def test_les_kits(self):
+        from delugeapp.ui.pages.kits import KitsPage
+
+        page = self._page(KitsPage)
+        page.reveal_item("KITS/KIT.XML")
+        _APP.processEvents()
+        avant = Kit.load(self.root / "KITS" / "KIT.XML")
+        self.assertEqual(page._kit.params["volume"], avant.params["volume"])
+        rangees = [r.sound.param("volume") for r in avant.rows]
+        self._lancer(page, self._decaler(-6, role="kit"))
+        (vue,) = self.vues
+        self.assertEqual(vue["portees"], ["Le kit affiché"])
+        apres = Kit.load(self.root / "KITS" / "KIT.XML")
+        self.assertEqual(apres.params["volume"],
+                         self.batch.shifted(avant.params["volume"], -3.0))
+        self.assertEqual([r.sound.param("volume") for r in apres.rows],
+                         rangees)
+        # Le kit ouvert à droite est relu : l'écouter joue le nouveau volume.
+        self.assertEqual(page._kit.params["volume"], apres.params["volume"])
+        self.assertIn("1 fichier récrit", self.messages[-1])
+        (lot,) = self.batch.batches(self._lots())
+        self.assertEqual(lot.kind, "kit")
+
+    def test_annuler_le_dernier_lot_remet_tout(self):
+        from PyQt6.QtWidgets import QMessageBox
+
+        from delugeapp.ui.pages.synths import SynthsPage
+
+        page = self._page(SynthsPage)
+        originaux = {p.name: p.read_bytes()
+                     for p in (self.root / "SYNTHS").iterdir()}
+        self._lancer(page, self._decaler(-6))
+        self.assertNotEqual((self.root / "SYNTHS" / "BASSE.XML").read_bytes(),
+                            originaux["BASSE.XML"])
+        # On demande d'abord ; un « non » ne remet rien.
+        self._lancer(page, self._decaler(0, puis="undo"),
+                     reponse=QMessageBox.StandardButton.No)
+        self.assertTrue(self.vues[-1]["annuler"])
+        self.assertEqual(len(self.demandes), 1)
+        # La question dit ce qu'elle remet : des presets (le 3 décembre).
+        self.assertIn("3 presets", self.demandes[0])
+        # Entrée ne suffit pas à récrire la carte : « Non » est le bouton
+        # par défaut.
+        self.assertEqual(self.defauts, [QMessageBox.StandardButton.No])
+        self.assertNotEqual((self.root / "SYNTHS" / "BASSE.XML").read_bytes(),
+                            originaux["BASSE.XML"])
+        self._lancer(page, self._decaler(0, puis="undo"))
+        for nom, octets in originaux.items():
+            self.assertEqual((self.root / "SYNTHS" / nom).read_bytes(),
+                             octets, nom)
+        self.assertEqual(self.messages[-1], "Lot annulé : 3 fichiers remis.")
+        self.assertIsNone(self.batch.last_batch(self._lots()))
+        # Plus rien à annuler : la fenêtre le dit.
+        self._lancer(page, self._decaler(0, puis="close"))
+        self.assertFalse(self.vues[-1]["annuler"])
+
+    def test_la_sauvegarde_de_la_carte_refuse(self):
+        from delugeapp.ui.pages.synths import SynthsPage
+
+        page = self._page(SynthsPage)
+        self.sd.read_only = True
+        self.sd.read_only_reason = "La sauvegarde de la carte se lit."
+        avant = (self.root / "SYNTHS" / "BASSE.XML").read_bytes()
+        self._lancer(page, self._decaler(-6))
+        self.assertEqual(self.vues, [], "la fenêtre ne s'ouvre pas")
+        self.assertEqual(len(self.avertis), 1)
+        self.assertIn("sauvegarde", self.avertis[0])
+        self.assertEqual((self.root / "SYNTHS" / "BASSE.XML").read_bytes(),
+                         avant)
+
+    def test_un_fichier_refuse_est_nomme(self):
+        """Un fichier qui change entre l'aperçu et l'écriture est laissé,
+        et une boîte le nomme, avec la raison."""
+        from delugeapp.ui.pages.synths import SynthsPage
+
+        page = self._page(SynthsPage)
+        cible = self.root / "SYNTHS" / "BASSE.XML"
+        decaler = self._decaler(-6, puis="")
+
+        def conduire(fenetre):
+            decaler(fenetre)
+            cible.write_bytes(cible.read_bytes() + b"\n")
+            fenetre.apply_button.click()
+
+        self._lancer(page, conduire)
+        self.assertIn("2 fichiers récrits, 1 laissé", self.messages[-1])
+        (texte,) = self.avertis
+        self.assertEqual(texte, "Ces fichiers sont laissés tels quels :\n\n"
+                                "BASSE.XML : a changé depuis l'aperçu")
+
+    def test_rien_d_ecrit_ne_propose_pas_de_revenir(self):
+        """Tous les fichiers ont changé entre l'aperçu et l'écriture : rien
+        n'est écrit, aucun lot n'est gardé, et la phrase ne propose pas
+        d'annuler ce qui n'a pas eu lieu."""
+        from delugeapp.ui.pages.synths import SynthsPage
+
+        page = self._page(SynthsPage)
+        decaler = self._decaler(-6, puis="")
+
+        def conduire(fenetre):
+            decaler(fenetre)
+            for cible in (self.root / "SYNTHS").iterdir():
+                cible.write_bytes(cible.read_bytes() + b"\n")
+            fenetre.apply_button.click()
+
+        self._lancer(page, conduire)
+        self.assertEqual(self.messages[-1],
+                         "Volume par lots : 0 fichier récrit, 3 laissés.")
+        self.assertEqual(len(self.avertis), 1)
+        self.assertEqual(self.batch.batches(self._lots()), [])
+
+    @contextlib.contextmanager
+    def _arret_au_premier_fichier(self, page, travail: str):
+        """Un contexte où le travail ``batchrun.<travail>`` attend, après son
+        premier fichier, qu'on ait cliqué le bouton de sa boîte de
+        progression — ce que fait une veille, dès que ce fichier est passé.
+        Rend les libellés des boutons cliqués."""
+        import threading
+        from unittest import mock
+
+        from PyQt6.QtCore import QTimer
+        from PyQt6.QtWidgets import QProgressDialog, QPushButton
+
+        from delugeapp.ui import batchrun
+
+        passe, clique = threading.Event(), threading.Event()
+        vrai = getattr(batchrun, travail)
+
+        def lent(card, quoi, progress, should_stop):
+            def pas(payload):
+                progress(payload)
+                passe.set()
+                clique.wait(10)
+            return vrai(card, quoi, pas, should_stop)
+
+        cliques: list = []
+        tours = [0]
+
+        def annuler():
+            if not passe.is_set() or cliques:
+                return
+            boites = page.findChildren(QProgressDialog)
+            # La boîte dit d'abord où en est le travail ; sans boîte, ou si
+            # elle ne le dit pas, on n'attend pas sans fin.
+            tours[0] += 1
+            if tours[0] < 200 and not any("(" in boite.labelText()
+                                          for boite in boites):
+                return
+            boutons = [bouton for boite in boites
+                       for bouton in boite.findChildren(QPushButton)]
+            cliques.append([[boite.labelText() for boite in boites],
+                            [_libelle(bouton) for bouton in boutons]])
+            for bouton in boutons:
+                bouton.click()
+            clique.set()
+
+        veille = QTimer()
+        veille.timeout.connect(annuler)
+        veille.start(5)
+        try:
+            with mock.patch.object(batchrun, travail, lent):
+                yield cliques
+        finally:
+            veille.stop()
+            clique.set()
+
+    def test_une_erreur_en_plein_lot_est_dite(self):
+        """Une exception que le lot n'attendait pas : la boîte de
+        progression se fermait, et plus rien — ni bilan, ni fiche relue.
+        Elle est dite, avec ce qu'il reste à faire, et la fiche est relue."""
+        from unittest import mock
+
+        from delugeapp.ui import batchrun
+        from delugeapp.ui.pages.synths import SynthsPage
+
+        page = self._page(SynthsPage)
+        page.reveal_item("SYNTHS/TROIS.XML")
+        _APP.processEvents()
+        relus = []
+        vrai = page._on_selected
+        page._on_selected = lambda *a: (relus.append(1), vrai(*a))[1]
+
+        def casse(card, plan, progress, should_stop):
+            raise RuntimeError("disque arraché")
+
+        with mock.patch.object(batchrun, "_apply", casse), \
+                self.assertLogs("delugeapp.ui.tasks", level="ERROR"):
+            self._lancer_sans_garde(page, self._decaler(-6))
+        (texte,) = self.avertis
+        self.assertIn("disque arraché", texte)
+        self.assertIn("Annuler le dernier lot", texte)
+        self.assertIn("erreur", self.messages[-1])
+        self.assertTrue(relus, "la fiche de droite est relue")
+
+    def test_une_erreur_en_pleine_annulation_est_dite(self):
+        from unittest import mock
+
+        from delugeapp.ui import batchrun
+        from delugeapp.ui.pages.synths import SynthsPage
+
+        page = self._page(SynthsPage)
+        self._lancer(page, self._decaler(-6))
+
+        def casse(card, lot, progress, should_stop):
+            raise RuntimeError("carte retirée")
+
+        with mock.patch.object(batchrun, "_undo", casse), \
+                self.assertLogs("delugeapp.ui.tasks", level="ERROR"):
+            self._lancer_sans_garde(page, self._decaler(0, puis="undo"))
+        self.assertIn("carte retirée", self.avertis[-1])
+        self.assertIn("erreur", self.messages[-1])
+
+    def test_une_remise_impossible_se_dit_et_se_reessaie(self):
+        from unittest import mock
+
+        from delugeapp.ui.pages.synths import SynthsPage
+
+        page = self._page(SynthsPage)
+        page._table.sortByColumn(0, Qt.SortOrder.AscendingOrder)
+        _APP.processEvents()
+        originaux = {p.name: p.read_bytes()
+                     for p in (self.root / "SYNTHS").iterdir()}
+        self._lancer(page, self._decaler(-6))
+        vrai = self.batch._replace
+
+        def verrou(chemin, data, *reste):
+            if chemin.name == "CASSE.XML":
+                raise OSError("fichier verrouillé")
+            return vrai(chemin, data, *reste)
+
+        with mock.patch.object(self.batch, "_replace", verrou):
+            self._lancer(page, self._decaler(0, puis="undo"))
+        self.assertEqual(self.messages[-1],
+                         "Annulation incomplète : 2 fichiers remis, 1 laissé. "
+                         "[Annuler le dernier lot] réessaie.")
+        self.assertIn("CASSE.XML : remise impossible", self.avertis[-1])
+        # Le lot reste proposé, et la même commande finit le travail.
+        self._lancer(page, self._decaler(0, puis="undo"))
+        self.assertTrue(self.vues[-1]["annuler"])
+        self.assertEqual(self.messages[-1], "Lot annulé : 1 fichier remis.")
+        for nom, octets in originaux.items():
+            self.assertEqual((self.root / "SYNTHS" / nom).read_bytes(),
+                             octets, nom)
+
+    def test_le_lot_d_une_autre_carte_n_est_pas_propose(self):
+        """[Annuler le dernier lot] ne propose que le dernier lot de la
+        carte ouverte."""
+        import json
+
+        from delugeapp.ui.pages.synths import SynthsPage
+
+        page = self._page(SynthsPage)
+        self._lancer(page, self._decaler(-6))
+        (lot,) = self.batch.batches(self._lots())
+        journal = lot.folder / "journal.json"
+        contenu = json.loads(journal.read_text(encoding="utf-8"))
+        self.assertEqual(contenu["card"], str(self.root))
+        contenu["card"] = str(self.root.parent / "une-autre-carte")
+        journal.write_text(json.dumps(contenu), encoding="utf-8")
+        self._lancer(page, self._decaler(0, puis="close"))
+        self.assertFalse(self.vues[-1]["annuler"])
+
+    def test_une_ecriture_s_arrete_en_chemin_et_le_dit(self):
+        """Neuf cents presets ne s'écrivent pas en un instant : la boîte de
+        progression a son [Annuler], ce qui est déjà écrit est dit, et
+        [Annuler le dernier lot] le remet."""
+        from delugeapp.ui.pages.synths import SynthsPage
+
+        page = self._page(SynthsPage)
+        page._table.sortByColumn(0, Qt.SortOrder.AscendingOrder)
+        _APP.processEvents()
+        originaux = {p.name: p.read_bytes()
+                     for p in (self.root / "SYNTHS").iterdir()}
+        with self._arret_au_premier_fichier(page, "_apply") as cliques:
+            self._lancer(page, self._decaler(-6))
+        self.assertEqual(cliques, [[["Volume par lots… (1/3)"], ["Annuler"]]])
+        self.assertEqual(self.messages[-1],
+                         "Volume par lots arrêté : 1 fichier récrit. [Annuler "
+                         "le dernier lot] revient en arrière.")
+        apres = {p.name: p.read_bytes()
+                 for p in (self.root / "SYNTHS").iterdir()}
+        self.assertEqual([nom for nom in sorted(apres)
+                          if apres[nom] != originaux[nom]], ["BASSE.XML"])
+        (lot,) = self.batch.batches(self._lots())
+        self.assertEqual([f["rel"] for f in lot.files], ["SYNTHS/BASSE.XML"])
+        self._lancer(page, self._decaler(0, puis="undo"))
+        self.assertEqual(self.messages[-1], "Lot annulé : 1 fichier remis.")
+        self.assertEqual((self.root / "SYNTHS" / "BASSE.XML").read_bytes(),
+                         originaux["BASSE.XML"])
+
+    def test_une_annulation_s_arrete_en_chemin_et_se_reprend(self):
+        from delugeapp.ui.pages.synths import SynthsPage
+
+        page = self._page(SynthsPage)
+        page._table.sortByColumn(0, Qt.SortOrder.AscendingOrder)
+        _APP.processEvents()
+        originaux = {p.name: p.read_bytes()
+                     for p in (self.root / "SYNTHS").iterdir()}
+        self._lancer(page, self._decaler(-6))
+        with self._arret_au_premier_fichier(page, "_undo") as cliques:
+            self._lancer(page, self._decaler(0, puis="undo"))
+        self.assertEqual(cliques,
+                         [[["Annulation du lot… (1/3)"], ["Annuler"]]])
+        self.assertEqual(self.messages[-1],
+                         "Annulation arrêtée : 1 fichier remis. [Annuler le "
+                         "dernier lot] remet le reste.")
+        apres = {p.name: p.read_bytes()
+                 for p in (self.root / "SYNTHS").iterdir()}
+        self.assertEqual([nom for nom in sorted(apres)
+                          if apres[nom] == originaux[nom]], ["BASSE.XML"])
+        # Le lot reste à annuler : le reprendre remet le reste.
+        self._lancer(page, self._decaler(0, puis="undo"))
+        self.assertTrue(self.vues[-1]["annuler"])
+        self.assertEqual(self.messages[-1], "Lot annulé : 2 fichiers remis.")
+        for nom, octets in originaux.items():
+            self.assertEqual((self.root / "SYNTHS" / nom).read_bytes(),
+                             octets, nom)
+        self.assertEqual(self.avertis, [])
+
+    def test_beaucoup_de_fichiers_laisses_ne_font_pas_une_boite_sans_fin(
+            self):
+        from delugeapp.ui.pages.synths import SynthsPage
+
+        cibles = []
+        for rang in range(15):
+            preset = SynthPreset.new("P%02d" % rang)
+            cibles.append(self.root / "SYNTHS" / ("P%02d.XML" % rang))
+            preset.save(cibles[-1], backup=False)
+        scan.scan_card(self.sd, self.lib, compute_hash=True)
+        page = self._page(SynthsPage)
+        self.assertEqual(page._proxy.rowCount(), 18)
+        # Les fichiers laissés sont nommés dans l'ordre de la liste.
+        page._table.sortByColumn(0, Qt.SortOrder.AscendingOrder)
+        _APP.processEvents()
+        decaler = self._decaler(-6, puis="")
+
+        def conduire(fenetre):
+            decaler(fenetre)
+            for cible in cibles:
+                cible.write_bytes(cible.read_bytes() + b"\n")
+            fenetre.apply_button.click()
+
+        self._lancer(page, conduire)
+        self.assertIn("3 fichiers récrits, 15 laissés", self.messages[-1])
+        (texte,) = self.avertis
+        self.assertTrue(texte.startswith(
+            "Ces fichiers sont laissés tels quels :\n\nP00.XML : "), texte[:80])
+        self.assertIn("P11.XML", texte)
+        self.assertNotIn("P12.XML", texte)
+        self.assertTrue(texte.endswith("\n… et 3 autres."), texte[-40:])
+
+    def test_la_categorie_borne_le_lot(self):
+        from delugeapp.ui.pages.synths import SynthsPage
+
+        page = self._page(SynthsPage)
+        self.assertGreater(page._category.count(), 1,
+                           "les presets d'essai ont une catégorie")
+        page._category.setCurrentIndex(1)
+        page._category.activated.emit(1)
+        _APP.processEvents()
+        nom = page._category.currentData()
+        combien = page._proxy.rowCount()
+        self.assertGreater(combien, 0)
+        self._lancer(page, self._decaler(-6, puis="close"))
+        (vue,) = self.vues
+        (portee,) = vue["portees"]
+        self.assertTrue(portee.endswith("— catégorie %s" % nom), portee)
+        self.assertEqual(len(vue["lignes"]), combien)
+        # Avec une recherche en plus : les deux sont dites.
+        from PyQt6.QtTest import QTest
+
+        premier = page._proxy.index(0, 0).data()
+        QTest.keyClicks(page._search, premier)
+        QTest.keyClick(page._search, Qt.Key.Key_Return)
+        _APP.processEvents()
+        self._lancer(page, self._decaler(-6, puis="close"))
+        (portee,) = self.vues[-1]["portees"]
+        self.assertTrue(portee.endswith(
+            "— recherche « %s », catégorie %s" % (premier, nom)), portee)

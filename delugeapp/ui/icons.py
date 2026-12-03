@@ -44,7 +44,7 @@ ICON_NAMES = (
     "chevron-left", "plus",
     "minus", "filter", "grid", "list", "info", "backup", "midi", "atelier",
     "home", "memo", "loop", "undo", "redo", "mute", "solo", "hub",
-    "deluge", "menu", "help",
+    "deluge", "menu", "help", "expand", "levels",
 )
 
 
@@ -376,6 +376,26 @@ def _draw_minus(p: QPainter, c: QColor) -> None:
     p.drawLine(QPointF(24, 50), QPointF(76, 50))
 
 
+def _draw_expand(p: QPainter, c: QColor) -> None:
+    """Deux coins qui s'écartent : ouvrir en grand."""
+    _pen(p, c, 9.0)
+    p.drawPolyline(_poly([(54, 20), (80, 20), (80, 46)]))
+    p.drawPolyline(_poly([(46, 80), (20, 80), (20, 54)]))
+    p.drawLine(QPointF(80, 20), QPointF(58, 42))
+    p.drawLine(QPointF(20, 80), QPointF(42, 58))
+
+
+def _draw_levels(p: QPainter, c: QColor) -> None:
+    """Trois curseurs à des hauteurs différentes : régler des volumes."""
+    curseurs = ((24, 62), (50, 34), (76, 50))
+    _pen(p, c, 7.0)
+    for x, _y in curseurs:
+        p.drawLine(QPointF(x, 16), QPointF(x, 84))
+    _fill(p, c)
+    for x, y in curseurs:
+        _rounded(p, x - 11, y - 8, 22, 16, 5.0)
+
+
 def _draw_filter(p: QPainter, c: QColor) -> None:
     """Entonnoir : filtrer une liste."""
     _pen(p, c, 8.0)
@@ -554,6 +574,8 @@ def _draw_hub(p: QPainter, c: QColor) -> None:
 #: Table des fonctions de dessin, par nom d'icône.
 _DRAW = {
     "hub": _draw_hub,
+    "expand": _draw_expand,
+    "levels": _draw_levels,
     "deluge": _draw_deluge,
     "menu": _draw_menu,
     "help": _draw_help,

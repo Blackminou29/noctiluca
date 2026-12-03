@@ -433,8 +433,8 @@ class TestLesMessagesComptes(LangueCase):
         "Les %d pistes jouent toutes au milieu : elles se masquent les unes "
         "les autres. Écarter celles qui ne portent ni le grave ni le chant "
         "ouvre le mélange.",
-        "%d pistes envoient plus de 60 %% à la réverbération : son retour "
-        "dépasse le son direct",
+        "%d pistes envoient plus de %d à la réverbération du Deluge : son "
+        "retour couvre le son direct",
         "%d pistes envoient beaucoup à la réverbération : les attaques se "
         "noient, et le mélange recule.",
         "La dernière sauvegarde date de %d jours.",

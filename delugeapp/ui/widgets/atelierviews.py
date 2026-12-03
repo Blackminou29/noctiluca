@@ -13,12 +13,15 @@ Tout est tracé au :class:`QPainter`, dans un seul widget chacun.
 
 from __future__ import annotations
 
+import contextlib
 import logging
+import math
 
-from PyQt6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, pyqtSignal
+from PyQt6.QtCore import (QEvent, QPointF, QRectF, QSize, Qt, QTimer,
+                          pyqtSignal)
 from PyQt6.QtGui import (QColor, QFont, QFontMetricsF, QPainter,
                          QPainterPath, QPen)
-from PyQt6.QtWidgets import QSizePolicy, QToolTip, QWidget
+from PyQt6.QtWidgets import QScrollBar, QSizePolicy, QToolTip, QWidget
 
 from ...i18n import N_, plural, tr
 from .. import art
@@ -40,6 +43,26 @@ PART_COLORS = {
 
 def part_color(part: str) -> str:
     return PART_COLORS.get(str(part or ""), GOLD)
+
+
+def fit_font(font: QFont, text: str, width: float, measure=None) -> QFont:
+    """``font``, telle que ``text`` tienne dans ``width`` pixels : son
+    espacement s'en va d'abord, puis sa taille descend par demi-points —
+    jamais sous cinq points et demi. « FORCE » tenait dans la colonne du
+    clavier ; « VELOCITY », en anglais, y perdait sa première lettre.
+
+    ``measure(police, texte)`` rend la largeur du texte ; à défaut, celle
+    que donne Qt."""
+    if measure is None:
+        def measure(police, texte):
+            return QFontMetricsF(police).horizontalAdvance(texte)
+    fitted = QFont(font)
+    if measure(fitted, text) <= width:
+        return fitted
+    fitted.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 0.0)
+    while measure(fitted, text) > width and fitted.pointSizeF() > 5.5:
+        fitted.setPointSizeF(max(5.5, fitted.pointSizeF() - 0.5))
+    return fitted
 
 
 def _condition_shade(shade: str, item) -> str:
@@ -141,6 +164,14 @@ class ClipView(QWidget):
     longueur parcourue (:attr:`noteDrawn`). Un clic droit sur un coup ou une
     note en change la force (:attr:`hitAccented`, :attr:`noteAccented`).
 
+    Une note se **tire** aussi (28 novembre 2026) : tenue par son corps,
+    elle se déplace (:attr:`noteMoved`) ; par son bord droit, elle se
+    rallonge (:attr:`noteResized`) ; une barre de la bande des forces
+    règle la force exacte (:attr:`noteForced`). Lâchée dans la case où on
+    l'a prise, sans en être sortie, elle se retire comme avant. Une touche
+    du clavier, le nom d'une rangée de batterie s'annoncent
+    (:attr:`keyPressed`, :attr:`rowPressed`) : la page fait entendre le son.
+
     Au-dessus de la grille, les numéros de mesure ; pendant l'écoute, la
     page y promène la tête de lecture (:meth:`set_playhead`).
     """
@@ -155,7 +186,32 @@ class ClipView(QWidget):
     hitAccented = pyqtSignal(str, int)
     #: Un clic droit sur une case d'un synthé : (note MIDI, pas).
     noteAccented = pyqtSignal(int, int)
+    #: Une note déplacée : (sa hauteur, la case où elle part, sa hauteur
+    #: d'arrivée, la case où elle doit partir — qui peut sortir du clip : la
+    #: page l'y ramène).
+    noteMoved = pyqtSignal(int, int, int, int)
+    #: Une note rallongée ou raccourcie par son bord droit : (sa hauteur, la
+    #: case où elle part, sa durée en pas).
+    noteResized = pyqtSignal(int, int, int)
+    #: Une barre de force tirée : (hauteur de la note, la case où elle part,
+    #: force de 1 à 100).
+    noteForced = pyqtSignal(int, int, int)
+    #: Un appui sur une touche du clavier : la note MIDI.
+    keyPressed = pyqtSignal(int)
+    #: Un appui sur le nom d'une rangée de batterie.
+    rowPressed = pyqtSignal(str)
+    #: La case que survole la souris — ``(hauteur ou rangée, pas)`` —, ou
+    #: ``None`` quand elle en sort.
+    cellHovered = pyqtSignal(object)
 
+    #: Le bord droit d'une note, par où on la rallonge : ses derniers pixels
+    #: — si elle est assez large pour avoir un corps à côté.
+    EDGE = 6.0
+    EDGE_MIN = 12.0
+    #: Tant que la souris n'a pas parcouru tant de pixels depuis l'appui,
+    #: c'est un clic : au bord d'une case, deux pixels de tremblement
+    #: suffisaient à en changer, et la note cliquée partait d'un pas.
+    DRAG_MIN = 4.0
     #: Hauteurs montrées au moins, pour un clip de synthé qu'on dessine.
     EDIT_SPAN = 24
     #: Hauteur de la bande des numéros de mesure, au-dessus de la grille.
@@ -166,8 +222,21 @@ class ClipView(QWidget):
     FORCE_H = 30.0
     #: Les touches noires d'une octave.
     _NOIRES = frozenset((1, 3, 6, 8, 10))
+    #: Le mode défilant (l'éditeur de clip) : la taille d'une hauteur, d'une
+    #: rangée de batterie, et jusqu'où elles se grossissent ; le pas, au
+    #: plus ; l'épaisseur des barres de défilement, et leur marge.
+    ROW_PX, ROW_PX_RANGE = 18.0, (10.0, 36.0)
+    DRUM_PX, DRUM_PX_RANGE = 34.0, (20.0, 60.0)
+    STEP_PX_MAX = 64.0
+    BAR, BAR_GAP = 10.0, 4.0
+    #: Un cran de molette : trois rangées, quatre pas ; un cran de
+    #: grossissement.
+    WHEEL_ROWS, WHEEL_STEPS, ZOOM = 3, 4, 1.15
+    #: Tirer à moins de tant de pixels d'un bord fait défiler.
+    EDGE_SCROLL = 18.0
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, parent: QWidget | None = None,
+                 scrollable: bool = False) -> None:
         super().__init__(parent)
         self._events: list = []
         self._pattern = None
@@ -178,6 +247,17 @@ class ClipView(QWidget):
         self._hover: tuple[str, int] | None = None
         #: La note qu'on est en train de tirer : (hauteur, départ, bout).
         self._drag: tuple[int, int, int] | None = None
+        #: La note qu'on tient : ``[note, case et hauteur où on l'a prise,
+        #: case et hauteur où est la souris, sortie de sa case ?]``.
+        self._held: list | None = None
+        #: La note qu'on rallonge : ``[note, sa dernière case, la case où
+        #: est la souris, sortie de sa case ?]``.
+        self._stretch: list | None = None
+        #: La barre de force qu'on tire : ``[rang de la note, force]``.
+        self._forced: list | None = None
+        #: Où l'on a appuyé, tant que le geste n'a pas commencé
+        #: (:attr:`DRAG_MIN`) ; ``None`` dès qu'il suit la souris.
+        self._press_pos: QPointF | None = None
         self._empty = (tr("Aucun clip choisi"),
                        tr("Choisissez une piste et un de ses clips"))
         self._playhead: float | None = None
@@ -199,6 +279,31 @@ class ClipView(QWidget):
         #: mot pour le dire.
         self._marks: list[tuple] = []
         self._mark_text = ""
+        #: Le mode défilant (``scrollable``) : sans lui, la vue loge tout
+        #: dans sa taille — le rouleau de l'atelier. Avec lui — l'éditeur de
+        #: clip — : la taille voulue d'une hauteur et d'une rangée de
+        #: batterie, celle d'un pas (``None`` : le temps tient dans la
+        #: largeur), le défilement, et « ses notes au milieu » tant qu'on
+        #: n'a pas défilé soi-même.
+        self._scrollable = bool(scrollable)
+        self._row_px, self._drum_px = self.ROW_PX, self.DRUM_PX
+        self._step_px: float | None = None
+        self._sx = self._sy = 0.0
+        self._center_pending = self._scrollable
+        self._vbar: QScrollBar | None = None
+        self._hbar: QScrollBar | None = None
+        #: La souris, pendant un geste : près d'un bord, la vue défile.
+        self._last_pos: QPointF | None = None
+        self._edge_timer: QTimer | None = None
+        if self._scrollable:
+            self._vbar = QScrollBar(Qt.Orientation.Vertical, self)
+            self._hbar = QScrollBar(Qt.Orientation.Horizontal, self)
+            for barre in (self._vbar, self._hbar):
+                barre.setCursor(Qt.CursorShape.ArrowCursor)
+                barre.valueChanged.connect(self._bars_moved)
+            self._edge_timer = QTimer(self)
+            self._edge_timer.setInterval(40)
+            self._edge_timer.timeout.connect(self._edge_scroll)
         self.setMinimumHeight(150)
         self.setMouseTracking(True)
         self.setSizePolicy(QSizePolicy.Policy.Expanding,
@@ -206,6 +311,250 @@ class ClipView(QWidget):
 
     def sizeHint(self) -> QSize:  # noqa: N802 - API Qt
         return QSize(640, 220)
+
+    # -- le mode défilant ----------------------------------------------------- #
+
+    def is_scrollable(self) -> bool:
+        """Le mode défilant, choisi à la construction : chaque hauteur a
+        sa taille, tout le clavier est là, deux barres et la molette le
+        parcourent."""
+        return self._scrollable
+
+    def scroll_bars(self) -> tuple:
+        """``(verticale, horizontale)`` — ``(None, None)`` sans le mode
+        défilant."""
+        return self._vbar, self._hbar
+
+    def view_rect(self) -> QRectF:
+        """La grille telle qu'on la voit : ce qui en dépasse est rogné."""
+        return self._view_grid()
+
+    def row_px(self) -> float:
+        """La hauteur d'une rangée, telle qu'elle est tracée."""
+        return self._metrics()[2]
+
+    def step_px(self) -> float:
+        """La largeur d'un pas, telle qu'elle est tracée."""
+        return self._metrics()[1]
+
+    def set_row_px(self, px: float) -> None:
+        """La taille voulue d'une hauteur — d'une rangée, pour une batterie —,
+        bornée. Elle ne se voit qu'en mode défilant."""
+        if self._pattern is not None:
+            low, high = self.DRUM_PX_RANGE
+            self._drum_px = min(max(float(px), low), high)
+        else:
+            low, high = self.ROW_PX_RANGE
+            self._row_px = min(max(float(px), low), high)
+        self._scrolled()
+
+    def set_step_px(self, px: float | None) -> None:
+        """La taille voulue d'un pas ; ``None`` — ou moins que ce qu'il faut
+        pour remplir la largeur : le temps tient dans la vue."""
+        self._step_px = None if px is None \
+            else min(max(float(px), 1.0), self.STEP_PX_MAX)
+        self._scrolled()
+
+    def scroll_offset(self) -> tuple[float, float]:
+        """Le défilement : ``(dans le temps, en hauteur)`` — zéro en haut à
+        gauche, là où est la note la plus aiguë, au premier pas."""
+        if not self._scrollable:
+            return 0.0, 0.0
+        view, _cell_w, _row_h, width, height = self._metrics()
+        return (min(max(self._sx, 0.0), max(0.0, width - view.width())),
+                min(max(self._sy, 0.0), max(0.0, height - view.height())))
+
+    def scroll_to(self, x: float, y: float) -> None:
+        """Défile jusque-là, dans les bornes du contenu. Qui défile
+        lui-même garde sa place : les notes ne reviennent plus d'elles-mêmes
+        au milieu."""
+        self._sx, self._sy = float(x), float(y)
+        self._center_pending = False
+        self._scrolled()
+
+    def _scrolled(self) -> None:
+        """Le défilement ou le grossissement a changé : les bornes tiennent,
+        les barres suivent, la vue se retrace."""
+        self._sx, self._sy = self.scroll_offset()
+        self._sync_bars()
+        self.update()
+
+    def fit(self) -> None:
+        """[Tout voir] : le temps tient dans la largeur, les notes du clip
+        reviennent au milieu — et y restent si la fenêtre change de
+        taille."""
+        self._step_px = None
+        self._sx = 0.0
+        self._center_pending = True
+        self._center()
+        self._scrolled()
+
+    def visible_notes(self) -> tuple[int, int]:
+        """Les hauteurs dont la rangée est en vue, entière ou en partie :
+        ``(la plus grave, la plus aiguë)``."""
+        low, high = self.note_range()
+        if self._pattern is not None:
+            return low, high
+        view, _cell_w, row_h, _w, height = self._metrics()
+        if row_h <= 0:
+            return low, high
+        sy = self.scroll_offset()[1]
+        top = high - int(sy // row_h)
+        bottom = high - int(math.ceil((sy + view.height()) / row_h)) + 1
+        return max(low, bottom), min(high, top)
+
+    def visible_steps(self) -> tuple[int, int]:
+        """Les pas en vue, entiers ou en partie : ``(le premier, le
+        dernier)``."""
+        view, cell_w, _row_h, _w, _h = self._metrics()
+        if cell_w <= 0:
+            return 0, self._steps - 1
+        sx = self.scroll_offset()[0]
+        return (max(0, int(sx // cell_w)),
+                min(self._steps - 1,
+                    int(math.ceil((sx + view.width()) / cell_w)) - 1))
+
+    def _center(self) -> None:
+        """Met au milieu de la vue les notes du clip — le do 3 d'un clip
+        vide ; pour une batterie, ses premières rangées, en bas."""
+        view, _cell_w, row_h, _width, height = self._metrics()
+        if self._pattern is not None:
+            self._sy = max(0.0, height - view.height())
+            return
+        notes = [int(e.note) for e in self._events]
+        milieu = (min(notes) + max(notes)) / 2.0 if notes else 60.0
+        high = self.note_range()[1]
+        self._sy = (high - milieu + 0.5) * row_h - view.height() / 2.0
+
+    def _apply_center(self) -> None:
+        """Remet les notes au milieu, tant qu'on n'a pas défilé soi-même :
+        à l'ouverture, la vue prend sa taille en plusieurs fois."""
+        if self._scrollable and self._center_pending:
+            self._center()
+
+    def _sync_bars(self) -> None:
+        """Pose les deux barres à côté de la grille, à l'image du
+        défilement ; une barre sans course s'efface."""
+        if self._vbar is None:
+            return                      # une vue qui ne défile pas
+        view, cell_w, row_h, width, height = self._metrics()
+        sx, sy = self.scroll_offset()
+        epaisseur = int(self.BAR)
+        for barre, course, page, pas, valeur, geometrie in (
+                (self._vbar, height - view.height(), view.height(), row_h,
+                 sy, (int(view.right() + self.BAR_GAP), int(view.top()),
+                      epaisseur, int(view.height()))),
+                (self._hbar, width - view.width(), view.width(), cell_w,
+                 sx, (int(view.left()), int(self._area().bottom()
+                                            + self.BAR_GAP),
+                      int(view.width()), epaisseur))):
+            barre.blockSignals(True)
+            barre.setRange(0, max(0, int(math.ceil(course))))
+            barre.setPageStep(max(1, int(page)))
+            barre.setSingleStep(max(1, int(pas)))
+            barre.setValue(int(round(valeur)))
+            barre.blockSignals(False)
+            barre.setGeometry(*geometrie)
+            barre.setVisible(course > 0.5)
+
+    def _bars_moved(self) -> None:
+        """Une barre a bougé sous la souris : la vue la suit."""
+        self._sx, self._sy = float(self._hbar.value()), \
+            float(self._vbar.value())
+        self._center_pending = False
+        self._sx, self._sy = self.scroll_offset()
+        self.update()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 - API Qt
+        super().resizeEvent(event)
+        if self._scrollable:
+            self._apply_center()
+            self._scrolled()
+
+    def wheelEvent(self, event) -> None:  # noqa: N802 - API Qt
+        """La molette défile en hauteur ; avec Maj, dans le temps ; avec
+        Ctrl elle grossit les hauteurs, avec Ctrl et Maj le temps — autour
+        de la souris. Hors du mode défilant, elle passe son chemin : c'est
+        la page qui défile."""
+        if not self._scrollable or self._clip_id is None:
+            event.ignore()
+            return
+        crans = event.angleDelta().y() / 120.0
+        de_cote = event.angleDelta().x() / 120.0
+        touches = event.modifiers()
+        ctrl = bool(touches & Qt.KeyboardModifier.ControlModifier)
+        maj = bool(touches & Qt.KeyboardModifier.ShiftModifier)
+        x, y = event.position().x(), event.position().y()
+        view, cell_w, row_h, _w, _h = self._metrics()
+        sx, sy = self.scroll_offset()
+        if de_cote and not crans:
+            # Une molette qui penche, un pavé tactile : dans le temps.
+            self.scroll_to(sx - de_cote * self.WHEEL_STEPS * cell_w, sy)
+        elif ctrl and maj:
+            self._zoom_time(self.ZOOM ** crans, x)
+        elif ctrl:
+            self._zoom_rows(self.ZOOM ** crans, y)
+        elif maj:
+            self.scroll_to(sx - crans * self.WHEEL_STEPS * cell_w, sy)
+        else:
+            self.scroll_to(sx, sy - crans * self.WHEEL_ROWS * row_h)
+        event.accept()
+
+    def zoom_rows(self, factor: float) -> None:
+        """Grossit ou réduit les hauteurs, autour du milieu de la vue."""
+        self._zoom_rows(factor, self._view_grid().center().y())
+
+    def zoom_time(self, factor: float) -> None:
+        """Grossit ou réduit le temps, autour du milieu de la vue."""
+        self._zoom_time(factor, self._view_grid().center().x())
+
+    def _zoom_rows(self, factor: float, y: float) -> None:
+        """Grossit les hauteurs : ce qui est à l'ordonnée ``y`` y reste."""
+        view, _cell_w, row_h, _w, _h = self._metrics()
+        place = (self.scroll_offset()[1] + y - view.top()) / max(row_h, 1e-9)
+        self.set_row_px(row_h * float(factor))
+        self._sy = place * self._metrics()[2] - (y - view.top())
+        self._center_pending = False
+        self._scrolled()
+
+    def _zoom_time(self, factor: float, x: float) -> None:
+        """Grossit le temps : ce qui est à l'abscisse ``x`` y reste."""
+        view, cell_w, _row_h, _w, _h = self._metrics()
+        place = (self.scroll_offset()[0] + x - view.left()) / max(cell_w, 1e-9)
+        # En deçà de ce qui remplit la largeur, le temps tient dans la vue :
+        # un pas ne se trace jamais plus étroit (_metrics).
+        self._step_px = min(cell_w * float(factor), self.STEP_PX_MAX)
+        self._sx = place * self._metrics()[1] - (x - view.left())
+        self._scrolled()
+
+    def _edge_scroll(self) -> None:
+        """Pendant qu'on tire une note : la souris près d'un bord de la
+        grille fait défiler, et le geste suit."""
+        pos = self._last_pos
+        if pos is None or not (self._held or self._stretch or self._drag):
+            # Le geste est fini — lâché, ou le clip réaffiché sous la main :
+            # il n'y a plus rien à faire suivre.
+            self._edge_timer.stop()
+            return
+        if self._press_pos is not None:
+            return                      # tenue sans bouger : rien ne défile
+        view, cell_w, row_h, _w, _h = self._metrics()
+        dx = dy = 0.0
+        if pos.x() < view.left() + self.EDGE_SCROLL:
+            dx = -cell_w
+        elif pos.x() > view.right() - self.EDGE_SCROLL:
+            dx = cell_w
+        if not self._stretch and not self._drag:
+            if pos.y() < view.top() + self.EDGE_SCROLL:
+                dy = -row_h
+            elif pos.y() > view.bottom() - self.EDGE_SCROLL:
+                dy = row_h
+        if not dx and not dy:
+            return
+        avant = self.scroll_offset()
+        self.scroll_to(avant[0] + dx, avant[1] + dy)
+        if self.scroll_offset() != avant:
+            self._gesture_to(pos.x(), pos.y())
 
     def set_empty_text(self, title: str, detail: str = "") -> None:
         self._empty = (title, detail)
@@ -221,6 +570,7 @@ class ClipView(QWidget):
         self._editable = bool(editable) and clip is not None
         self._hover = None
         self._drag = None
+        self._held = self._stretch = self._forced = None
         meme = clip is not None and id(clip) == self._clip_id
         self._clip_id = id(clip) if clip is not None else None
         self._automation = dict(getattr(clip, "automation", None) or {}) \
@@ -243,6 +593,14 @@ class ClipView(QWidget):
                     self._note_range if meme and self._editable else None)
         self.setCursor(Qt.CursorShape.PointingHandCursor if self._editable
                        else Qt.CursorShape.ArrowCursor)
+        if self._scrollable:
+            if not meme:
+                # Un autre clip : ses notes viennent au milieu, et y
+                # restent tant qu'on ne défile pas soi-même.
+                self._sx = 0.0
+                self._center_pending = True
+                self._center()
+            self._scrolled()
         self.update()
 
     def is_editable(self) -> bool:
@@ -266,15 +624,63 @@ class ClipView(QWidget):
             low, high = min(low, kept[0]), max(high, kept[1])
         return low, high
 
-    def _note_geometry(self) -> tuple[QRectF, QRectF, float, float, int]:
-        """``(zone, grille, largeur d'un pas, hauteur d'une note, plus basse
-        note)`` d'un clip de synthé."""
+    def _area(self) -> QRectF:
+        """La zone utile : la vue moins sa marge — et, en mode défilant,
+        moins la place des deux barres, à droite et en bas."""
         area = QRectF(self.rect()).adjusted(11, 11, -11, -11)
-        low, high = self.note_range()
-        grid = area.adjusted(self._keys_width(area), self.HEAD, 0,
+        if self._scrollable:
+            gouttiere = self.BAR + self.BAR_GAP
+            area.adjust(0, 0, -gouttiere, -gouttiere)
+        return area
+
+    def _view_grid(self) -> QRectF:
+        """La grille **telle qu'on la voit** : à droite du clavier (ou des
+        noms des rangées), sous les numéros de mesure, au-dessus de la
+        bande des forces."""
+        area = self._area()
+        if self._pattern is not None:
+            return area.adjusted(min(86.0, area.width() * 0.16), self.HEAD,
+                                 0, 0)
+        return area.adjusted(self._keys_width(area), self.HEAD, 0,
                              -self._force_height(area))
-        return (area, grid, grid.width() / float(self._steps),
-                grid.height() / float(high - low + 1), low)
+
+    def _metrics(self) -> tuple[QRectF, float, float, float, float]:
+        """``(grille vue, largeur d'un pas, hauteur d'une rangée, largeur et
+        hauteur de tout le contenu)``. Sans le mode défilant, le contenu
+        est la vue. Avec lui, un pas et une rangée ont au moins la taille
+        voulue — et remplissent la vue quand il y en a peu."""
+        view = self._view_grid()
+        if self._pattern is not None:
+            rows = max(1, len(self._rows))
+        else:
+            low, high = self.note_range()
+            rows = high - low + 1
+        cell_w = view.width() / float(self._steps)
+        row_h = view.height() / float(rows)
+        if self._scrollable:
+            if self._step_px is not None:
+                cell_w = max(cell_w, self._step_px)
+            row_h = max(row_h, self._drum_px if self._pattern is not None
+                        else self._row_px)
+        return view, cell_w, row_h, cell_w * self._steps, row_h * rows
+
+    def _virtual_grid(self) -> tuple[QRectF, float, float]:
+        """``(grille entière, largeur d'un pas, hauteur d'une rangée)`` : la
+        grille de **tout** le contenu, décalée du défilement — plus grande
+        que la vue en mode défilant, la vue elle-même sinon. Toutes les
+        places se calculent sur elle ; le tracé est rogné à la vue."""
+        view, cell_w, row_h, width, height = self._metrics()
+        if not self._scrollable:
+            return view, cell_w, row_h
+        sx, sy = self.scroll_offset()
+        return (QRectF(view.left() - sx, view.top() - sy, width, height),
+                cell_w, row_h)
+
+    def _note_geometry(self) -> tuple[QRectF, QRectF, float, float, int]:
+        """``(zone, grille entière, largeur d'un pas, hauteur d'une note,
+        plus basse note)`` d'un clip de synthé (:meth:`_virtual_grid`)."""
+        grid, cell_w, row_h = self._virtual_grid()
+        return self._area(), grid, cell_w, row_h, self.note_range()[0]
 
     def _keys_width(self, area: QRectF) -> float:
         """La largeur du clavier, à gauche de la grille."""
@@ -288,7 +694,9 @@ class ClipView(QWidget):
 
     def note_range(self) -> tuple[int, int]:
         """Les hauteurs que montre le rouleau : ``(la plus grave, la plus
-        aiguë)``."""
+        aiguë)`` — tout le clavier en mode défilant."""
+        if self._scrollable:
+            return 0, 127
         return self._note_range or self._span_for(None)
 
     def key_rect(self, note: int) -> QRectF:
@@ -302,7 +710,7 @@ class ClipView(QWidget):
         area, grid, _cell_w, row_h, _low = self._note_geometry()
         return QRectF(area.left(),
                       grid.bottom() - (int(note) - low + 1) * row_h,
-                      grid.left() - area.left() - 4.0, row_h)
+                      self._view_grid().left() - area.left() - 4.0, row_h)
 
     # -- le ton, le fantôme, les marques ------------------------------------ #
 
@@ -433,23 +841,195 @@ class ClipView(QWidget):
         area, grid, cell_w, _row_h, _low = self._note_geometry()
         if self._force_height(area) <= 0:
             return []
-        bas = area.bottom()
-        course = bas - (grid.bottom() + 8.0)
+        bas, course = self._force_course()
         large = max(2.0, min(5.0, cell_w - 2.0))
         rects = []
-        for event in self._events:
+        tiree = self._forced
+        for index, event in enumerate(self._events):
             force = max(0, min(100, int(event.velocity)))
+            if tiree is not None and tiree[0] == index:
+                force = tiree[1]            # la barre qu'on tire : en direct
             haut = max(2.0, course * force / 100.0)
             rects.append(QRectF(grid.left() + float(event.start) * cell_w + 1,
                                 bas - haut, large, haut))
         return rects
+
+    def _force_course(self) -> tuple[float, float]:
+        """``(bas, course)`` de la bande des forces : l'ordonnée d'une force
+        nulle, et la hauteur d'une force de 100."""
+        bas = self._area().bottom()
+        return bas, bas - (self._view_grid().bottom() + 8.0)
+
+    def force_point(self, index: int, force: int) -> QPointF:
+        """Où lâcher la barre de la note de rang ``index`` pour lui donner
+        la force ``force`` — pour viser un geste."""
+        barre = self.force_rects()[int(index)]
+        bas, course = self._force_course()
+        return QPointF(barre.center().x(), bas - course * int(force) / 100.0)
+
+    def _force_from_y(self, y: float) -> int:
+        """La force que dit une ordonnée de la bande, de 1 à 100."""
+        bas, course = self._force_course()
+        if course <= 0:
+            return 1
+        return max(1, min(100, int(round((bas - y) / course * 100.0))))
+
+    def _force_at(self, x: float, y: float) -> int | None:
+        """Le rang de la note dont la barre de force est sous un point — à
+        six pixels près : une barre fait deux à cinq pixels de large. De
+        deux barres au même endroit (un accord), celle dont le sommet est
+        le plus près de la souris."""
+        barres = self.force_rects()
+        if not barres:
+            return None
+        view = self._view_grid()
+        if not view.bottom() + 4.0 <= y <= self._area().bottom() + 1.0 \
+                or not view.left() <= x <= view.right():
+            return None
+        proches = [(abs(barre.top() - y), index)
+                   for index, barre in enumerate(barres)
+                   if barre.left() - 6.0 <= x <= barre.right() + 6.0]
+        return min(proches)[1] if proches else None
+
+    def forcing(self) -> tuple[int, int] | None:
+        """La barre de force qu'on tire : (rang de la note, force)."""
+        return tuple(self._forced) if self._forced is not None else None
+
+    # -- les notes sous la souris ------------------------------------------- #
+
+    def _event_rect(self, event) -> QRectF:
+        """Le pad d'une note, tel qu'il est tracé."""
+        _area, grid, cell_w, row_h, low = self._note_geometry()
+        top = grid.bottom() - (int(event.note) - low + 1) * row_h
+        return QRectF(grid.left() + float(event.start) * cell_w + 1, top + 1,
+                      max(3.0, float(event.length) * cell_w - 2),
+                      max(3.0, row_h - 2))
+
+    def _event_at(self, x: float, y: float):
+        """La note dont le pad est sous un point — la dernière tracée
+        d'abord. Un pixel de marge : on vise un pad, pas son liseré."""
+        if self._pattern is not None or self._clip_id is None:
+            return None
+        if not self._view_grid().adjusted(-1, -1, 1, 1).contains(
+                QPointF(x, y)):
+            return None
+        low, high = self.note_range()
+        for event in reversed(self._events):
+            if not low <= int(event.note) <= high:
+                continue
+            rect = self._event_rect(event)
+            if rect.left() - 1 <= x <= rect.right() + 1 \
+                    and rect.top() - 1 <= y <= rect.bottom() + 1:
+                return event
+        return None
+
+    def _event_in_cell(self, note: int, step: int):
+        """La note de hauteur ``note`` présente dans la case ``step`` :
+        celle qui y part, sinon celle qui y sonne encore — la règle de
+        :func:`atelier.move_note`."""
+        step = int(step)
+        found = [e for e in self._events if int(e.note) == int(note)
+                 and float(e.start) < step + 1
+                 and float(e.start) + float(e.length) > step]
+        if not found:
+            return None
+        starting = [e for e in found if float(e.start) >= step]
+        return min(starting or found, key=lambda e: float(e.start))
+
+    def note_rect(self, note: int, step: int) -> QRectF:
+        """Le pad de la note de hauteur ``note`` présente dans la case
+        ``step`` — vide s'il n'y en a pas, ou pour une batterie."""
+        if self._pattern is not None or self._clip_id is None:
+            return QRectF()
+        event = self._event_in_cell(note, step)
+        return self._event_rect(event) if event is not None else QRectF()
+
+    def edge_point(self, note: int, step: int) -> QPointF:
+        """Un point du bord droit de cette note — pour viser le geste qui
+        la rallonge."""
+        rect = self.note_rect(note, step)
+        return QPointF(rect.right() - 1.5, rect.center().y())
+
+    def _on_edge(self, event, x: float) -> bool:
+        """``x`` est-il sur le bord droit de la note, par où on la
+        rallonge ? Une note trop étroite n'a pas de bord : on la tient tout
+        entière. Dans une grille serrée le bord s'amincit — un tiers de
+        case au plus : le milieu de la dernière case d'une note reste son
+        corps (à 9 px le pas, six pixels de bord prenaient la croche par
+        son second pas)."""
+        _area, _grid, cell_w, _row_h, _low = self._note_geometry()
+        rect = self._event_rect(event)
+        edge = max(2.0, min(self.EDGE, cell_w / 3.0))
+        return rect.width() >= self.EDGE_MIN and x >= rect.right() - edge
+
+    @staticmethod
+    def _start_cell(event) -> int:
+        """La case où part une note."""
+        return int(math.floor(float(event.start)))
+
+    @staticmethod
+    def _click_cell(event, col: int) -> int:
+        """La case qu'annonce un clic sur une note : celle du clic si la
+        note y sonne déjà (partie avant, pas finie) — c'est là que la page
+        la cherche —, sinon la première où c'est vrai. Une note partie à
+        2,37 pas ne « sonne » pas dans la case 2, où on la voit pourtant."""
+        start = float(event.start)
+        end = start + float(event.length)
+        if start <= col < end:
+            return int(col)
+        first = int(math.ceil(start))
+        return first if first < end else int(col)
+
+    def _key_at(self, x: float, y: float) -> int | None:
+        """La touche du clavier sous un point."""
+        if self._pattern is not None or self._clip_id is None:
+            return None
+        area, grid, _cell_w, row_h, low = self._note_geometry()
+        view = self._view_grid()
+        if not (area.left() <= x < view.left() - 4.0
+                and view.top() <= y < view.bottom()) or row_h <= 0:
+            return None
+        return low + int((grid.bottom() - y) // row_h)
+
+    def _pitch_at(self, y: float) -> int:
+        """La hauteur de la rangée à cette ordonnée, ramenée dans ce que
+        montre le rouleau."""
+        _area, grid, _cell_w, row_h, low = self._note_geometry()
+        bas, haut = self.visible_notes() if self._scrollable \
+            else self.note_range()
+        if row_h <= 0:
+            return bas
+        return max(bas, min(haut, low + int((grid.bottom() - y) // row_h)))
+
+    def moving(self) -> tuple[int, int, int, int] | None:
+        """La note qu'on déplace, dès qu'elle a quitté sa case : (sa
+        hauteur, la case où elle part, la hauteur et la case où elle
+        irait)."""
+        held = self._held
+        if held is None or not held[5] or (held[3], held[4]) == (held[1],
+                                                                 held[2]):
+            return None
+        event = held[0]
+        depart = self._start_cell(event)
+        return (int(event.note), depart, held[4], depart + held[3] - held[1])
+
+    def stretching(self) -> tuple[int, int, int] | None:
+        """La note qu'on rallonge, dès que son bord a quitté sa case : (sa
+        hauteur, la case où elle part, sa durée en pas)."""
+        stretch = self._stretch
+        if stretch is None or not stretch[3] or stretch[2] == stretch[1]:
+            return None
+        event = stretch[0]
+        depart = self._start_cell(event)
+        return (int(event.note), depart, max(1, stretch[2] - depart + 1))
 
     def note_at(self, x: float, y: float) -> tuple[int, int] | None:
         """La case d'un synthé sous un point : ``(note, pas)``."""
         if self._pattern is not None or self._clip_id is None:
             return None
         _area, grid, cell_w, row_h, low = self._note_geometry()
-        if not grid.contains(QPointF(x, y)) or cell_w <= 0 or row_h <= 0:
+        if not self._view_grid().contains(QPointF(x, y)) or cell_w <= 0 \
+                or row_h <= 0:
             return None
         col = int((x - grid.left()) // cell_w)
         note = low + int((grid.bottom() - y) // row_h)
@@ -468,20 +1048,18 @@ class ClipView(QWidget):
         return list(self._rows)
 
     def _drum_geometry(self) -> tuple[QRectF, QRectF, float, float]:
-        """``(zone, grille, largeur d'une case, hauteur d'une rangée)``."""
-        area = QRectF(self.rect()).adjusted(11, 11, -11, -11)
-        label_w = min(86.0, area.width() * 0.16)
-        grid = area.adjusted(label_w, self.HEAD, 0, 0)
-        rows = max(1, len(self._rows))
-        return (area, grid, grid.width() / float(self._steps),
-                grid.height() / float(rows))
+        """``(zone, grille entière, largeur d'une case, hauteur d'une
+        rangée)`` (:meth:`_virtual_grid`)."""
+        grid, cell_w, cell_h = self._virtual_grid()
+        return self._area(), grid, cell_w, cell_h
 
     def cell_at(self, x: float, y: float) -> tuple[str, int] | None:
         """La case d'une batterie sous un point : ``(rangée, pas)``."""
         if self._pattern is None or not self._rows:
             return None
         _area, grid, cell_w, cell_h = self._drum_geometry()
-        if not grid.contains(QPointF(x, y)) or cell_w <= 0 or cell_h <= 0:
+        if not self._view_grid().contains(QPointF(x, y)) or cell_w <= 0 \
+                or cell_h <= 0:
             return None
         col = int((x - grid.left()) // cell_w)
         index = int((grid.bottom() - y) // cell_h)
@@ -496,6 +1074,28 @@ class ClipView(QWidget):
         return QPointF(grid.left() + (int(step) + 0.5) * cell_w,
                        grid.bottom() - (index + 0.5) * cell_h)
 
+    def row_rect(self, row: str) -> QRectF:
+        """Le nom de la rangée ``row``, à gauche de la grille d'une
+        batterie — vide si le clip ne l'a pas."""
+        if self._pattern is None or row not in self._rows:
+            return QRectF()
+        area, grid, _cell_w, cell_h = self._drum_geometry()
+        index = self._rows.index(row)
+        return QRectF(area.left(), grid.bottom() - (index + 1) * cell_h,
+                      self._view_grid().left() - area.left() - 6.0, cell_h)
+
+    def _row_name_at(self, x: float, y: float) -> str:
+        """La rangée dont le nom est sous un point."""
+        if self._pattern is None or not self._rows:
+            return ""
+        area, grid, _cell_w, cell_h = self._drum_geometry()
+        view = self._view_grid()
+        if not (area.left() <= x < view.left() - 6.0
+                and view.top() <= y < view.bottom()) or cell_h <= 0:
+            return ""
+        index = int((grid.bottom() - y) // cell_h)
+        return self._rows[index] if 0 <= index < len(self._rows) else ""
+
     def _sounding(self, note: int, col: int) -> bool:
         """Une note de cette hauteur sonne-t-elle à cette case ?"""
         return any(int(e.note) == int(note)
@@ -507,60 +1107,156 @@ class ClipView(QWidget):
         _area, grid, cell_w, _row_h, _low = self._note_geometry()
         if cell_w <= 0:
             return 0
-        return max(0, min(self._steps - 1, int((x - grid.left()) // cell_w)))
+        debut, fin = self.visible_steps() if self._scrollable \
+            else (0, self._steps - 1)
+        return max(debut, min(fin, int((x - grid.left()) // cell_w)))
 
     def dragging(self) -> tuple[int, int, int] | None:
         """La note en train d'être tirée : (hauteur, départ, bout)."""
         return self._drag
 
     def mousePressEvent(self, event) -> None:  # noqa: N802 - API Qt
-        # Sur une case vide d'un synthé, l'appui commence une note : la
-        # tirer vers la droite lui donne sa longueur.
-        if self._editable and self._pattern is None \
-                and event.button() == Qt.MouseButton.LeftButton:
-            case = self.note_at(event.position().x(), event.position().y())
+        if self._editable and event.button() == Qt.MouseButton.LeftButton:
+            x, y = event.position().x(), event.position().y()
+            if self._pattern is not None:
+                name = self._row_name_at(x, y)
+                if name:
+                    self.rowPressed.emit(name)
+            else:
+                self._press_notes(x, y)
+            self._press_pos = QPointF(x, y)
+            self._last_pos = QPointF(x, y)
+            if self._edge_timer is not None and (
+                    self._held or self._stretch or self._drag):
+                self._edge_timer.start()
+        super().mousePressEvent(event)
+
+    def _press_notes(self, x: float, y: float) -> None:
+        """Un appui dans le rouleau d'un synthé : une touche du clavier
+        s'annonce ; une barre de force, une note se tiennent ; sur une case
+        vide l'appui commence une note, que tirer vers la droite allonge."""
+        key = self._key_at(x, y)
+        if key is not None:
+            self.keyPressed.emit(key)
+            return
+        index = self._force_at(x, y)
+        if index is not None:
+            self._forced = [index, max(1, min(100, int(
+                self._events[index].velocity)))]
+            return
+        note = self._event_at(x, y)
+        col = self._column_at(x)
+        if note is not None and self._on_edge(note, x):
+            last = max(self._start_cell(note), int(math.ceil(
+                float(note.start) + float(note.length))) - 1)
+            self._stretch = [note, last, last, False]
+        elif note is not None:
+            self._held = [note, col, int(note.note), col, int(note.note),
+                          False]
+        else:
+            case = self.note_at(x, y)
             if case is not None and not self._sounding(*case):
                 self._drag = (case[0], case[1], case[1])
-                self.update()
-        super().mousePressEvent(event)
+        self.update()
 
     def mouseMoveEvent(self, event) -> None:  # noqa: N802 - API Qt
         if not self._editable:
             return
         x, y = event.position().x(), event.position().y()
-        if self._drag is not None:
-            note, start, end = self._drag
-            col = max(start, self._column_at(x))
-            if col != end:
-                self._drag = (note, start, col)
-                self.update()
+        self._last_pos = QPointF(x, y)
+        if self._gesture_to(x, y):
             return
         case = self.cell_at(x, y) if self._pattern is not None \
             else self.note_at(x, y)
+        self._point_cursor(x, y)
         if case != self._hover:
             self._hover = case
+            self.cellHovered.emit(case)
             self.update()
+
+    def _gesture_to(self, x: float, y: float) -> bool:
+        """Fait suivre la souris au geste en cours — une barre de force,
+        un bord, une note qu'on tient, une note qu'on dessine. Rend faux
+        s'il n'y en a pas. Le geste ne commence qu'à :attr:`DRAG_MIN` pixels
+        de l'appui ; parti, il suit la souris où qu'elle aille."""
+        if self._forced is None and self._stretch is None \
+                and self._held is None and self._drag is None:
+            return False
+        pressed = self._press_pos
+        if pressed is not None:
+            if math.hypot(x - pressed.x(), y - pressed.y()) \
+                    < self.DRAG_MIN:
+                return True
+            self._press_pos = None      # le geste est parti
+        if self._forced is not None:
+            force = self._force_from_y(y)
+            if force != self._forced[1]:
+                self._forced[1] = force
+                self.update()
+            return True
+        if self._stretch is not None:
+            col = self._column_at(x)
+            if col != self._stretch[2]:
+                self._stretch[2] = col
+                self._stretch[3] = True
+                self.update()
+            return True
+        if self._held is not None:
+            col, pitch = self._column_at(x), self._pitch_at(y)
+            if (col, pitch) != (self._held[3], self._held[4]):
+                self._held[3], self._held[4] = col, pitch
+                self._held[5] = True
+                self.setCursor(Qt.CursorShape.ClosedHandCursor)
+                self.update()
+            return True
+        note, start, end = self._drag
+        col = max(start, self._column_at(x))
+        if col != end:
+            self._drag = (note, start, col)
+            self.update()
+        return True
+
+    def _point_cursor(self, x: float, y: float) -> None:
+        """Le curseur dit le geste : ↔ sur le bord d'une note, une main sur
+        son corps, le doigt ailleurs."""
+        shape = Qt.CursorShape.PointingHandCursor
+        note = self._event_at(x, y)
+        if note is not None:
+            shape = Qt.CursorShape.SizeHorCursor if self._on_edge(note, x) \
+                else Qt.CursorShape.OpenHandCursor
+        if self.cursor().shape() != shape:
+            self.setCursor(shape)
 
     def leaveEvent(self, event) -> None:  # noqa: N802 - API Qt
         if self._hover is not None:
             self._hover = None
+            self.cellHovered.emit(None)
             self.update()
         super().leaveEvent(event)
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802 - API Qt
         drag, self._drag = self._drag, None
+        held, self._held = self._held, None
+        stretch, self._stretch = self._stretch, None
+        forced, self._forced = self._forced, None
         x, y = event.position().x(), event.position().y()
         if self._editable and event.button() == Qt.MouseButton.LeftButton:
             if self._pattern is not None:
                 case = self.cell_at(x, y)
                 if case is not None:
                     self.hitToggled.emit(case[0], case[1])
+            elif forced is not None:
+                self._release_force(forced)
+            elif stretch is not None:
+                self._release_stretch(stretch)
+            elif held is not None:
+                self._release_held(held)
             elif drag is not None and drag[2] > drag[1]:
                 self.noteDrawn.emit(drag[0], drag[1], drag[2] - drag[1] + 1)
-            else:
-                case = self.note_at(x, y)
-                if case is not None:
-                    self.noteToggled.emit(case[0], case[1])
+            elif drag is not None:
+                # Un clic sur une case vide : la note se pose où l'on a
+                # appuyé, même si la souris a glissé d'une rangée.
+                self.noteToggled.emit(drag[0], drag[1])
         elif self._editable and event.button() == Qt.MouseButton.RightButton:
             if self._pattern is not None:
                 case = self.cell_at(x, y)
@@ -570,12 +1266,58 @@ class ClipView(QWidget):
                 case = self.note_at(x, y)
                 if case is not None:
                     self.noteAccented.emit(case[0], case[1])
-        if drag is not None:
+        if self._editable:
+            self._point_cursor(x, y)
+        if any(geste is not None for geste in (drag, held, stretch, forced)):
             self.update()
         super().mouseReleaseEvent(event)
 
+    def _release_force(self, forced: list) -> None:
+        index, force = forced
+        if not 0 <= index < len(self._events):
+            return
+        note = self._events[index]
+        if force != max(1, min(100, int(note.velocity))):
+            self.noteForced.emit(int(note.note), self._start_cell(note),
+                                 int(force))
+
+    def _release_stretch(self, stretch: list) -> None:
+        note, last, col, left = stretch
+        if not left:
+            # Jamais sorti de sa case : c'est un clic, et la note se retire.
+            self.noteToggled.emit(int(note.note), self._click_cell(note,
+                                                                   last))
+        elif col != last:
+            depart = self._start_cell(note)
+            self.noteResized.emit(int(note.note), depart,
+                                  max(1, col - depart + 1))
+
+    def _release_held(self, held: list) -> None:
+        note, col0, pitch0, col, pitch, left = held
+        if not left:
+            self.noteToggled.emit(int(note.note), self._click_cell(note,
+                                                                   col0))
+        elif (col, pitch) != (col0, pitch0):
+            depart = self._start_cell(note)
+            self.noteMoved.emit(int(note.note), depart, pitch,
+                                depart + col - col0)
+
     def set_playhead(self, step: float | None) -> None:
+        """Pose la tête de lecture — ``None`` l'efface. En mode défilant,
+        quand le temps dépasse la largeur, la vue la suit : dès qu'elle en
+        sort, elle revient un peu après le bord gauche, et la suite se voit
+        venir. Pas pendant qu'on tient une note : la vue ne s'en va pas
+        sous la main."""
         self._playhead = step
+        if step is not None and self._scrollable and not (
+                self._held or self._stretch or self._drag or self._forced):
+            view, cell_w, _row_h, width, _height = self._metrics()
+            if width > view.width() + 0.5:
+                sx, sy = self.scroll_offset()
+                x = (float(step) % self._steps) * cell_w
+                if not sx <= x <= sx + view.width() - 2.0 * cell_w:
+                    self._sx = x - view.width() * 0.1
+                    self._scrolled()
         self.update()
 
     def is_empty(self) -> bool:
@@ -600,6 +1342,35 @@ class ClipView(QWidget):
             p.end()
         except Exception as exc:     # noqa: BLE001 - un tracé ne casse rien
             log.debug("vue du clip non tracée : %s", exc)
+
+    @contextlib.contextmanager
+    def _clip(self, p: QPainter, rect: QRectF):
+        """Rogne le tracé à ``rect`` — en mode défilant seulement : sans
+        lui rien ne dépasse, et le tracé reste celui d'avant, au pixel."""
+        if not self._scrollable:
+            yield
+            return
+        p.save()
+        p.setClipRect(rect)
+        try:
+            yield
+        finally:
+            p.restore()
+
+    def _bands(self) -> tuple[QRectF, QRectF, QRectF, QRectF]:
+        """Les quatre bandes où le tracé se rogne en mode défilant : les
+        numéros de mesure (au-dessus de la grille), le clavier ou les noms
+        (à sa gauche), les forces (dessous), et la tête de lecture, qui
+        traverse l'en-tête et la grille."""
+        area, view = self._area(), self._view_grid()
+        return (QRectF(view.left(), view.top() - self.HEAD, view.width(),
+                       self.HEAD),
+                QRectF(area.left(), view.top(), view.left() - area.left(),
+                       view.height()),
+                QRectF(view.left(), view.bottom(), view.width(),
+                       area.bottom() - view.bottom() + 1.0),
+                QRectF(view.left() - 1.0, view.top() - self.HEAD,
+                       view.width() + 2.0, view.height() + self.HEAD))
 
     def _paint_empty(self, p: QPainter, area: QRectF) -> None:
         title, detail = self._empty
@@ -644,51 +1415,69 @@ class ClipView(QWidget):
 
     def _paint_drums(self, p: QPainter, area: QRectF) -> None:
         rows = self._rows or ["?"]
-        label_w = min(86.0, area.width() * 0.16)
-        grid = area.adjusted(label_w, self.HEAD, 0, 0)
-        cell_w = grid.width() / float(self._steps)
-        cell_h = grid.height() / float(len(rows))
+        area, grid, cell_w, cell_h = self._drum_geometry()
+        view = self._view_grid()
+        label_w = view.left() - area.left()
         pad = max(2.0, min(cell_w, cell_h) * 0.78)
-        self._bar_numbers(p, grid, cell_w)
+        # En mode défilant, peu de rangées remplissent la vue : le pad
+        # prend alors de la hauteur — deux fois et demie sa largeur au
+        # plus —, une touche plutôt qu'un point perdu dans sa rangée.
+        haut = pad if not self._scrollable \
+            else max(pad, min(cell_h * 0.78, pad * 2.5))
+        # Le temps défile avec la grille entière, sur la hauteur de la vue.
+        temps = QRectF(grid.left(), view.top(), grid.width(), view.height())
+        entete, noms, _forces, tete = self._bands()
+        with self._clip(p, entete):
+            self._bar_numbers(p, temps, cell_w)
         if self._steps > 16:
-            self._grid(p, grid, cell_w, beats=False)
+            with self._clip(p, view):
+                self._grid(p, temps, cell_w, beats=False)
         p.setFont(self.font())
+        first, last = self.visible_steps() if self._scrollable \
+            else (0, self._steps - 1)
         for index, name in enumerate(rows):
             # La rangée 0 en bas, comme sur la machine.
             top = grid.bottom() - (index + 1) * cell_h
-            p.setPen(QColor(TEXT_SOFT))
-            p.drawText(QRectF(area.left(), top, label_w - 6, cell_h),
-                       Qt.AlignmentFlag.AlignRight
-                       | Qt.AlignmentFlag.AlignVCenter, tr(name))
+            if self._scrollable and (top >= view.bottom()
+                                     or top + cell_h <= view.top()):
+                continue                # hors de la vue : rien à tracer
+            with self._clip(p, noms):
+                p.setPen(QColor(TEXT_SOFT))
+                p.drawText(QRectF(area.left(), top, label_w - 6, cell_h),
+                           Qt.AlignmentFlag.AlignRight
+                           | Qt.AlignmentFlag.AlignVCenter, tr(name))
             hits = {}
             for step in self._pattern.tracks.get(name, []):
                 hits[int(round(float(step.pos)))] = step
-            for col in range(self._steps):
-                rect = QRectF(grid.left() + col * cell_w
-                              + (cell_w - pad) / 2.0,
-                              top + (cell_h - pad) / 2.0, pad, pad)
-                hit = hits.get(col)
-                if hit is None:
-                    p.setPen(Qt.PenStyle.NoPen)
-                    p.setBrush(QColor(PAD_OFF if (col // 4) % 2 == 0
-                                      else mix(PAD_OFF, PANEL_LO, 0.4)))
-                    p.drawRoundedRect(rect, pad * 0.22, pad * 0.22)
-                else:
-                    velocity = int(hit.velocity)
-                    shade = mix(PANEL_LO, self._color,
-                                0.45 + 0.55 * max(0, min(100, velocity))
-                                / 100.0)
-                    shade = _condition_shade(shade, hit)
-                    shown = _condition_rect(rect, hit)
-                    art.paint_pad(p, shown, shade, glow=0.0,
-                                  radius=pad * 0.22, sheen=pad >= 8)
-                    _paint_condition(p, rect, hit, pad * 0.22)
-                if self._hover == (name, col):
-                    p.setPen(QPen(QColor(GOLD), 1.6))
-                    p.setBrush(Qt.BrushStyle.NoBrush)
-                    p.drawRoundedRect(rect, pad * 0.22, pad * 0.22)
-        self._paint_marks(p, grid)
-        self._paint_playhead(p, grid, cell_w)
+            with self._clip(p, view):
+                for col in range(first, last + 1):
+                    rect = QRectF(grid.left() + col * cell_w
+                                  + (cell_w - pad) / 2.0,
+                                  top + (cell_h - haut) / 2.0, pad, haut)
+                    hit = hits.get(col)
+                    if hit is None:
+                        p.setPen(Qt.PenStyle.NoPen)
+                        p.setBrush(QColor(PAD_OFF if (col // 4) % 2 == 0
+                                          else mix(PAD_OFF, PANEL_LO, 0.4)))
+                        p.drawRoundedRect(rect, pad * 0.22, pad * 0.22)
+                    else:
+                        velocity = int(hit.velocity)
+                        shade = mix(PANEL_LO, self._color,
+                                    0.45 + 0.55 * max(0, min(100, velocity))
+                                    / 100.0)
+                        shade = _condition_shade(shade, hit)
+                        shown = _condition_rect(rect, hit)
+                        art.paint_pad(p, shown, shade, glow=0.0,
+                                      radius=pad * 0.22, sheen=pad >= 8)
+                        _paint_condition(p, rect, hit, pad * 0.22)
+                    if self._hover == (name, col):
+                        p.setPen(QPen(QColor(GOLD), 1.6))
+                        p.setBrush(Qt.BrushStyle.NoBrush)
+                        p.drawRoundedRect(rect, pad * 0.22, pad * 0.22)
+        with self._clip(p, view):
+            self._paint_marks(p, view)
+        with self._clip(p, tete):
+            self._paint_playhead(p, temps, cell_w)
 
     def _paint_rows(self, p: QPainter, grid: QRectF, row_h: float, low: int,
                     high: int) -> None:
@@ -820,76 +1609,130 @@ class ClipView(QWidget):
         petite.setBold(True)
         petite.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 1.2)
         petite.setCapitalization(QFont.Capitalization.AllUppercase)
+        place = grid.left() - area.left() - 6
+        petite = fit_font(petite, tr("Force").upper(), place)
         p.setFont(petite)
         p.setPen(QColor(TEXT_SOFT))
-        p.drawText(QRectF(area.left(), grid.bottom() + 8,
-                          grid.left() - area.left() - 6,
+        p.drawText(QRectF(area.left(), grid.bottom() + 8, place,
                           area.bottom() - grid.bottom() - 8),
                    Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
                    tr("Force"))
         p.setPen(QPen(QColor(mix(PANEL_LO, GREY, 0.35)), 1))
         p.drawLine(QPointF(grid.left(), grid.bottom() + 4.5),
                    QPointF(grid.right(), grid.bottom() + 4.5))
-        p.setPen(Qt.PenStyle.NoPen)
-        for event, barre in zip(self._events, self.force_rects()):
-            force = max(0, min(100, int(event.velocity)))
-            p.setBrush(QColor(mix(PANEL_LO, self._color,
-                                  0.45 + 0.55 * force / 100.0)))
-            p.drawRoundedRect(barre, 1.2, 1.2)
+        with self._clip(p, self._bands()[2]):
+            p.setPen(Qt.PenStyle.NoPen)
+            tiree = self._forced
+            for index, (event, barre) in enumerate(zip(self._events,
+                                                       self.force_rects())):
+                force = max(0, min(100, int(event.velocity)))
+                if tiree is not None and tiree[0] == index:
+                    # La barre qu'on tire : dorée, sa force écrite à côté.
+                    p.setBrush(QColor(GOLD))
+                    p.drawRoundedRect(barre, 1.2, 1.2)
+                    p.setPen(QColor(GOLD_HI))
+                    p.drawText(QRectF(barre.right() + 4, barre.top() - 6, 40,
+                                      12),
+                               Qt.AlignmentFlag.AlignLeft
+                               | Qt.AlignmentFlag.AlignVCenter, str(tiree[1]))
+                    p.setPen(Qt.PenStyle.NoPen)
+                    continue
+                p.setBrush(QColor(mix(PANEL_LO, self._color,
+                                      0.45 + 0.55 * force / 100.0)))
+                p.drawRoundedRect(barre, 1.2, 1.2)
         p.setFont(self.font())
 
     def _paint_notes(self, p: QPainter, area: QRectF) -> None:
         area, grid, cell_w, row_h, low = self._note_geometry()
         high = self.note_range()[1]
-        self._bar_numbers(p, grid, cell_w)
-        self._paint_rows(p, grid, row_h, low, high)
-        self._paint_keys(p, area, grid, row_h, low, high)
-        self._grid(p, grid, cell_w)
-        if self._editable:
-            # Un trait par demi-ton : de quoi viser une hauteur à la souris.
-            p.setPen(QPen(QColor(mix(PANEL_LO, GREY, 0.25)), 1))
-            for note in range(low + 1, high + 1):
-                y = grid.bottom() - (note - low) * row_h
-                p.drawLine(QPointF(grid.left(), y), QPointF(grid.right(), y))
-        if self._editable and self._hover is not None \
-                and isinstance(self._hover[0], int):
-            note, col = self._hover
-            top = grid.bottom() - (int(note) - low + 1) * row_h
-            p.setPen(QPen(QColor(GOLD), 1.4))
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawRoundedRect(QRectF(grid.left() + col * cell_w + 1, top + 1,
-                                     max(3.0, cell_w - 2),
-                                     max(3.0, row_h - 2)), 3, 3)
-        self._paint_ghost(p)
-        for event in self._events:
-            top = grid.bottom() - (int(event.note) - low + 1) * row_h
-            rect = QRectF(grid.left() + float(event.start) * cell_w + 1,
-                          top + 1, max(3.0, float(event.length) * cell_w - 2),
-                          max(3.0, row_h - 2))
-            shade = mix(PANEL_LO, self._color,
-                        0.5 + 0.5 * max(0, min(100, int(event.velocity)))
-                        / 100.0)
-            shade = _condition_shade(shade, event)
-            radius = min(rect.height(), rect.width()) * 0.3
-            art.paint_pad(p, _condition_rect(rect, event), shade, glow=0.0,
-                          radius=radius, sheen=rect.height() >= 8)
-            _paint_condition(p, rect, event, radius)
-        self._paint_automation(p, grid, cell_w)
-        if self._drag is not None:
-            # La note qu'on tire : sa longueur se lit avant de la poser.
-            note, start, end = self._drag
-            top = grid.bottom() - (int(note) - low + 1) * row_h
-            rect = QRectF(grid.left() + start * cell_w + 1, top + 1,
-                          max(3.0, (end - start + 1) * cell_w - 2),
-                          max(3.0, row_h - 2))
-            fond = QColor(self._color)
-            fond.setAlphaF(0.45)
-            p.setPen(QPen(QColor(GOLD), 1.4))
-            p.setBrush(fond)
-            p.drawRoundedRect(rect, 3, 3)
-        self._paint_marks(p, grid)
-        self._paint_forces(p, area, grid)
-        self._paint_playhead(p, grid, cell_w)
+        view = self._view_grid()
+        # Deux grilles mixtes : le temps défile avec la grille entière et
+        # court sur la hauteur de la vue ; les rangées défilent en hauteur
+        # et courent sur sa largeur. Sans défilement, les trois n'en font
+        # qu'une.
+        temps = QRectF(grid.left(), view.top(), grid.width(), view.height())
+        rangees = QRectF(view.left(), grid.top(), view.width(), grid.height())
+        entete, clavier, _forces, tete = self._bands()
+        with self._clip(p, entete):
+            self._bar_numbers(p, temps, cell_w)
+        with self._clip(p, view):
+            self._paint_rows(p, rangees, row_h, low, high)
+        with self._clip(p, clavier):
+            self._paint_keys(p, area, rangees, row_h, low, high)
+        with self._clip(p, view):
+            self._grid(p, temps, cell_w)
+            if self._editable:
+                # Un trait par demi-ton : de quoi viser une hauteur à la
+                # souris.
+                p.setPen(QPen(QColor(mix(PANEL_LO, GREY, 0.25)), 1))
+                for note in range(low + 1, high + 1):
+                    y = grid.bottom() - (note - low) * row_h
+                    p.drawLine(QPointF(rangees.left(), y),
+                               QPointF(rangees.right(), y))
+            if self._editable and self._hover is not None \
+                    and isinstance(self._hover[0], int):
+                note, col = self._hover
+                top = grid.bottom() - (int(note) - low + 1) * row_h
+                p.setPen(QPen(QColor(GOLD), 1.4))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawRoundedRect(QRectF(grid.left() + col * cell_w + 1,
+                                         top + 1, max(3.0, cell_w - 2),
+                                         max(3.0, row_h - 2)), 3, 3)
+            self._paint_ghost(p)
+            for event in self._events:
+                rect = self._event_rect(event)
+                shade = mix(PANEL_LO, self._color,
+                            0.5 + 0.5 * max(0, min(100, int(event.velocity)))
+                            / 100.0)
+                shade = _condition_shade(shade, event)
+                radius = min(rect.height(), rect.width()) * 0.3
+                art.paint_pad(p, _condition_rect(rect, event), shade,
+                              glow=0.0, radius=radius,
+                              sheen=rect.height() >= 8)
+                _paint_condition(p, rect, event, radius)
+            self._paint_automation(p, temps, cell_w, view)
+            if self._drag is not None:
+                # La note qu'on tire : sa longueur se lit avant de la poser.
+                note, start, end = self._drag
+                top = grid.bottom() - (int(note) - low + 1) * row_h
+                rect = QRectF(grid.left() + start * cell_w + 1, top + 1,
+                              max(3.0, (end - start + 1) * cell_w - 2),
+                              max(3.0, row_h - 2))
+                fond = QColor(self._color)
+                fond.setAlphaF(0.45)
+                p.setPen(QPen(QColor(GOLD), 1.4))
+                p.setBrush(fond)
+                p.drawRoundedRect(rect, 3, 3)
+            self._paint_gesture(p, grid, cell_w, row_h, low)
+            self._paint_marks(p, view)
+        self._paint_forces(p, area, view)
+        with self._clip(p, tete):
+            self._paint_playhead(p, temps, cell_w)
+
+    def _paint_gesture(self, p: QPainter, grid: QRectF, cell_w: float,
+                       row_h: float, low: int) -> None:
+        """La note qu'on déplace ou qu'on rallonge, là où elle irait : son
+        contour en or, tracé en dedans — on lit le geste avant de lâcher."""
+        deplacee, rallongee = self.moving(), self.stretching()
+        if deplacee is None and rallongee is None:
+            return
+        if deplacee is not None:
+            note = self._held[0]
+            _hauteur, depart, vers, case = deplacee
+            debut = float(note.start) + (case - depart)
+            duree = float(note.length)
+        else:
+            note = self._stretch[0]
+            vers, debut = int(note.note), float(note.start)
+            duree = float(rallongee[2])
+        top = grid.bottom() - (vers - low + 1) * row_h
+        rect = QRectF(grid.left() + debut * cell_w + 1, top + 1,
+                      max(3.0, duree * cell_w - 2), max(3.0, row_h - 2))
+        fond = QColor(self._color)
+        fond.setAlphaF(0.35)
+        p.setPen(QPen(QColor(GOLD), 2.0))
+        p.setBrush(fond)
+        p.drawRoundedRect(rect.adjusted(1, 1, -1, -1), 3, 3)
 
     def automation_points(self, param: str) -> list[QPointF]:
         """Les sommets de la courbe de ``param`` (vide sans courbe) : de
@@ -900,7 +1743,11 @@ class ClipView(QWidget):
         if not nodes or self._pattern is not None or self._clip_id is None:
             return []
         _area, grid, cell_w, _row_h, _low = self._note_geometry()
-        return self._curve_points(param, nodes, grid, cell_w)
+        view = self._view_grid()
+        return self._curve_points(
+            param, nodes,
+            QRectF(grid.left(), view.top(), grid.width(), view.height()),
+            cell_w)
 
     def _curve_points(self, param: str, nodes, grid: QRectF,
                       cell_w: float) -> list[QPointF]:
@@ -925,10 +1772,10 @@ class ClipView(QWidget):
             points += [QPointF(x0, y_of(value)), QPointF(x1, y_of(value))]
         return points
 
-    def _paint_automation(self, p: QPainter, grid: QRectF,
-                          cell_w: float) -> None:
+    def _paint_automation(self, p: QPainter, grid: QRectF, cell_w: float,
+                          view: QRectF) -> None:
         """Les courbes d'automation du clip, en marches blanches par-dessus
-        les notes ; leur nom en tête."""
+        les notes ; leur nom en tête de la vue."""
         from ...core import automation
 
         if not self._automation:
@@ -950,8 +1797,8 @@ class ClipView(QWidget):
                 p.setPen(pen)
                 for a, b in zip(points, points[1:]):
                     p.drawLine(a, b)
-                p.drawText(QRectF(grid.left() + 4, grid.top() + 2
-                                  + rank * 14, grid.width() - 8, 14),
+                p.drawText(QRectF(view.left() + 4, view.top() + 2
+                                  + rank * 14, view.width() - 8, 14),
                            Qt.AlignmentFlag.AlignLeft
                            | Qt.AlignmentFlag.AlignVCenter,
                            automation.describe(param, nodes))

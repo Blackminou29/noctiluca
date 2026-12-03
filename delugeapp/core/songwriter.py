@@ -57,7 +57,7 @@ from pathlib import Path
 import numpy as np
 
 from ..i18n import N_, counted, decimal, plural, tr
-from . import automation, conditions, dxml
+from . import automation, conditions, dxml, songmaster
 from .fixedpoint import format_fixed, parse_fixed
 from .model import Note, encode_notes, ticks_per_bar
 from .sdcard import SDCard, check_name, safe_deluge_name
@@ -98,19 +98,15 @@ INT32_MAX = (1 << 31) - 1
 # Valeurs d'un morceau neuf : ``SONGS/DEFAULT.XML`` de la carte (c1.2.1)
 # --------------------------------------------------------------------------- #
 
-_REVERB = (("roomSize", "1288490112"), ("dampening", "1546188288"),
-           ("width", "2147483647"), ("hpf", "0"), ("pan", "0"),
-           ("model", "1"))
-_REVERB_COMPRESSOR = (("attack", "0"), ("release", "0"),
-                      ("volume", "-21474836"), ("shape", "-601295438"),
-                      ("syncLevel", "4"))
+#: La réverbération et le compresseur maître d'un morceau neuf : ceux de
+#: :mod:`.songmaster`, qui les lit et les règle.
+_REVERB = songmaster.REVERB
+_REVERB_COMPRESSOR = songmaster.REVERB_COMPRESSOR
 _DELAY = (("pingPong", "1"), ("analog", "0"), ("syncLevel", "7"),
           ("syncType", "0"))
 _SIDECHAIN_SONG = (("attack", "327244"), ("release", "936"),
                    ("syncLevel", "6"), ("syncType", "0"))
-_AUDIO_COMPRESSOR = (("attack", "83886080"), ("release", "83886080"),
-                     ("thresh", "0"), ("ratio", "1073741824"),
-                     ("compHPF", "0"), ("compBlend", "2147483647"))
+_AUDIO_COMPRESSOR = songmaster.AUDIO_COMPRESSOR
 #: Paramètres globaux d'un morceau (et d'un kit neuf), dans l'ordre écrit.
 _GLOBAL_PARAMS = (
     ("reverbAmount", "0x80000000"), ("volume", "0x3504F334"),
@@ -902,6 +898,10 @@ class SongSpec:
     sections: list[SectionSpec] = field(default_factory=list)
     #: Ce que le morceau contient, en une ligne par élément, pour le plan.
     summary: list[str] = field(default_factory=list)
+    #: Ce que le morceau porte pour le morceau entier — réverbération,
+    #: compresseur maître (:class:`.songmaster.SongMaster`) ; rien : ceux
+    #: d'un morceau neuf.
+    master: "songmaster.SongMaster | None" = None
 
     @property
     def samples(self) -> list[str]:
@@ -1141,6 +1141,27 @@ _COLOUR_STEP = 13
 def _ordered_attrs(el: ET.Element, pairs) -> None:
     for key, value in pairs:
         el.set(key, str(value))
+
+
+def _master_reverb(master: "songmaster.SongMaster") -> list[tuple[str, str]]:
+    """Le ``<reverb>`` à écrire : ce que le morceau porte, dans son ordre.
+    Un morceau sans ``model`` est en Freeverb sur la machine : il l'écrit,
+    pour qu'aucune version ne le relise autrement."""
+    if not master.reverb:
+        return list(_REVERB)
+    pairs = list(master.reverb.items())
+    if "model" not in master.reverb:
+        pairs.append(("model", "0"))
+    return pairs
+
+
+def _master_compressor(master: "songmaster.SongMaster"
+                       ) -> list[tuple[str, str]]:
+    """L'``<audioCompressor>`` à écrire : les six attributs, dans l'ordre
+    du firmware — ceux que le morceau porte, les autres à leur valeur d'un
+    morceau neuf."""
+    return [(key, master.compressor.get(key, value))
+            for key, value in _AUDIO_COMPRESSOR]
 
 
 def _global_params(tag: str, tempo: int | None) -> ET.Element:
@@ -1454,12 +1475,16 @@ def build(spec: SongSpec) -> dxml.DelugeDoc:
     mode = ET.SubElement(root, "modeNotes")
     for interval in sorted(set(int(v) % 12 for v in spec.mode_notes)):
         ET.SubElement(mode, "modeNote").text = str(interval)
+    master = spec.master if spec.master is not None else songmaster.new()
     reverb = ET.SubElement(root, "reverb")
-    _ordered_attrs(reverb, _REVERB)
-    _ordered_attrs(ET.SubElement(reverb, "compressor"), _REVERB_COMPRESSOR)
+    _ordered_attrs(reverb, _master_reverb(master))
+    _ordered_attrs(ET.SubElement(reverb, "compressor"),
+                   (master.reverb_compressor or dict(_REVERB_COMPRESSOR))
+                   .items())
     _ordered_attrs(ET.SubElement(root, "delay"), _DELAY)
     _ordered_attrs(ET.SubElement(root, "sidechain"), _SIDECHAIN_SONG)
-    _ordered_attrs(ET.SubElement(root, "audioCompressor"), _AUDIO_COMPRESSOR)
+    _ordered_attrs(ET.SubElement(root, "audioCompressor"),
+                   _master_compressor(master))
     root.append(_global_params("songParams",
                                int(round(float(spec.bpm) * 100))))
 

@@ -1075,12 +1075,6 @@ TEXTS = {
     "en ambre la bande où deux pistes se recouvrent":
         "The spectrum pane: what each track takes up, from lows to highs, "
         "and in amber the band where two tracks overlap",
-    "Le volet de la tranche choisie : sa place, son égaliseur, sa "
-    "compression, la pompe, ses envois vers la réverbération et l'écho. Un "
-    "clic sur le nom d'une tranche l'ouvre":
-        "The pane of the selected strip: its pan, its EQ, its compression, "
-        "the pump, its sends to the reverb and the echo. A click on a "
-        "strip's name opens it",
     # L'étape Masteriser, le morceau entier
     "Joue le morceau entier, section après section, depuis le début de la "
     "section choisie — avec le mixage et le mastering. Espace l'arrête":
@@ -1101,14 +1095,6 @@ TEXTS = {
     "morceau":
         "Removes the reference song: only your song's measurements remain",
     # L'étape Sortir : le fichier fini, le mixage reporté
-    "Écrit le morceau fini — mixé et masterisé, tel que vous l'entendez ici "
-    "— dans un fichier WAV, à l'endroit que vous choisirez, hors de la "
-    "carte. Le morceau est mesuré d'abord : son plan dit sa durée, son "
-    "niveau, sa crête, et les pistes muettes, qui n'y seront pas":
-        "Writes the finished song — mixed and mastered, as you hear it here "
-        "— to a WAV file, wherever you choose, off the card. The song is "
-        "measured first: its plan states its length, its level, its peak, "
-        "and the muted tracks, which will not be in it",
     "La finesse du fichier fini : 24 bits pour le garder, l'envoyer, le "
     "publier ; 16 bits pour un CD ou un appareil qui ne lit que cela — un "
     "souffle imperceptible y remplace alors l'erreur d'arrondi (le bruit de "
@@ -1116,26 +1102,83 @@ TEXTS = {
         "The resolution of the finished file: 24-bit to keep it, send it, "
         "publish it; 16-bit for a CD or a device that reads nothing else — "
         "an imperceptible hiss then replaces the rounding error (dither)",
-    "Ce qui s'écrit à côté du morceau : rien ; ou une piste par fichier, "
-    "pour la retravailler dans un autre logiciel — mixée (sa tranche et ses "
-    "retours, sans le mastering) ou brute (telle que le Deluge la joue, "
-    "avant la console)":
-        "What is written next to the song: nothing; or one track per file, "
-        "to rework it in another program — mixed (its strip and its returns, "
-        "without the master) or raw (as the Deluge plays it, before the "
-        "console)",
-    "Le morceau écrit pour le Deluge emporte le mixage de la console : le "
-    "niveau de chaque tranche et la marge de la sortie deviennent le volume "
-    "de la piste, sa place son panoramique. Sans cela, la machine jouerait "
-    "le morceau comme si la console était au neutre. L'égaliseur, la "
-    "compression, les retours et le mastering restent sur l'ordinateur":
-        "The song written for the Deluge takes the console's mix with it: "
-        "each strip's level and the output's headroom become the track's "
-        "volume, its pan its pan. Without this, the machine would play the "
-        "song as if the console were neutral. The EQ, the compression, the "
-        "returns and the master stay on the computer",
     "Ouvre l'atelier sur un morceau neuf, à l'étape Idée : un style, puis le "
     "morceau entier. Celui qui est en cours est rangé parmi les brouillons":
         "Opens the studio on a fresh song, at the Idea step: a style, then "
         "the whole song. The one in progress is put away among the drafts",
+    # Chantier 4 : l'éditeur de clip
+    "Ouvre le clip dans l'éditeur de clip : le rouleau en grand, dans une "
+    "fenêtre à part qui défile et se grossit ; elle suit le clip choisi ici  "
+    "(F11)":
+        "Opens the clip in the clip editor: the piano roll enlarged, in a "
+        "separate window that scrolls and zooms; it follows the clip chosen "
+        "here  (F11)",
+    "Joue le clip montré — seul, ou avec le morceau si « Avec le morceau » "
+    "est allumé  (Espace)":
+        "Plays the clip shown — alone, or with the song if “With the song” "
+        "is on  (Space)",
+    "L'écoute tourne en boucle jusqu'à ce qu'on l'arrête — le même réglage "
+    "que dans l'atelier":
+        "Playback loops until it is stopped — the same setting as in the "
+        "studio",
+    "Le clip s'écoute avec les autres pistes de la section choisie — le même "
+    "réglage que dans l'atelier":
+        "The clip plays with the other tracks of the chosen section — the "
+        "same setting as in the studio",
+    "Défait le dernier geste  (Ctrl+Z)": "Undoes the last action  (Ctrl+Z)",
+    "Refait le geste défait  (Ctrl+Y)": "Redoes the undone action  (Ctrl+Y)",
+    "Ce que pose le clic gauche : des notes, ou une condition sur la note "
+    "touchée — une probabilité, une itération, un remplissage":
+        "What the left click places: notes, or a condition on the note "
+        "touched — a probability, an iteration, a fill",
+    "Des rangées plus fines : plus d'octaves à l'écran  (Ctrl+molette)":
+        "Thinner rows: more octaves on screen  (Ctrl+wheel)",
+    "Des rangées plus hautes : chaque note est plus facile à viser  "
+    "(Ctrl+molette)":
+        "Taller rows: each note is easier to aim at  (Ctrl+wheel)",
+    "Un temps plus serré, jusqu'à tenir dans la largeur  (Ctrl+Maj+molette)":
+        "A tighter time axis, until it fits the width  (Ctrl+Shift+wheel)",
+    "Un temps plus large ; la vue défile alors dans le temps  (Maj+molette)":
+        "A wider time axis; the view then scrolls in time  (Shift+wheel)",
+    "Remet tout le clip dans la largeur, et ses notes au milieu":
+        "Fits the whole clip to the width again, with its notes in the middle",
+    "Descend toutes les notes du clip d'une octave":
+        "Moves every note of the clip down an octave",
+    "Le volet de la tranche choisie : sa place, puis les réglages de son "
+    "instrument sur le Deluge, au cran de la machine — passe-haut, "
+    "égaliseur, compression, pompe, envoi vers la réverbération, écho. Un "
+    "clic sur le nom d'une tranche l'ouvre":
+        "The chosen strip's pane: its pan, then the settings of its "
+        "instrument on the Deluge, in the machine's steps — high-pass, EQ, "
+        "compression, pump, reverb send, echo. A click on a strip's name "
+        "opens it",
+    "Ce qui s'écrit à côté du morceau : rien ; ou une piste par fichier, "
+    "pour la retravailler dans un autre logiciel — mixée (à son niveau et à "
+    "sa place, sans le mastering) ou brute (avant le niveau et la place de "
+    "la console). Les deux portent les réglages de la tranche sur le Deluge":
+        "What is written next to the song: nothing; or one track per file, "
+        "to rework in another program — mixed (at its level and pan, without "
+        "the master) or raw (before the console's level and pan). Both carry "
+        "the strip's settings on the Deluge",
+    "Le morceau écrit pour le Deluge emporte le mixage de la console : le "
+    "niveau de chaque tranche et la marge de la sortie deviennent le volume "
+    "de la piste, sa place son panoramique ; les réglages de chaque tranche "
+    "et ceux de « Sur le Deluge » se posent sur ses sons et sur le morceau. "
+    "Sans cela, la machine jouerait le morceau comme si la console était au "
+    "neutre. Le mastering audio reste sur l'ordinateur":
+        "The song written for the Deluge takes the console's mix with it: "
+        "each strip's level and the output's headroom become the track's "
+        "volume, its pan its pan; each strip's settings and those of “On the "
+        "Deluge” are set on its sounds and on the song. Without this, the "
+        "machine would play the song as if the console were neutral. The "
+        "audio master stays on the computer",
+    # Sortir : le fichier fini est l'écoute « Fichier »
+    "Écrit le morceau fini — mixé et masterisé, tel que l'écoute « Fichier » "
+    "le fait entendre — dans un fichier WAV, à l'endroit que vous choisirez, "
+    "hors de la carte. Le morceau est mesuré d'abord : son plan dit sa "
+    "durée, son niveau, sa crête, et les pistes muettes, qui n'y seront pas":
+        "Writes the finished song — mixed and mastered, as \"Listening: "
+        "File\" plays it — to a WAV file, wherever you choose, off the card. "
+        "The song is measured first: its plan states its length, its level, "
+        "its peak, and the muted tracks, which will not be in it",
 }
