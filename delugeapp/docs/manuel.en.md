@@ -861,7 +861,7 @@ At the Release step, [Write the song] then writes a **new version** of it — �
 !!! retenir The original song is never rewritten
     The new version is a file next to the old one; load it on the Deluge like any song. In a completed version, the existing sections keep their length and their clips; they receive those of the new tracks, and of a track that played nothing in them. A track that already has its clip there keeps it: in grid layout, the Deluge shows only one per track and per section. Put the new one in a new section — the plan flags each case.
 
-Completing takes a song from firmware 1.2 or later. An older song can be edited — the edited copy is written whatever the firmware —; adding tracks or sections to it makes it be rebuilt, which the announcement says. A rebuilt song does not keep what the studio does not read in a song — its arrangement in arranger mode. The new notes are written in the song's format; the Deluge knows 24 sections at most in firmware 1.3, 12 before.
+Completing takes a song from firmware 1.2 or later. An older song can be edited — the edited copy is written whatever the firmware —; adding tracks or sections to it makes it be rebuilt, which the announcement says. A rebuilt song does not keep everything the original has, which stays as it is: it has neither its arrangement in arranger mode, nor its audio tracks, nor the sound settings of a single clip — a track keeps those of its first clip —, nor the clips without notes or doubled in a section, nor its modulation effect. The new notes are written in the song's format; the Deluge knows 24 sections at most in firmware 1.3, 12 before.
 
 ## The drafts {#atelier-brouillons}
 
@@ -872,6 +872,8 @@ The studio holds only one song at a time, but loses none. Every song it **replac
 - [Open] — or a double-click — puts the chosen draft back in the studio, at the step where you left it; the song in progress takes its place in the list. The arrows of the song bar undo this gesture too.
 - [Delete] erases it from the computer, after a question: it is the only gesture of the studio that cannot be undone.
 - [Close] closes the list, changing nothing.
+
+A draft that started from a song on the card and was put away by version 1.1.0 did not have that song's sounds. The studio reads them again from the song when you reopen the draft, with the card present. If the song is no longer there, the writing plan names the tracks whose sound will be replaced.
 
 !!! retenir A draft is not the song on the card
     Reopening a **written** song with [Open a Deluge song…] gives it back as the machine reads it: its tracks and their sounds belong to it, and the studio will write a new version of it. Its draft, though, has remained a studio project: everything in it can still be changed, and [Write the song] offers to replace the written version. The card is never touched by the drafts; deleting them erases no Deluge song.

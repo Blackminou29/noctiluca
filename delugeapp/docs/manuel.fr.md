@@ -861,7 +861,7 @@ L'atelier ouvre le morceau à l'étape Développer. Ses pistes, ses clips, **ses
 !!! retenir Le morceau d'origine n'est jamais réécrit
     La nouvelle version est un fichier à côté de l'ancien ; chargez-la sur le Deluge comme tout morceau. Dans une version complétée, les sections existantes gardent leur durée et leurs clips ; elles reçoivent ceux des pistes neuves, et d'une piste qui n'y jouait rien. Une piste qui y a déjà son clip le garde : en disposition grille, le Deluge n'en montre qu'un par piste et par section. Placez le nouveau dans une section neuve — le plan signale chaque cas.
 
-Compléter demande un morceau d'un firmware 1.2 ou plus récent. Un morceau plus ancien se retouche — la copie retouchée s'écrit quel que soit le firmware — ; lui ajouter des pistes ou des sections le fait rebâtir, ce que l'annonce dit. Un morceau rebâti ne garde pas ce que l'atelier ne lit pas dans un morceau — son arrangement en mode arrangeur. Les notes neuves sont écrites dans le format du morceau ; le Deluge connaît 24 sections au plus en firmware 1.3, 12 avant.
+Compléter demande un morceau d'un firmware 1.2 ou plus récent. Un morceau plus ancien se retouche — la copie retouchée s'écrit quel que soit le firmware — ; lui ajouter des pistes ou des sections le fait rebâtir, ce que l'annonce dit. Un morceau rebâti ne garde pas tout de l'original, qui reste tel quel : il n'a ni son arrangement en mode arrangeur, ni ses pistes audio, ni les réglages de son propres à un clip — une piste garde ceux de son premier clip —, ni les clips sans notes ou en double dans une section, ni son effet de modulation. Les notes neuves sont écrites dans le format du morceau ; le Deluge connaît 24 sections au plus en firmware 1.3, 12 avant.
 
 ## Les brouillons {#atelier-brouillons}
 
@@ -872,6 +872,8 @@ L'atelier ne tient qu'un morceau à la fois, mais n'en perd aucun. Chaque morcea
 - [Ouvrir] — ou un double-clic — remet le brouillon choisi dans l'atelier, à l'étape où vous l'aviez laissé ; le morceau en cours prend sa place dans la liste. Les flèches de la barre du morceau défont aussi ce geste.
 - [Supprimer] l'efface de l'ordinateur, après une question : c'est le seul geste de l'atelier qui ne se défait pas.
 - [Fermer] ferme la liste sans rien changer.
+
+Un brouillon parti d'un morceau de la carte et rangé par la version 1.1.0 n'avait pas les sons de ce morceau. L'atelier les y relit quand vous rouvrez le brouillon, la carte présente. Si le morceau n'y est plus, le plan d'écriture nomme les pistes dont le son sera remplacé.
 
 !!! retenir Un brouillon n'est pas le morceau de la carte
     Rouvrir un morceau **écrit** par [Ouvrir un morceau du Deluge…] le rend tel que la machine le lit : ses pistes et leurs sons lui appartiennent, et l'atelier en écrira une nouvelle version. Son brouillon, lui, est resté un projet de l'atelier : tout s'y modifie encore, et [Écrire le morceau] propose de remplacer la version écrite. La carte n'est jamais touchée par les brouillons ; les supprimer n'efface aucun morceau du Deluge.

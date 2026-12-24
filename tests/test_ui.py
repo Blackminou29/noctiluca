@@ -24805,6 +24805,65 @@ class TestExporterLeMorceauFini(AtelierCase):
         self.assertTrue(_attendre_les_fils(lambda: not page._exporting),
                         "l'export ne finit pas")
 
+    def test_un_export_ne_marque_que_son_morceau(self):
+        """Un autre morceau ouvert pendant l'écriture n'est pas, lui,
+        « audio exporté »."""
+        page = self._page()
+        premier = self._pret(page)
+        donnees = Path(__file__).resolve().parent / "donnees"
+        self.sd.abs("SONGS/AUTRE.XML").write_bytes(
+            (donnees / "brouillon-1.1.0.XML").read_bytes())
+        sortie = Path(self._tmp.name) / "PREMIER.wav"
+        self._exporter(page, sortie)
+        self.assertTrue(page._exporting)
+        self.assertTrue(page.open_song("SONGS/AUTRE.XML"))
+        self.assertIsNot(page._project, premier)
+        self._fini(page)
+        self.assertTrue(sortie.is_file())
+        self.assertIn("Morceau exporté : PREMIER.wav", self.messages[-1])
+        self.assertEqual(page._project.exported, "")
+
+    def test_la_memoire_qui_manque_se_dit_et_n_abime_rien(self):
+        """Un long morceau demande des gigaoctets : la mémoire peut manquer
+        au rendu des pistes, au mastering ou à l'écriture. Chaque fois un
+        message dans la langue de l'interface, l'ancien fichier intact, aucun
+        reste, et l'atelier prêt à recommencer."""
+        import logging
+        from unittest import mock
+
+        from delugeapp.core import atelier, mixer, wav
+
+        def manque(*_a, **_k):
+            # Le texte même de numpy, qui ne se traduit pas.
+            raise MemoryError("Unable to allocate 3.21 GiB for an array")
+
+        page = self._page()
+        self._pret(page)
+        dossier = Path(self._tmp.name) / "sorties"
+        dossier.mkdir()
+        sortie = dossier / "MORCEAU.wav"
+        self._exporter(page, sortie)
+        self._fini(page)
+        avant = sortie.read_bytes()
+        logging.disable(logging.CRITICAL)
+        self.addCleanup(logging.disable, logging.NOTSET)
+        for ou, nom in ((atelier, "raw_tracks"), (mixer, "master_song"),
+                        (atelier, "_dithered"), (wav, "write")):
+            with self.subTest(nom), mock.patch.object(ou, nom, manque):
+                self._exporter(page, sortie)
+                self._fini(page)
+                self.assertIn("Export impossible : mémoire insuffisante",
+                              self.messages[-1])
+                self.assertNotIn("allocate", self.messages[-1])
+                self.assertEqual(sortie.read_bytes(), avant)
+                self.assertEqual([f.name for f in dossier.iterdir()],
+                                 [sortie.name])
+                self.assertTrue(page._export_button.isEnabled())
+        # La mémoire revenue, le même clic aboutit.
+        self._exporter(page, sortie)
+        self._fini(page)
+        self.assertIn("Morceau exporté", self.messages[-1])
+
     def test_une_proposition_en_attente_n_est_pas_dans_le_fichier(self):
         """Une proposition de l'assistant qu'on écoute — ou qu'on n'a pas
         encore gardée — n'est pas dans le fichier : le plan le dit, avec
@@ -25327,6 +25386,11 @@ class TestReporterLeMixageALEcriture(AtelierCase):
         self.assertIn("sera rebâti", page._write_hint.text())
         self.assertIn("le mixage de la console se reporte sur le Deluge",
                       page._write_hint.text())
+        # Et tout ce que le morceau neuf n'aura pas, pas seulement
+        # l'arrangement.
+        for perdu in ("arrangement", "pistes audio", "premier clip",
+                      "sans notes", "effet de modulation"):
+            self.assertIn(perdu, page._write_hint.text())
         # Décochée : l'écriture d'avant, et l'étape le dit aussitôt.
         self._clic(page._report_check)
         self.assertFalse(page._report_check.isChecked())
@@ -26259,6 +26323,191 @@ class TestLesBrouillonsDansLAtelier(AtelierCase):
         self.assertFalse(page.open_draft("ab" * 16))
         self.assertIn("ne se relit pas", self.messages[-1])
         self.assertIs(page._project, projet)
+
+
+class TestDefaireUnChangementDeMorceau(AtelierCase):
+    """[Défaire] après avoir ouvert un autre morceau rend celui d'avant,
+    et lui seul : ni le nom, ni les sourdines, ni la proposition de
+    mastering, ni le fichier exporté de l'autre."""
+
+    REL = "SONGS/AUTRE.XML"
+
+    def setUp(self):
+        super().setUp()
+        donnees = Path(__file__).resolve().parent / "donnees"
+        self.sd.abs(self.REL).write_bytes(
+            (donnees / "brouillon-1.1.0.XML").read_bytes())
+
+    def test_le_morceau_d_avant_revient_seul(self):
+        page = self._page()
+        premier = self._composer(page)
+        ident, nom = premier.ident, "LE PREMIER"
+        page._song_name.setText(nom)
+        self.assertTrue(page.open_song(self.REL))
+        self.assertEqual(page._song_name.text(), "AUTRE")
+        page._muted = {t.uid for t in page._project.tracks}
+        page._solo = page._project.tracks[0].uid
+        page._candidate = object()
+        page._project.exported = "C:/ailleurs/AUTRE.wav"
+        self._clic(page._undo_button)
+        self.assertEqual(page._project.ident, ident)
+        self.assertEqual(page._song_name.text(), nom)
+        self.assertEqual(page._muted, set())
+        self.assertIsNone(page._solo)
+        self.assertIsNone(page._candidate)
+        self.assertEqual(page._project.exported, "")
+        # Et refaire rend l'autre, sous son nom, avec son fichier.
+        self._clic(page._redo_button)
+        self.assertEqual(page._project.song_rel, self.REL)
+        self.assertEqual(page._song_name.text(), "AUTRE")
+        self.assertEqual(page._project.exported, "C:/ailleurs/AUTRE.wav")
+
+    def test_la_reference_choisie_pour_l_un_ne_va_pas_a_l_autre(self):
+        """La mesure d'un morceau de référence prend du temps : finie après
+        l'ouverture d'un autre morceau, elle ne se pose pas sur lui."""
+        from types import SimpleNamespace
+        from unittest import mock
+
+        page = self._page()
+        self._composer(page)
+        mesure = SimpleNamespace(integrated=-9.0, lra=4.0, spectrum=None)
+        with mock.patch.object(page, "run") as lance:
+            page._load_reference("C:/ailleurs/ref.wav", chosen=True)
+        rendre = lance.call_args.kwargs["on_result"]
+        self.assertTrue(page.open_song(self.REL))
+        rendre((mesure, ""))
+        self.assertEqual(page._project.mix.master.reference, "")
+        self.assertIsNone(page._reference)
+
+    def test_dans_le_meme_morceau_rien_ne_se_perd(self):
+        """Défaire un geste du morceau en cours ne touche ni au nom qu'on
+        vient de taper, ni aux sourdines, ni au fichier exporté."""
+        page = self._page()
+        projet = self._composer(page)
+        self._onglet(page, 3)
+        self._clic(page._copy_section_button)
+        page._song_name.setText("TAPE APRES")
+        page._muted = {projet.tracks[0].uid}
+        page._project.exported = "C:/ailleurs/X.wav"
+        self._clic(page._undo_button)
+        self.assertEqual(page._song_name.text(), "TAPE APRES")
+        self.assertEqual(page._muted, {projet.tracks[0].uid})
+        self.assertEqual(page._project.exported, "C:/ailleurs/X.wav")
+
+
+class TestLeCanalDUnePisteDuMorceau(AtelierCase):
+    """Le canal d'une piste MIDI venue de la carte : l'atelier ne sait pas
+    le récrire dans le morceau, il ne propose donc pas de le changer."""
+
+    def test_il_ne_se_change_que_sur_une_piste_neuve(self):
+        page = self._page()
+        self._avance(page)
+        self._composer(page, basse_midi=True)
+        self._onglet(page, 1)
+        piste = self._piste(page, "Basse")
+        self.assertTrue(page._channel.isVisibleTo(page))
+        self.assertTrue(page._channel.isEnabled())
+        piste.existing = {"kind": "midi", "name": "", "folder": "",
+                          "channel": piste.channel - 1, "suffix": -1}
+        page._refresh()
+        self.assertTrue(page._channel.isVisibleTo(page))
+        self.assertFalse(page._channel.isEnabled())
+
+
+class TestLesBrouillonsDeLa110DansLAtelier(AtelierCase):
+    """Un brouillon que la 1.1.0 a gardé d'un morceau de la carte n'a pas
+    les sons de ce morceau : l'atelier les y relit en le rouvrant
+    (``core.atelier.restore_song_sounds``)."""
+
+    REL = "SONGS/TEMOIN 110.XML"
+
+    def setUp(self):
+        super().setUp()
+        donnees = Path(__file__).resolve().parent / "donnees"
+        self.morceau = (donnees / "brouillon-1.1.0.XML").read_bytes()
+        self.brouillon = (donnees / "brouillon-1.1.0.pickle").read_bytes()
+        self.sd.abs(self.REL).write_bytes(self.morceau)
+
+    def _de_la_seance(self):
+        from delugeapp.ui.pages.atelier import draft_paths
+
+        donnees, _fiche = draft_paths()
+        donnees.parent.mkdir(parents=True, exist_ok=True)
+        donnees.write_bytes(self.brouillon)
+
+    def _a_ses_sons(self, page) -> list:
+        from delugeapp.core import atelier
+
+        self.assertTrue(page._project.tracks)
+        return [atelier.source_kept(t) for t in page._project.tracks]
+
+    def test_celui_de_la_derniere_seance_reprend_ses_sons(self):
+        self._de_la_seance()
+        page = self._page()
+        self.assertEqual(page._project.song_rel, self.REL)
+        self.assertTrue(all(self._a_ses_sons(page)))
+
+    def test_un_brouillon_range_aussi_et_le_dit(self):
+        from delugeapp.core import atelier, atelierstore
+        from delugeapp.ui.pages.atelier import drafts_dir
+
+        projet, meta = atelier.load_draft(self.brouillon)
+        base = drafts_dir()
+        base.mkdir(parents=True, exist_ok=True)
+        (base / (projet.ident + ".pickle")).write_bytes(self.brouillon)
+        (base / (projet.ident + ".json")).write_text(
+            '{"name": "TEMOIN 110"}', encoding="utf-8")
+        self.assertEqual(len(atelierstore.entries(base)), 1)
+        page = self._page()
+        self.assertTrue(page.open_draft(projet.ident))
+        self.assertTrue(all(self._a_ses_sons(page)))
+        self.assertIn("relus dans le morceau", self.messages[-1])
+
+    def test_la_carte_branchee_apres_coup_les_rend(self):
+        self._de_la_seance()
+        carte, self.ctx.sd = self.ctx.sd, None
+        page = self._page()
+        self.assertFalse(any(self._a_ses_sons(page)))
+        self.ctx.sd = carte
+        page.refresh()
+        self.assertTrue(all(self._a_ses_sons(page)))
+
+    def test_la_carte_revenue_ne_derange_pas_ce_qu_on_faisait(self):
+        """La piste choisie et les sourdines restent ; défaire un geste fait
+        sans la carte ne reperd pas les sons."""
+        self._de_la_seance()
+        carte, self.ctx.sd = self.ctx.sd, None
+        page = self._page()
+        deuxieme = page._project.tracks[1].uid
+        page._uid = deuxieme
+        page._muted = {deuxieme}
+        tempo = page._project.style.bpm
+        page._checkpoint("tempo")
+        page._project.style.bpm = tempo + 7.0
+        self.ctx.sd = carte
+        page.refresh()
+        self.assertTrue(all(self._a_ses_sons(page)))
+        self.assertEqual(page._uid, deuxieme)
+        self.assertEqual(page._muted, {deuxieme})
+        self.assertEqual(page._project.style.bpm, tempo + 7.0)
+        self._clic(page._undo_button)
+        self.assertEqual(page._project.style.bpm, tempo)
+        self.assertTrue(all(self._a_ses_sons(page)))
+
+    def test_un_morceau_disparu_ne_se_cherche_qu_une_fois(self):
+        """La page se rafraîchit à chaque visite : elle ne relit pas la
+        carte à chaque fois pour un morceau qui n'y est plus."""
+        from unittest import mock
+
+        from delugeapp.core import atelier
+
+        self._de_la_seance()
+        self.sd.abs(self.REL).unlink()
+        page = self._page()
+        self.assertFalse(any(self._a_ses_sons(page)))
+        with mock.patch.object(atelier, "restore_song_sounds") as relire:
+            page.refresh()
+        self.assertFalse(relire.called)
 
 
 # --------------------------------------------------------------------------- #
@@ -27309,6 +27558,55 @@ class TestAutoverification(unittest.TestCase):
             with mock.patch.object(sys, "frozen", True, create=True), \
                     self.assertLogs("delugeapp.autotest", "ERROR"):
                 self.assertFalse(autotest._decodeur())
+
+    def test_le_moteur_de_mixage_est_verifie_aussi(self):
+        """La console et le master ont leurs propres boucles, que le rendu
+        d'un son seul ne compile pas."""
+        from delugeapp.core import dsp
+
+        if not dsp.compiled():
+            self.skipTest("numba absent")
+        _code, texte = self._rapport()
+        self.assertIn("ok      mixage : 3 boucles compilées", texte)
+
+    def test_une_boucle_du_mixage_non_compilee_refuse_le_paquet(self):
+        """Une boucle que numba refuse passe en Python sans rien casser :
+        l'écoute deviendrait trop lente, sans un mot."""
+        from unittest import mock
+
+        from delugeapp import autotest
+        from delugeapp.core import dsp, mixdsp
+
+        if not dsp.compiled():
+            self.skipTest("numba absent")
+
+        def refuse(*_args):
+            raise dsp._numba.core.errors.NumbaError("essai")
+
+        with mock.patch.object(dsp, "_compiled", dsp._compiled), \
+                mock.patch.object(mixdsp._limit_loop, "_compiled_fn",
+                                  refuse), \
+                self.assertLogs("delugeapp", "WARNING") as journal:
+            self.assertFalse(autotest._mixage())
+        self.assertIn("ÉCHEC   mixage", journal.output[-1])
+        self.assertTrue(dsp.compiled())
+
+    def test_un_mixage_muet_ou_abime_refuse_le_paquet(self):
+        from unittest import mock
+
+        import numpy as np
+
+        from delugeapp import autotest
+        from delugeapp.core import dsp, mixer
+
+        if not dsp.compiled():
+            self.skipTest("numba absent")
+        for rendu in (np.zeros((512, 2), np.float32),
+                      np.full((512, 2), np.nan, np.float32), None):
+            with mock.patch.object(mixer, "bounce",
+                                   lambda *a, r=rendu, **k: r), \
+                    self.assertLogs("delugeapp.autotest", "ERROR"):
+                self.assertFalse(autotest._mixage())
 
 
 # --------------------------------------------------------------------------- #

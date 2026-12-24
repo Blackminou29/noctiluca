@@ -29,7 +29,7 @@ from __future__ import annotations
 import math
 
 from ..i18n import N_, tr
-from .fixedpoint import from_display, to_display
+from .fixedpoint import from_display, from_unit, to_display
 
 __all__ = ["AUTOMATABLE", "SHAPES", "BIPOLAR", "shape_nodes", "raw",
            "display", "encode", "decode", "value_at", "tile", "is_curve",
@@ -68,9 +68,12 @@ def bounds(key: str) -> tuple[int, int]:
     return (-25, 25) if key in BIPOLAR else (0, 50)
 
 
-def raw(key: str, value: int) -> int:
-    """Une valeur d'écran -> l'entier 32 bits du fichier."""
-    return from_display(int(value), bipolar=key in BIPOLAR)
+def raw(key: str, value: float) -> int:
+    """Une valeur d'écran -> l'entier 32 bits du fichier. Elle peut tomber
+    entre deux crans : un volume reporté de la console s'écrit exact."""
+    if key in BIPOLAR:
+        return from_display(int(value), bipolar=True)
+    return from_unit(value / 50.0)
 
 
 def display(key: str, value: int) -> int:

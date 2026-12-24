@@ -943,9 +943,196 @@ class TestChoisirLEcriture(RetoucheCase):
         self.assertEqual(atelier.writing_mode(repris), "patch")
 
 
+class TestUnBrouillonDeLa110(RetoucheCase):
+    """Un brouillon que la 1.1.0 a gardé d'un morceau de la carte
+    (``donnees/brouillon-1.1.0.pickle``, écrit par son code).
+
+    Elle ne lisait pas les sons du morceau : une piste portait le preset de
+    la carte du même nom, ou rien. Rebâti ainsi, le morceau s'écrivait avec
+    un autre kit et d'autres synthés, sans un mot (24 décembre 2026 : 30
+    morceaux de la carte de l'auteur sur 57).
+    """
+
+    REL = "SONGS/TEMOIN 110.XML"
+
+    def setUp(self):
+        super().setUp()
+        self.donnees = Path(__file__).resolve().parent / "donnees"
+        self.sd.abs(self.REL).write_bytes(
+            (self.donnees / "brouillon-1.1.0.XML").read_bytes())
+
+    def _brouillon(self):
+        projet, _meta = atelier.load_draft(
+            (self.donnees / "brouillon-1.1.0.pickle").read_bytes())
+        self.assertEqual(projet.song_rel, self.REL)
+        return projet
+
+    def _regler(self, projet):
+        """Un cran de la console : le morceau doit être rebâti."""
+        projet.mix.strip(projet.tracks[0].uid).deluge.hpf = 20
+        self.assertEqual(atelier.writing_mode(projet, True), "rewrite")
+
+    def _sons_ecrits(self, projet):
+        spec = atelier.to_song_spec(projet, "ESSAI", sd=self.sd,
+                                    lib=self.lib, report_mix=True)
+        return [(t.kind, t.name, tuple(t.samples)) for t in spec.tracks]
+
+    def test_le_brouillon_temoin_n_a_pas_ses_sons(self):
+        projet = self._brouillon()
+        self.assertTrue(projet.tracks)
+        for piste in projet.tracks:
+            self.assertIsNone(piste.kit if piste.is_drums else piste.preset)
+
+    def test_il_reprend_les_sons_de_son_morceau(self):
+        projet = self._brouillon()
+        repris = atelier.restore_song_sounds(projet, self.sd)
+        self.assertEqual(len(repris), len(projet.tracks))
+        self.assertTrue(all(atelier.source_kept(t) for t in projet.tracks))
+        # Rien d'autre n'a changé : il n'y a toujours rien à écrire.
+        self.assertTrue(atelier.untouched(projet))
+
+    def test_rebati_il_s_ecrit_comme_le_morceau_rouvert(self):
+        projet, rouvert = self._brouillon(), self._ouvrir(self.REL)
+        atelier.restore_song_sounds(projet, self.sd)
+        self._regler(projet)
+        self._regler(rouvert)
+        self.assertEqual(self._sons_ecrits(projet),
+                         self._sons_ecrits(rouvert))
+
+    def test_il_reprend_la_reverberation_et_le_compresseur_du_morceau(self):
+        projet = self._brouillon()
+        data = self.sd.abs(self.REL).read_bytes()
+        self.assertEqual(data.count(b'roomSize="'), 1)
+        self.sd.abs(self.REL).write_bytes(re.sub(
+            rb'roomSize="[^"]*"', b'roomSize="100000000"', data))
+        rouvert = self._ouvrir(self.REL)
+        self.assertNotEqual(projet.mix.song, rouvert.mix.song)
+        atelier.restore_song_sounds(projet, self.sd)
+        self.assertEqual(projet.mix.song, rouvert.mix.song)
+
+    def test_un_son_choisi_dans_la_1_1_0_reste(self):
+        """« Autre son » et « Choisir sur la carte » marchaient déjà sur une
+        piste du morceau : ce choix-là n'est pas à défaire."""
+        projet = self._brouillon()
+        tire, choisi = [t for t in projet.tracks if t.kind == "synth"][:2]
+        atelier.regenerate_sound(projet, tire.uid, seed=5)
+        _options, autre = atelier._sound_for(projet.style, choisi.part, 9)
+        autre.name = "UN PRESET DE LA CARTE"
+        choisi.preset = autre
+        gardes = (tire.preset, choisi.preset)
+        repris = atelier.restore_song_sounds(projet, self.sd)
+        self.assertEqual(len(repris), len(projet.tracks) - 2)
+        self.assertIs(tire.preset, gardes[0])
+        self.assertIs(choisi.preset, gardes[1])
+
+    def test_le_preset_du_meme_nom_cede_la_place_au_son_du_morceau(self):
+        """La 1.1.0 le prenait faute de lire le morceau ; personne ne l'a
+        choisi."""
+        projet = self._brouillon()
+        piste = next(t for t in projet.tracks if t.kind == "synth")
+        _options, piste.preset = atelier._sound_for(projet.style,
+                                                    piste.part, 9)
+        piste.preset.name = piste.existing["name"]
+        piste.preset.path = self.sd.abs("SYNTHS/%s.XML" % piste.preset.name)
+        atelier.restore_song_sounds(projet, self.sd)
+        self.assertTrue(atelier.source_kept(piste))
+
+    def test_un_kit_retire_au_hasard_reste_meme_homonyme(self):
+        """« Autre son » nomme son kit ATELIER, comme celui d'un morceau
+        composé dans l'atelier : le nom ne dit pas qui l'a choisi."""
+        projet = self._brouillon()
+        piste = next(t for t in projet.tracks if t.is_drums)
+        piste.kit = atelier._build_kit(self.sd, self.lib, projet.style, 7)
+        self.assertEqual(piste.kit.name, piste.existing["name"])
+        garde = piste.kit
+        atelier.restore_song_sounds(projet, self.sd)
+        self.assertIs(piste.kit, garde)
+
+    def test_un_son_remplace_depuis_l_ouverture_reste(self):
+        """Un projet d'aujourd'hui a lu ses sons à l'ouverture : ce qui n'est
+        plus le son du morceau a été choisi."""
+        projet = self._ouvrir(self.REL)
+        piste = next(t for t in projet.tracks if t.kind == "synth")
+        nom = piste.existing["name"]
+        atelier.regenerate_sound(projet, piste.uid, seed=5)
+        piste.options, piste.preset.name = None, nom
+        garde = piste.preset
+        self.assertEqual(atelier.restore_song_sounds(projet, self.sd), [])
+        self.assertIs(piste.preset, garde)
+
+    def test_sans_son_morceau_le_plan_nomme_ce_qui_sera_remplace(self):
+        projet = self._brouillon()
+        self.sd.abs(self.REL).unlink()
+        self.assertEqual(atelier.restore_song_sounds(projet, self.sd), [])
+        # Rien à dire tant que rien ne s'écrit.
+        self.assertEqual(atelier.writing_notes(projet, True), [])
+        # Un autre tempo : le morceau doit être rebâti.
+        projet.style.bpm += 5.0
+        self.assertEqual(atelier.writing_mode(projet, True), "rewrite")
+        plan = " ; ".join(atelier.writing_notes(projet, True))
+        for piste in projet.tracks:
+            self.assertIn(atelier.track_label(piste), plan)
+        self.assertIn("introuvable", plan)
+
+    def test_avec_ses_sons_le_plan_n_annonce_aucun_remplacement(self):
+        projet = self._brouillon()
+        atelier.restore_song_sounds(projet, self.sd)
+        self._regler(projet)
+        self.assertNotIn("introuvable",
+                         " ; ".join(atelier.writing_notes(projet, True)))
+
+
+class TestUnMorceauDisparuSeDitPourChaquePiste(RetoucheCase):
+    """Le morceau d'un brouillon de la 1.1.0 n'est plus sur la carte : le
+    plan nomme les pistes sans son, et celles qui n'ont que le preset de la
+    carte du même nom, que la 1.1.0 prenait d'office."""
+
+    def test_le_preset_du_meme_nom_aussi(self):
+        from types import SimpleNamespace
+
+        rel, _data = morceau_de_la_machine(self.sd, self.lib, "PARTI",
+                                           "c1.3.0")
+        projet = self._ouvrir(rel)
+        piste, _clip = self._synthe(projet)
+        # Comme la 1.1.0 l'aurait laissée.
+        projet.opened["tracks"][piste.uid]["sound"] = False
+        piste.existing["name"] = "07-Stranger"
+        piste.preset = SimpleNamespace(name="07-Stranger", path="x.XML",
+                                       sound=piste.preset.sound)
+        projet.style.bpm += 5.0
+        dites = [n for n in atelier.writing_notes(projet)
+                 if "celui de la carte" in n]
+        self.assertEqual(len(dites), 1, atelier.writing_notes(projet))
+        self.assertIn(atelier.track_label(piste), dites[0])
+        # Son vrai son retrouvé, il n'y a plus rien à dire.
+        projet.opened["tracks"][piste.uid]["sound"] = True
+        self.assertFalse([n for n in atelier.writing_notes(projet)
+                          if "celui de la carte" in n])
+
+
 class TestCompleterAvecDesRetouches(RetoucheCase):
     """Un morceau complété porte aussi ses retouches : la copie est
     retouchée d'abord, complétée ensuite, chaque étape prouvée."""
+
+    def test_un_morceau_a_192_garde_toutes_les_conditions(self):
+        """Ramenée aux tics d'un morceau à 192 par mesure, une note garde
+        sa probabilité **et** son itération, et son FILL : elle jouait sinon
+        à chaque tour."""
+        from delugeapp.core import conditions, songwriter
+        from delugeapp.core.model import Note
+
+        une_sur_deux = conditions.iterance(2, 1)
+        rangees = {60: [
+            Note(pos=0, length=24, velocity=90, condition=50, lift=64),
+            Note(pos=96, length=24, velocity=90, iterance=une_sur_deux),
+            Note(pos=192, length=24, velocity=90, fill=conditions.FILL)]}
+        ramenees, longueur = atelier._rows_for(192, rangees, songwriter.BAR)
+        self.assertEqual(longueur, 192)
+        self.assertEqual(
+            [(n.pos, n.condition, n.iterance, n.fill)
+             for n in ramenees[60]],
+            [(n.pos // 2, n.condition, n.iterance, n.fill)
+             for n in rangees[60]])
 
     def test_le_fichier_porte_la_retouche_et_les_ajouts(self):
         from delugeapp.core import songinsert

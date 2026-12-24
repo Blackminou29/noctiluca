@@ -1,6 +1,6 @@
 # Point d'étape — Noctiluca
 
-**Dernière mise à jour :** 3 décembre 2026 (les lots de volume touchent aussi les morceaux, **en place**, comme il l'a choisi, §3 octosexagies ; chantier 4, « finir des deux côtés », **fini** : partie D, deux masterings — « Sur le Deluge » et le fichier audio, une chaîne de six modules, un assistant qui mesure et propose, l'écoute qui dit toujours laquelle on entend, avant et après à niveau égal, §3 septsexagies ; avant elle, parties A, B et C : le grand rouleau, §3 quatersexagies — les lots de volume, §3 quinsexagies — le mixage est celui du Deluge, §3 sexsexagies — **rien du chantier 4 n'est commité** ; les trois chantiers de la refonte sont commités, `01d158d` et `33802ac`, envoi à faire par lui)
+**Dernière mise à jour :** 24 décembre 2026 (expertise avant la 1.2.0, §3 novosexagies — commitée le jour même à sa demande, envoi à faire par lui, **d'abord sans étiquette** ; avant elle, le 3 décembre : les lots de volume touchent aussi les morceaux, **en place**, comme il l'a choisi, §3 octosexagies ; chantier 4, « finir des deux côtés », **fini** : partie D, deux masterings — « Sur le Deluge » et le fichier audio, une chaîne de six modules, un assistant qui mesure et propose, l'écoute qui dit toujours laquelle on entend, avant et après à niveau égal, §3 septsexagies ; avant elle, parties A, B et C : le grand rouleau, §3 quatersexagies — les lots de volume, §3 quinsexagies — le mixage est celui du Deluge, §3 sexsexagies — **le chantier 4 est commité le 3 décembre à sa demande, `85f3034`**, envoi à faire par lui ; les trois chantiers de la refonte sont commités, `01d158d` et `33802ac`)
 **Nom :** l'application s'appelait **Deluge Companion** jusqu'au 5 novembre 2026. Les
 paragraphes datés d'avant gardent l'ancien nom et ses chemins (`%APPDATA%/DelugeCompanion`,
 `.deluge-companion`, `DELUGE_COMPANION_CONFIG`) : c'est ce qui existait alors.
@@ -341,13 +341,88 @@ signaux, et `Page.run()` pour les travaux longs.
 
 ---
 
+## 3 novosexagies. L'expertise avant la 1.2.0 (24 décembre 2026)
+
+**Le but** : sa demande — faire expertiser le logiciel par un agent (Fable) avant la mise à jour
+de Noël, en tirer un plan de correction, puis le suivre. Rien du code écrit depuis la 1.1.0
+(`01d158d`, `33802ac`, `85f3034`) n'était encore passé sur GitHub. **Commité le 24 décembre à sa demande**, envoi à faire par lui.
+
+### Ce qui était faux, et ce qui a changé
+
+* **Un brouillon de la 1.1.0 perdait les sons de son morceau.** La 1.1.0 ne lisait pas les sons
+  d'un morceau de la carte ouvert dans l'atelier ; ses brouillons ne les portent donc pas. Rouvert
+  par la version nouvelle, un tel brouillon s'écrivait avec un autre kit et d'autres synthés, sans
+  que le plan le dise. Mesuré sur 58 brouillons faits par le vrai code de la 1.1.0 : 30 morceaux
+  sur 57, 46 pistes sur 141. L'original, lui, restait intact. Maintenant les sons sont relus dans
+  le morceau (`atelier.restore_song_sounds`) : 0 piste remplacée sur 141. Cela se fait à
+  l'ouverture, depuis la liste des brouillons, quand la carte revient en cours de séance, et quand
+  on défait un geste. Le master du morceau (`mix.song`) est repris du même coup, si le brouillon
+  n'en avait pas réglé un. Si le morceau n'est plus là, le plan d'écriture nomme chaque piste
+  dont le son sera remplacé.
+* **L'autovérification des paquets ne voyait pas le moteur de mixage.** `core/mixdsp.py` a trois
+  boucles compilées que l'écoute d'un son n'appelle pas : un paquet où elles ne compileraient pas
+  aurait passé. `autotest._mixage` mixe et masterise une demi-seconde, et refuse le paquet si une
+  boucle est restée en Python, ou si le rendu est muet, abîmé ou au-delà de la pleine échelle.
+* **Un manque de mémoire arrivait en anglais de numpy** (« Unable to allocate… »). `tasks.Worker`
+  le dit dans la langue de l'interface, avec quoi faire. Provoqué au rendu des pistes, au
+  mastering, à la dispersion et à l'écriture : l'ancien fichier reste intact, aucun reste, et le
+  même clic aboutit ensuite.
+* **La version** : `1.2.0`. Sans cela, personne n'aurait vu la mise à jour.
+
+L'agent a fait une seconde lecture, des modules que la première n'avait pas ouverts : six défauts
+de plus, tous reproduits, tous corrigés avec leur essai vu rouge d'abord.
+
+* **Une courbe de volume ou de place ne suivait pas le mixage reporté.** Sur la machine une courbe
+  remplace le réglage du son : un clip à courbe jouait au niveau d'avant la console, quand le plan
+  annonçait le volume reporté. Mesuré par le rendu du fichier relu, console à −15 dB : 15 dB
+  au-dessus de l'écoute ; 0,03 dB d'écart maintenant (`atelier._curve_on`). Neuf depuis la 1.1.0,
+  et sur le chemin par défaut : un morceau composé part avec 12 dB de marge.
+* **Compléter un morceau à 192 tics par mesure perdait « 1 sur 2 » et FILL** des notes ajoutées
+  (`atelier._rows_for`) — déjà en 1.1.0. Vérifié sur des copies de `Cool1` et `Cool1 4`.
+* **L'annonce d'un morceau rebâti ne disait que l'arrangement.** Il perd aussi les pistes audio,
+  les réglages propres à un clip (une piste garde ceux de son premier clip), les clips sans notes
+  ou en double dans une section, l'effet de modulation du morceau. L'étape Sortir et le manuel le
+  disent ; les garder reste à faire (`ameliorations.md`, §3.7). L'original ne bouge pas.
+* **Défaire l'ouverture d'un autre morceau** rendait le premier avec le nom, les sourdines, la
+  proposition de mastering et le fichier exporté de l'autre.
+* **Un export, une référence** finis après un changement de morceau marquaient le mauvais.
+* **Le canal d'une piste MIDI ou CV du morceau d'origine** se changeait à l'écran sans jamais
+  s'écrire : le champ est inactif, comme le volume de ces pistes.
+
+### Ce qu'il faut savoir avant d'y toucher
+
+* Le marqueur d'une piste à servir est `project.opened["tracks"][uid]["sound"]` faux **et** un son
+  que l'utilisateur n'a pas choisi : aucun son, ou un preset de même nom que celui du morceau, lu
+  dans un fichier (`path`) et jamais retouché. Le nom seul ne suffit pas : un kit bâti par [Autre
+  son] s'appelle « ATELIER », comme celui d'un morceau composé ici.
+* Si le morceau a disparu, le plan nomme aussi la piste qui n'a que le preset de la carte du même
+  nom : la 1.1.0 le prenait d'office. Choisi à la main, il est indiscernable, et cède de même au
+  son du morceau.
+* `automation.raw` accepte une valeur entre deux crans : un volume reporté s'écrit exact.
+* `_view_state` porte aussi le nom du morceau : c'est lui que [Défaire] rend quand il change de
+  morceau (`_restore`, qui passe alors par `_set_project`).
+* `tests/donnees/brouillon-1.1.0.pickle` et `.XML` sont un vrai brouillon de la 1.1.0 et son
+  morceau, sans donnée de l'utilisateur. Ne pas les refaire avec le code d'aujourd'hui.
+
+### Vérifié
+
+* La suite, sous Windows : 2 996 réussis, 1 ignoré, 0 échec, en quatre à six minutes par parts parallèles (18 d'un seul tenant), chacune avec son propre dossier temporaire. **Quatre parts, pas huit** : chaque processus réserve 1,7 Go.
+* Le paquet Windows 1.2.0 se construit ici, et l'application construite passe son autovérification, moteur de mixage compris. L'installateur n'a pas été essayé par-dessus une 1.1.0.
+* Mac et Linux : non — il faut l'envoi à GitHub, à faire par lui. **D'abord sans étiquette.**
+
+### Ce qui reste
+
+Au §3.7 d'`ameliorations.md` : ce que l'expertise a relevé et qui attendra la 1.2.1.
+
+---
+
 ## 3 octosexagies. Les lots de volume touchent aussi les morceaux, en place (3 décembre 2026)
 
 **Le but** : la question laissée par la partie B (§3 quinsexagies) — régler les pistes des
 morceaux en place, ou en versions neuves numérotées à côté. Sa réponse, le 3 décembre :
 « je choisis la méthode En place ». Plan :
 `docs/superpowers/plans/2026-12-03-lots-morceaux-en-place.md` ; registre : celui de la partie
-B, lignes « Suite (3 décembre) ». **Rien n'est commité.**
+B, lignes « Suite (3 décembre) ». **Commité le 3 décembre, avec tout le chantier 4 : `85f3034`.**
 
 ### Ce qui a changé pour lui
 
@@ -425,7 +500,7 @@ limité pour le Deluge) ». Quatrième et dernière partie du chantier 4 (§3 qu
 cadre). Conception : `docs/superpowers/specs/2026-11-28-chantier-4-finir-des-deux-cotes-design.md`,
 §8 ; plan : `docs/superpowers/plans/2026-11-28-chantier-4d-master-audio.md` (onze tâches) ;
 registre : `.superpowers/sdd/2026-11-28-chantier-4d-master-audio/progress.md` ; décisions :
-`docs/superpowers/decisions/2026-11-28-chantier-4-decisions.md`. **Rien n'est commité.**
+`docs/superpowers/decisions/2026-11-28-chantier-4-decisions.md`. **Commité le 3 décembre, avec tout le chantier 4 : `85f3034`.**
 
 ### Ce qui a changé pour lui
 
@@ -527,7 +602,7 @@ de la piste audio ». Troisième des quatre parties du chantier 4 (§3 quatersex
 cadre). Conception : `docs/superpowers/specs/2026-11-28-chantier-4-finir-des-deux-cotes-design.md`,
 §7 ; plan : `docs/superpowers/plans/2026-11-28-chantier-4c-mixage-du-deluge.md` (treize tâches) ;
 registre : `.superpowers/sdd/2026-11-28-chantier-4c-mixage-du-deluge/progress.md` ; décisions :
-`docs/superpowers/decisions/2026-11-28-chantier-4-decisions.md`. **Rien n'est commité.**
+`docs/superpowers/decisions/2026-11-28-chantier-4-decisions.md`. **Commité le 3 décembre, avec tout le chantier 4 : `85f3034`.**
 
 ### Ce qui a changé pour lui
 
@@ -611,7 +686,7 @@ fois pour toutes, et comme tout le reste suit proportionnellement, on évite d'a
 modifier manuellement ». Deuxième des quatre parties du chantier 4 (§3 quatersexagies pour le
 cadre). Plan : `docs/superpowers/plans/2026-11-28-chantier-4b-lots.md` (six tâches) ;
 registre : `.superpowers/sdd/2026-11-28-chantier-4b-lots/progress.md` ; décisions :
-`docs/superpowers/decisions/2026-11-28-chantier-4-decisions.md`. **Rien n'est commité.**
+`docs/superpowers/decisions/2026-11-28-chantier-4-decisions.md`. **Commité le 3 décembre, avec tout le chantier 4 : `85f3034`.**
 
 ### Ce que la carte, le firmware et les essais ont montré
 

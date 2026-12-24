@@ -43,7 +43,7 @@ Les trois chantiers sont faits. Le studio et son guide, puis mixer, masteriser, 
 Relevé pendant les chantiers, à décider avec toi :
 
 * **Composer déjà équilibré.** Les morceaux que l'application compose partent déséquilibrés (la basse 10 à 14 dB sous la batterie en médiane, sur 66 morceaux ; 20,8 dB sur le morceau House composé pour la capture du README) ; le guide le répare en trois gestes à l'étape Mixer. Poser l'équilibre dès la composition serait mieux.
-* **Le rendu d'une piste demande beaucoup de mémoire** : jusqu'à 1,7 Go le temps du calcul pour une piste de trois minutes (mesuré sur ton brouillon), parce que l'écoute calcule le son d'un seul tenant. Un morceau de dix minutes en demanderait trois fois plus ; en cas de manque, le calcul devrait s'arrêter sur un message, sans rien abîmer — non essayé. Remède : rendre par tranches.
+* **Le rendu d'une piste demande beaucoup de mémoire** : jusqu'à 1,7 Go le temps du calcul pour une piste de trois minutes (mesuré sur ton brouillon), parce que l'écoute calcule le son d'un seul tenant. Un morceau de dix minutes en demanderait trois fois plus. Le morceau entier, mesuré le 24 décembre : 3,4 Go engagés pour 3 min 46. En cas de manque, le calcul s'arrête sur un message et rien n'est abîmé (éprouvé en provoquant le manque). Remède : rendre par tranches.
 * **À 980 px de large**, la rangée des tranches de la console défile un peu même avec trois pistes : le volet de gauche garde sa largeur.
 * **Le hasard d'une voix se tire du nom du son** : un son sans nom ne sonne pas tout à fait pareil à la page Morceaux et à l'atelier, ni en français et en anglais.
 * **Une recherche sur toute la carte.** Le champ « Rechercher partout » de la barre du haut est retiré : il ne cherchait que des échantillons. `Ctrl+F` vise le champ de la page affichée. Chercher d'un seul geste dans les presets, les kits, les morceaux et les échantillons reste à faire.
@@ -73,7 +73,7 @@ Laissé par la partie C (le mixage est celui du Deluge, REPRISE §3 sexsexagies)
 * **Les seuils de « L'espace »** (envoi de la pièce 8, de l'écho 12, « tout baigne » au-dessus de 30) n'ont pas été passés au banc depuis qu'ils sont au cran de la machine.
 * **Au morceau entier, un envoi refait toutes les pistes** (Cool1 4 : 4,6 s ; un long morceau, peut-être une minute) : il change le son qui fait pomper la réverbération du morceau. Deux pistes : n'inclure cette pompe que dans l'empreinte des pistes qui envoient à la réverbération, ou garder les voix d'un morceau entier sur le disque.
 * **La page Morceaux** n'élit pas la pompe de la réverbération comme l'atelier (chaque son rendu seul y suit la sienne).
-* **Un brouillon venu d'un morceau de la carte**, d'avant cette partie, ne relit pas le master de ce morceau (il reçoit celui d'un morceau neuf) ; le volume du morceau (`songParams`) n'est pas dans `Mix.song`.
+* **Le volume du morceau** (`songParams`) n'est pas dans `Mix.song`.
 * **Le mode manuel de la pompe de la réverbération** (un `<compressor>` de `<reverb>` au volume positif) est lu tel que le fichier le dit, jamais vérifié : aucun de tes morceaux ne s'en sert.
 * **Les pompes que portent les rangées d'un kit** ne sont pas retirées pour lire le niveau (seules celles d'un synthé et de l'étage d'un kit le sont) ; **un synthé sans preset** entend les réglages de sa tranche mais ne les écrit pas.
 
@@ -95,6 +95,15 @@ Laissé par la partie A, à décider avec toi :
 * **Dans une fenêtre étroite** (980 px), [Agrandir] passe sur une seconde ligne de la rangée d'écoute.
 * **F11 sans morceau** ouvre l'éditeur sur un écran vide (« Aucune piste choisie ») au lieu de ne rien faire ; le bouton, lui, est gris.
 * **Pendant l'écoute, l'éditeur suit la tête de lecture** dès que le temps dépasse la largeur : on ne peut pas regarder ailleurs dans le clip tant qu'il joue. À ton usage de dire s'il faut un bouton pour le débrayer.
+
+### 3.7 Laissé pour la 1.2.1 par l'expertise (REPRISE §3 novosexagies)
+
+* **L'étiquette et la version** : rien ne vérifie, dans `paquets.yml`, que l'étiquette posée (`v1.2.0`) est bien `__version__`. Une étiquette en avance publierait des paquets au nom d'avant, et la mise à jour automatique se proposerait sans fin.
+* **Sur Mac, un dossier `noctiluca-dmg-…`** reste dans le dossier temporaire quand la mise à jour échoue en route (`updates._stage_dmg`).
+* **Un morceau rebâti perd ce que l'atelier ne lit pas** : les pistes audio, les réglages propres à chaque clip, les clips sans notes ou en double dans une section, l'effet de modulation. L'annonce le dit depuis la 1.2.0 ; le mieux serait de les garder, d'abord les réglages par clip.
+* **Deux clips du même instrument dans une section** : l'atelier prend le premier du fichier, pas celui qui est actif.
+* **Un brouillon de la 1.1.0 dont le morceau est là, mais plus l'instrument**, relit le morceau à chaque [Défaire]. Aucun cas dans tes données.
+* **Deux variables inutiles** : `block` dans `core/render.py`, `_width` dans `ui/widgets/common.py`.
 
 ---
 

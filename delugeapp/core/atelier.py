@@ -58,7 +58,8 @@ __all__ = [
     "vary_clip", "remove_clip", "set_cell", "add_section", "remove_section",
     "move_section", "regenerate_sound", "sound_variations", "adopt_sound",
     "to_song_spec", "section_parts", "clip_parts", "infer_progression",
-    "from_song", "track_label", "next_key", "parts_for_kind", "drum_rows",
+    "from_song", "restore_song_sounds", "track_label", "next_key",
+    "parts_for_kind", "drum_rows",
     "live_notes", "listen_sounds", "insertion_plan", "clone_project",
     "edit_sound", "FEELS", "feels_for", "toggle_hit", "groove_clip",
     "add_euclid", "fullest_section", "arrangement_parts", "export_midi",
@@ -2872,6 +2873,10 @@ class _Reported:
     machine: list = field(default_factory=list)
     #: Les réglages de la tranche, à poser sur le son écrit.
     settings: object | None = None
+    #: Ce qui multiplie le volume et décale la place, en crans : de quoi
+    #: reporter aussi une courbe (:func:`_curve_on`).
+    factor: float = 1.0
+    turn: int = 0
 
     @property
     def level(self) -> int:
@@ -2931,15 +2936,17 @@ def _reported(project: Project) -> list[_Reported]:
             # La place de l'étage du kit (:func:`.render.kit_stage`).
             pan_old = int(to_display(int((track.kit.params or {}).get(
                 "pan", 0)), bipolar=True))
-        pan_new = max(-25, min(25, pan_old + int(round(25.0 * place))))
+        turn = int(round(25.0 * place))
+        pan_new = max(-25, min(25, pan_old + turn))
         # La loi du volume de la machine : (cran / 25)² — 40 dB par décade.
-        wanted = 0.0 if strip.gain <= mixer.GAIN_FLOOR \
-            else level * 10.0 ** (shift / 40.0)
+        factor = 0.0 if strip.gain <= mixer.GAIN_FLOOR \
+            else 10.0 ** (shift / 40.0)
+        wanted = level * factor
         settings = getattr(strip, "deluge", None) or mixer.DelugeStrip()
         out.append(_Reported(track, int(level), min(50.0, wanted),
                              wanted > 50.5, pan_old, pan_new,
                              strip_.changes(_stage(track), settings),
-                             settings))
+                             settings, factor, turn))
     return out
 
 
@@ -3058,6 +3065,21 @@ def reportable(project: Project) -> bool:
     porter : un volume, une place, un réglage de tranche, le master du
     Deluge ?"""
     return bool(mix_report(project) or master_report(project))
+
+
+def _curve_on(param: str, nodes: list, item: _Reported | None) -> list:
+    """La courbe d'un clip, avec ce que la console donne à sa piste. Sur la
+    machine une courbe **remplace** le réglage du son : laissée telle
+    quelle, elle jouerait au volume et à la place d'avant le mixage. Les
+    autres courbes sont déjà celles qu'on entend."""
+    if item is None or param not in ("volume", "pan"):
+        return nodes
+    low, high = automation.bounds(param)
+    if param == "volume":
+        return [(at, max(low, min(high, value * item.factor)))
+                for at, value in nodes]
+    return [(at, max(low, min(high, value + item.turn)))
+            for at, value in nodes]
 
 
 def _report_on(source, item: _Reported, arm: bool = False):
@@ -3195,7 +3217,8 @@ def to_song_spec(project: Project, name: str, sd=None, lib=None,
                 continue
             curves = {} if track.kind != "synth" else {
                 param: [(int(step) * songwriter.STEP, value)
-                        for step, value in nodes]
+                        for step, value in _curve_on(
+                            param, nodes, reported.get(track.uid))]
                 for param, nodes in (clip.automation or {}).items() if nodes}
             # Une courbe court sur tout le clip : replié, il la couperait.
             if not curves:
@@ -3829,6 +3852,71 @@ def source_kept(track: AtelierTrack) -> bool:
     return getattr(sound, "origin", "") == SONG_ORIGIN
 
 
+def _song_key(track: AtelierTrack) -> tuple:
+    """L'instrument du morceau que joue la piste : nature, nom, dossier."""
+    info = track.existing or {}
+    return (track.kind, (info.get("name") or "").casefold(),
+            (info.get("folder") or "").casefold())
+
+
+def _awaits_sound(project: Project, track: AtelierTrack) -> bool:
+    """La piste vient-elle du morceau sans en avoir jamais eu le son ?
+
+    La 1.1.0 ne lisait pas les sons d'un morceau : elle prenait le preset de
+    la carte du même nom, ou rien. Un son choisi depuis — « Autre son »,
+    « Choisir sur la carte » — n'est ni l'un ni l'autre, et reste : le nom
+    seul ne suffit pas à les distinguer, un kit de l'atelier s'appelle
+    toujours ATELIER ; le preset pris d'office vient d'un fichier."""
+    if track.existing is None or track.kind not in ("synth", "kit"):
+        return False
+    was = (project.opened or {}).get("tracks", {}).get(track.uid)
+    if was is None or was.get("sound"):
+        return False
+    sound = track.kit if track.is_drums else track.preset
+    if sound is None:
+        return True
+    return (not track.edited and getattr(sound, "path", None) is not None
+            and (sound.name or "").casefold()
+            == (track.existing.get("name") or "").casefold())
+
+
+def restore_song_sounds(project: Project, sd) -> list[str]:
+    """Rend à un brouillon de la 1.1.0 ce qu'elle ne lisait pas dans le
+    morceau d'où il part : le son de ses pistes, la réverbération et le
+    compresseur du morceau. Rend le nom des pistes servies.
+
+    Sans cela, le morceau rebâti (:func:`to_song_spec`) recevait un autre
+    kit et d'autres synthés. Ne lève jamais : un morceau disparu ou
+    illisible laisse le brouillon tel quel, et le plan d'écriture dit ce qui
+    sera remplacé (:func:`writing_notes`)."""
+    from . import songmaster
+    from .model import Song
+
+    if not project.song_rel or sd is None:
+        return []
+    waiting = [t for t in project.tracks if _awaits_sound(project, t)]
+    if not waiting:
+        return []
+    try:
+        twin = from_song(Song.load(sd.abs(project.song_rel)), sd)
+    except Exception as exc:          # noqa: BLE001 - le brouillon s'ouvre
+        log.warning("sons de %s non repris : %s", project.song_rel, exc)
+        return []
+    sources = {_song_key(t): t for t in twin.tracks if source_kept(t)}
+    served: list[str] = []
+    for track in waiting:
+        source = sources.get(_song_key(track))
+        if source is None:
+            continue
+        track.preset, track.kit = source.preset, source.kit
+        keep_level(track)
+        project.opened["tracks"][track.uid]["sound"] = True
+        served.append(track_label(track))
+    if served and project.mix.song == songmaster.new():
+        project.mix.song = twin.mix.song
+    return served
+
+
 def _card_preset(sd, name: str, folder: str):
     from .model import SynthPreset
     from .songpack import find_preset
@@ -4082,6 +4170,19 @@ def writing_notes(project: Project, report: bool = False) -> list[str]:
                    % (firmware or "?"))
     if report and reportable(project):
         out.append(tr("le mixage de la console se reporte sur le Deluge"))
+    if out:
+        # Une piste dont on n'a pas le son en reçoit un autre à l'écriture :
+        # cela se dit.
+        for track in project.tracks:
+            if track.existing is None or track.kind not in ("synth", "kit"):
+                continue
+            if (track.kit if track.is_drums else track.preset) is None:
+                out.append(tr("%s : son du morceau introuvable, un autre le "
+                              "remplacera") % track_label(track))
+            elif _awaits_sound(project, track):
+                out.append(tr("%s : son du morceau introuvable, celui de la "
+                              "carte du même nom le remplacera")
+                           % track_label(track))
     return out
 
 
@@ -4120,7 +4221,8 @@ def _rows_for(target_bar: int, rows: dict, length: int) -> tuple[dict, int]:
         scaled = [Note(pos=int(round(n.pos * ratio)),
                        length=max(1, int(round(n.length * ratio))),
                        velocity=n.velocity, condition=n.condition,
-                       lift=n.lift) for n in notes]
+                       lift=n.lift, iterance=n.iterance, fill=n.fill)
+                  for n in notes]
         out[y] = songwriter._clean_notes(scaled, new_length)
     return {y: n for y, n in out.items() if n}, new_length
 

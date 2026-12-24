@@ -228,6 +228,43 @@ def _ecoute() -> bool:
     return True
 
 
+def _mixage() -> bool:
+    """Un mélange de deux pistes, tout le master ouvert : la console et le
+    fichier fini ont leurs propres boucles compilées, que :func:`_ecoute`
+    n'appelle pas."""
+    import numpy as np
+
+    from delugeapp.core import dsp, mixdsp, mixer
+
+    trames = mixer.SR // 2
+    temps = np.arange(trames, dtype=np.float32) / mixer.SR
+    pistes = {rang: np.repeat((0.2 * np.sin(2 * np.pi * freq * temps))
+                              .astype(np.float32)[:, None], 2, axis=1)
+              for rang, freq in ((1, 110.0), (2, 880.0))}
+    mix = mixer.Mix()
+    mix.strips[1] = mixer.Strip(pan=0.2)
+    mix.master = mixer.Master(audio=mixer.AudioMaster(
+        clean_hpf=25.0, mono_below=120.0, eq_low=2.0, eq_high=-2.0,
+        dyn_low=0.5, dyn_mid=0.5, dyn_high=0.5, glue=0.5, warmth=0.3,
+        width=1.2, drive=3.0))
+    debut = time.perf_counter()
+    audio = mixer.bounce(pistes, mix, source=1)
+    duree = time.perf_counter() - debut
+    boucles = [b for b in vars(mixdsp).values()
+               if isinstance(b, dsp._Boucle)]
+    if not dsp.compiled() or not all(b._compiled_fn for b in boucles):
+        log.error("ÉCHEC   mixage : une boucle n'a pas compilé (voir plus "
+                  "haut)")
+        return False
+    if audio is None or not np.isfinite(audio).all() \
+            or not 1e-3 < float(np.abs(audio).max()) <= 1.0:
+        log.error("ÉCHEC   mixage : rendu muet, abîmé ou saturé")
+        return False
+    log.info("ok      mixage : %d boucles compilées, une demi-seconde "
+             "mixée et masterisée en %.1f s", len(boucles), duree)
+    return True
+
+
 def _refuser_les_modales() -> None:
     """Chaque dialogue répond « non » : hors écran, une fenêtre modale
     figerait la vérification sans un mot."""
@@ -339,7 +376,8 @@ def run(rapport: str | None = None, fenetre: bool = True) -> int:
                  _verifier("tables", _tables),
                  _verifier("audio", _audio),
                  _verifier("decodeur", _decodeur),
-                 _verifier("ecoute", _ecoute)]
+                 _verifier("ecoute", _ecoute),
+                 _verifier("mixage", _mixage)]
         if fenetre:
             bilan.append(_verifier("fenetre", lambda: _fenetre(app)))
         echecs = bilan.count(False)

@@ -442,6 +442,9 @@ class AtelierPage(Page):
         #: [Reporter le mixage sur le Deluge] : cochée tant qu'on ne la
         #: décoche pas, pour ce morceau.
         self._report_wanted = True
+        #: Un brouillon attend la carte pour relire les sons de son morceau
+        #: (:meth:`_reread_sounds`).
+        self._sounds_due = False
         #: La piste pour laquelle la rangée « Automation » a ses valeurs.
         self._auto_for: int | None = None
         #: Le rendu de chaque partie et de la batterie, d'une écoute à
@@ -2893,13 +2896,17 @@ class AtelierPage(Page):
         """Mesure le fichier ``path`` dans un fil. ``chosen`` : on vient de
         le choisir — il devient la référence du projet s'il se lit."""
         self._reference_tried = str(path)
+        ident = self._project.ident if self._project is not None else ""
         self.run(_measure_reference, path,
                  on_result=self.guard(
                      lambda result, p=str(path), c=chosen:
-                     self._reference_measured(result, p, c)),
+                     self._reference_measured(result, p, c, ident)),
                  title=tr("Mesure de la référence"), quiet=not chosen)
 
-    def _reference_measured(self, result, path: str, chosen: bool) -> None:
+    def _reference_measured(self, result, path: str, chosen: bool,
+                            ident: str) -> None:
+        if self._project is not None and self._project.ident != ident:
+            return                  # choisie pour un autre morceau
         measure, error = result
         if measure is None:
             self.say(tr("Référence illisible (%s) : %s")
@@ -3542,6 +3549,14 @@ class AtelierPage(Page):
     # -- état --------------------------------------------------------------- #
 
     def _refresh(self) -> None:
+        if self._sounds_due and self.ctx.has_card:
+            # La carte est revenue : un brouillon de la 1.1.0 y relit ses
+            # sons, et la page se remet où elle en était.
+            relus = self._reread_sounds(self._project)
+            if relus:
+                self._restore(self._project, self._view_state())
+                self.say(relus)
+                return
         self._fill_tracks()
         self._fill_chords()
         self._update_hero()
@@ -4077,6 +4092,9 @@ class AtelierPage(Page):
         self._pick_row_button.setEnabled(self._kit_row_button.isEnabled())
         external = track is not None and track.kind in ("midi", "cv")
         self._channel.setVisible(external)
+        # Celui d'une piste du morceau d'origine lui appartient, comme son
+        # volume : l'atelier ne saurait pas l'y récrire.
+        self._channel.setEnabled(external and track.existing is None)
         self._channel_label.setVisible(external)
         self._show_volume(track)
         self._show_listening()
@@ -4137,7 +4155,7 @@ class AtelierPage(Page):
 
     def _view_state(self) -> tuple:
         return (self._uid, self._clip_key, self._section,
-                self._tabs.currentIndex())
+                self._tabs.currentIndex(), self._song_name.text())
 
     def _checkpoint(self, gesture: str, coalesce: bool = False,
                     edit: bool = True, key=None, listen: bool = True,
@@ -4212,7 +4230,10 @@ class AtelierPage(Page):
         """Remet un projet gardé, et la vue d'alors. ``mixing`` : le geste
         rendu est un réglage de console — les pistes sont les mêmes, et
         l'écoute continue : mixer, c'est comparer."""
-        if project is not None and self._project is not None:
+        uid, key, section, step, name = view
+        other = project is not None and self._project is not None \
+            and project.ident != self._project.ident
+        if project is not None and self._project is not None and not other:
             # Ce qui est écrit — sur la carte, ou en fichier audio — ne se
             # défait pas.
             project.written = dict(self._project.written)
@@ -4220,8 +4241,14 @@ class AtelierPage(Page):
         if not mixing:
             self._stop()
         self._last_gesture = ("", 0.0)
+        # Un état gardé avant que la carte ait rendu ses sons au brouillon.
+        self._reread_sounds(project)
+        if other:
+            # Un autre morceau que celui qu'on quitte : rien de celui-ci ne
+            # le suit — ni sourdine, ni proposition, ni nom.
+            self._set_project(project)
+            self._song_name.setText(name)
         self._project = project
-        uid, key, section, step = view
         if project is None or project.track(uid) is None:
             uid = project.tracks[0].uid if project and project.tracks \
                 else None
@@ -4489,6 +4516,7 @@ class AtelierPage(Page):
                 pass
             return
         self._reached = int(meta.get("reached", CLIPS))
+        relus = self._reread_sounds(project)
         self._set_project(project)
         if meta.get("name_field"):
             self._song_name.setText(str(meta["name_field"]))
@@ -4503,10 +4531,23 @@ class AtelierPage(Page):
                        project.song_name if project.song_rel else "",
                        project.style.root, project.style.scale,
                        project.bars, project.style.tempo())
+        if relus:
+            message += " " + relus
         # Une console d'avant le chantier 4, convertie : dit une fois.
         if meta.get("converted"):
             message += " " + str(meta["converted"])
         self.say(message)
+
+    def _reread_sounds(self, project) -> str:
+        """Relit dans leur morceau les sons d'un brouillon de la 1.1.0, qui
+        ne les gardait pas, et rend ce qu'il faut en dire — rien quand il n'y
+        avait rien à relire. Sans carte, ce sera à son retour
+        (:meth:`_refresh`) ; avec elle, une fois suffit."""
+        self._sounds_due = not self.ctx.has_card
+        if self._sounds_due or project is None \
+                or not atelier.restore_song_sounds(project, self.sd):
+            return ""
+        return tr("Ses sons ont été relus dans le morceau.")
 
     def _draft_meta(self, project) -> dict:
         """La fiche d'un morceau gardé sur l'ordinateur : de quoi le nommer
@@ -4609,15 +4650,17 @@ class AtelierPage(Page):
         self._shelve()
         self._checkpoint(N_("brouillon ouvert"), edit=False)
         self._reached = int(meta.get("reached", CLIPS))
+        relus = self._reread_sounds(project)
         self._set_project(project)
         if meta.get("name_field"):
             self._song_name.setText(str(meta["name_field"]))
         noms = list(STEPS)
         etape = meta.get("step", "")
         self.show_step(noms.index(etape) if etape in noms else CLIPS)
-        self.say(tr("« %s » est de nouveau dans l'atelier, tel que vous "
-                    "l'aviez laissé.")
-                 % (meta.get("name") or self._default_name(project)))
+        message = tr("« %s » est de nouveau dans l'atelier, tel que vous "
+                     "l'aviez laissé.") \
+            % (meta.get("name") or self._default_name(project))
+        self.say(message + " " + relus if relus else message)
         return True
 
     # -- le style ---------------------------------------------------------- #
@@ -7649,9 +7692,12 @@ class AtelierPage(Page):
         project = self._project
         return tr("« %s » sera rebâti depuis le projet, avec ses sons, dans "
                   "un fichier neuf — ni retouché ni complété, parce que : "
-                  "%s. Ce que l'atelier ne lit pas dans un morceau — son "
-                  "arrangement en mode arrangeur — n'y sera pas ; l'original "
-                  "reste tel quel.") % (
+                  "%s. Le fichier neuf n'aura pas tout de l'original, qui "
+                  "reste tel quel : ni son arrangement en mode arrangeur, ni "
+                  "ses pistes audio, ni les réglages de son propres à un "
+                  "clip (une piste garde ceux de son premier clip), ni les "
+                  "clips sans notes ou en double dans une section, ni son "
+                  "effet de modulation.") % (
             project.song_name, " ; ".join(atelier.writing_notes(
                 project, report=self._report_now())))
 
@@ -7837,7 +7883,9 @@ class AtelierPage(Page):
         self.run(_export_master, self._song_tracks,
                  atelier.clone_project(project), target,
                  self.sd if self.ctx.has_card else None, bits, stems, kept,
-                 on_result=self.guard(self._exported),
+                 on_result=self.guard(
+                     lambda outcome, ident=project.ident:
+                     self._exported(outcome, ident)),
                  on_error=self.guard(self._export_failed),
                  title=tr("Export du morceau"))
 
@@ -7892,7 +7940,8 @@ class AtelierPage(Page):
             lines.append(tr("Remplace : %s") % ", ".join(existing))
         return "\n".join(lines)
 
-    def _exported(self, outcome) -> None:
+    def _exported(self, outcome, ident: str) -> None:
+        """L'export du morceau ``ident`` est fini."""
         self._exporting = False
         self._update_actions()
         result, error = outcome
@@ -7917,8 +7966,9 @@ class AtelierPage(Page):
         self.say(text)
         self._export_result.setText(tr("Écrit : %s") % first + "\n" + text)
         self._export_result.setVisible(True)
-        if self._project is not None:
-            # Le projet s'en souvient : le ruban dit « audio exporté ».
+        if self._project is not None and self._project.ident == ident:
+            # Le projet s'en souvient : le ruban dit « audio exporté ». Un
+            # autre, ouvert pendant l'écriture, n'est pas exporté, lui.
             self._project.exported = str(first)
             self._draft_timer.start()
             self._guide_now()

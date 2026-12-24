@@ -5586,6 +5586,72 @@ class TestReporterLeMixage(CarteCase):
         self.assertIn("Ne contient pas : le master audio — il n'est que "
                       "dans le fichier exporté.", seul.summary)
 
+    def _noeuds(self, projet, param, **options):
+        """Les valeurs, au cran, de la courbe ``param`` telle que le fichier
+        écrit la porte — la seule du morceau."""
+        from delugeapp.core import automation, songwriter
+        from delugeapp.core.fixedpoint import to_unit
+
+        spec = atelier.to_song_spec(projet, "COURBE", sd=self.sd,
+                                    lib=self.lib, **options)
+        courbes = {el.get(param) for el in songwriter.build(spec).root.iter()
+                   if automation.is_curve(el.get(param) or "")}
+        self.assertEqual(len(courbes), 1, courbes)
+        _valeur, noeuds = automation.decode(courbes.pop())
+        return [to_unit(v) * 50.0 for _pos, v, _glisse in noeuds]
+
+    def test_une_courbe_de_volume_suit_le_mixage(self):
+        """Une courbe remplace le volume du son : laissée telle quelle, son
+        clip jouait sur la machine au niveau d'avant le mixage — douze
+        décibels au-dessus des autres dans un morceau composé ici."""
+        projet = self._projet()
+        projet.mix.master.gain = 0.0
+        basse = self._piste(projet, "Basse")
+        cle = next(s.cells[basse.uid] for s in projet.sections
+                   if s.cells.get(basse.uid))
+        atelier.set_automation(projet, basse.uid, cle, "volume", "montée",
+                               30, 40)
+        projet.mix.strip(basse.uid).gain = -12.0
+        loi = 10.0 ** (-12.0 / 40.0)
+        posee = self._noeuds(projet, "volume")
+        self.assertGreater(posee[-1], posee[0])
+        noeuds = self._noeuds(projet, "volume", report_mix=True)
+        self.assertEqual(len(noeuds), len(posee))
+        for noeud, avant in zip(noeuds, posee):
+            self.assertAlmostEqual(noeud, avant * loi, places=3)
+        # Plus fort que la machine ne va : au maximum, pas au-delà.
+        projet.mix.strip(basse.uid).gain = 12.0
+        self.assertAlmostEqual(
+            max(self._noeuds(projet, "volume", report_mix=True)), 50.0,
+            places=3)
+        # Une tranche muette l'est aussi pour la courbe.
+        from delugeapp.core import mixer
+
+        projet.mix.strip(basse.uid).gain = mixer.GAIN_FLOOR
+        self.assertEqual(
+            max(self._noeuds(projet, "volume", report_mix=True)), 0.0)
+        # Sans report, et dans le projet, la courbe est celle qu'on a posée.
+        noeuds = self._noeuds(projet, "volume")
+        self.assertAlmostEqual(noeuds[0], 30.0, places=3)
+        self.assertEqual(basse.clip(cle).automation["volume"][0], (0, 30))
+
+    def test_une_courbe_de_place_suit_la_place_de_la_console(self):
+        projet = self._projet()
+        projet.mix.master.gain = 0.0
+        basse = self._piste(projet, "Basse")
+        cle = next(s.cells[basse.uid] for s in projet.sections
+                   if s.cells.get(basse.uid))
+        atelier.set_automation(projet, basse.uid, cle, "pan", "montée",
+                               -10, 20)
+        avant = self._noeuds(projet, "pan", report_mix=True)
+        projet.mix.strip(basse.uid).pan = 0.3
+        _uid, _cran, place, _p = atelier.mix_report(projet)[0]
+        self.assertGreater(place, 0)
+        apres = self._noeuds(projet, "pan", report_mix=True)
+        self.assertAlmostEqual(apres[0] - avant[0], place, places=3)
+        self.assertAlmostEqual(max(apres), min(50.0, max(avant) + place),
+                               places=3)
+
     def test_la_marge_de_la_sortie_baisse_toutes_les_pistes(self):
         """Un morceau composé ici part avec douze décibels de marge : sans
         la reporter, la machine le jouerait douze décibels plus fort que le

@@ -373,6 +373,8 @@ TEXTS = {
         "This draft is the current song.",
     "Ce brouillon ne se relit pas : %s.": "This draft cannot be read: %s.",
     "brouillon ouvert": "draft opened",
+    "Ses sons ont été relus dans le morceau.":
+        "Its sounds were read again from the song.",
     "« %s » est de nouveau dans l'atelier, tel que vous l'aviez laissé.":
         "“%s” is back in the studio, as you left it.",
     "Rendu de la rangée": "Rendering the row",
@@ -624,13 +626,18 @@ TEXTS = {
         "Edit it, add a track or a section to it: the studio will write a "
         "new version of it, and the original will stay as it is.",
     "« %s » sera rebâti depuis le projet, avec ses sons, dans un fichier "
-    "neuf — ni retouché ni complété, parce que : %s. Ce que l'atelier ne lit "
-    "pas dans un morceau — son arrangement en mode arrangeur — n'y sera pas "
-    "; l'original reste tel quel.":
+    "neuf — ni retouché ni complété, parce que : %s. Le fichier neuf n'aura "
+    "pas tout de l'original, qui reste tel quel : ni son arrangement en mode "
+    "arrangeur, ni ses pistes audio, ni les réglages de son propres à un "
+    "clip (une piste garde ceux de son premier clip), ni les clips sans "
+    "notes ou en double dans une section, ni son effet de modulation.":
         "“%s” will be rebuilt from the project, with its sounds, in a new "
-        "file — neither edited nor completed, because: %s. What the studio "
-        "does not read in a song — its arrangement in arranger mode — will "
-        "not be in it; the original stays as it is.",
+        "file — neither edited nor completed, because: %s. The new file will "
+        "not have everything the original has, which stays as it is: not its "
+        "arrangement in arranger mode, nor its audio tracks, nor the sound "
+        "settings of a single clip (a track keeps those of its first clip), "
+        "nor the clips without notes or doubled in a section, nor its "
+        "modulation effect.",
     "Un morceau neuf dans SONGS, sections et arrangement compris ; aucun "
     "fichier n'est remplacé.":
         "A new song in SONGS, sections and arrangement included; no file is "

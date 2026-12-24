@@ -133,6 +133,12 @@ TEXTS = {
     "filtre de détection": "detection filter",
     "dosage": "blend",
     "Sortie du Deluge : %s": "Deluge output: %s",
+    "%s : son du morceau introuvable, celui de la carte du même nom le "
+    "remplacera":
+        "%s: the song's sound was not found, the card's sound of the same "
+        "name will replace it",
+    "%s : son du morceau introuvable, un autre le remplacera":
+        "%s: the song's sound was not found, another one will replace it",
     "le mixage de la console se reporte sur le Deluge":
         "the console mix is carried over to the Deluge",
     # Chantier 4 : un brouillon d'avant, converti

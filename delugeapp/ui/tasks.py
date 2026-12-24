@@ -201,6 +201,14 @@ class Worker(QObject):
             for key, value in self._supported_extras().items():
                 kwargs.setdefault(key, value)
             result = self._fn(*self._args, **kwargs)
+        except MemoryError:
+            # numpy le dit en anglais, avec la forme du tableau ; Python, sans
+            # un mot. Ce qu'il faut en savoir est ce qu'on peut y faire.
+            # Prévenir d'abord : le journal, lui, veut encore de la mémoire.
+            self.failed.emit(tr("mémoire insuffisante, fermez d'autres "
+                                "applications puis recommencez"))
+            log.exception("mémoire insuffisante pour la tâche %r",
+                          getattr(self._fn, "__name__", self._fn))
         except Exception as exc:  # noqa: BLE001 - rempart volontaire
             log.exception("échec de la tâche %r", getattr(self._fn, "__name__", self._fn))
             detail = str(exc).strip() or exc.__class__.__name__

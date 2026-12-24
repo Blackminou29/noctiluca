@@ -5,4 +5,6 @@ TEXTS = {
     "Traitement…": "Working…",
     "Annuler": "Cancel",
     "Échec : %s": "Failed: %s",
+    "mémoire insuffisante, fermez d'autres applications puis recommencez":
+        "not enough memory, close other applications and try again",
 }
