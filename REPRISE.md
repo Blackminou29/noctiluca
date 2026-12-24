@@ -408,7 +408,14 @@ de plus, tous reproduits, tous corrigés avec leur essai vu rouge d'abord.
 
 * La suite, sous Windows : 2 996 réussis, 1 ignoré, 0 échec, en quatre à six minutes par parts parallèles (18 d'un seul tenant), chacune avec son propre dossier temporaire. **Quatre parts, pas huit** : chaque processus réserve 1,7 Go.
 * Le paquet Windows 1.2.0 se construit ici, et l'application construite passe son autovérification, moteur de mixage compris. L'installateur n'a pas été essayé par-dessus une 1.1.0.
-* Mac et Linux : non — il faut l'envoi à GitHub, à faire par lui. **D'abord sans étiquette.**
+* GitHub, premier passage (`e2c939a`, envoyé par lui le 24 décembre) : les tests Windows, les
+  paquets Windows et Linux au vert ; **les tests Linux en échec** ; le Mac jamais lancé, faute de
+  machine libre. Le journal ne se lit que connecté : les échecs ont été cherchés ici, en imitant
+  Linux — police DejaVu seule (`QT_QPA_FONTDIR`), dossier sensible à la casse, `midiport` sans
+  Windows. Quatre essais d'interface en tort, aucun défaut du logiciel : **sous Windows, hors
+  écran, Qt n'a aucune police**, et un essai qui compte des pixels ou suppose une largeur peut y
+  passer à vide ; la pastille du Deluge est cachée hors de Windows. Corrigés ; la suite entière
+  passe ensuite façon Mac (Arial, sans MIDI) et sous Windows. À confirmer par GitHub.
 
 ### Ce qui reste
 

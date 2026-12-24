@@ -2260,24 +2260,36 @@ class TestGeneratorPage(PageCase):
         vue = zone.viewport()
         grille = page._nudge_colonnes
         # Le seuil se mesure sur ce que cinq colonnes demandent : au moins
-        # cinq paires de pads de 36 px et leurs écarts.
+        # cinq paires de pads, à leur plus petite largeur, et leurs écarts.
+        # Le reste vient des noms, donc de la police : Windows n'en donne
+        # aucune à cette suite, Linux et le Mac en ont.
+        mini = min(b.minimumWidth() for b in page._nudge_buttons)
+        self.assertGreaterEqual(mini, 30)
         seuil = grille.threshold()
-        self.assertGreaterEqual(seuil, 5 * (2 * 36 + 4) + 4 * 6)
-        vues = set()
-        for largeur in (916, 1000, 1100, 1250, 1400, 1700, 2100, 2600):
-            page.resize(largeur, 600)
+        self.assertGreaterEqual(seuil, 5 * (2 * mini + 4) + 4 * 6)
+
+        def verifie(quoi) -> int:
             _APP.processEvents()
             colonnes = grille.colonnes()
-            vues.add(colonnes)
             self.assertEqual(colonnes, 5 if vue.width() >= seuil else 3,
-                             (largeur, vue.width(), seuil))
+                             (quoi, vue.width(), seuil))
             for bouton in page._nudge_buttons:
                 droite = bouton.mapTo(vue, QPoint(0, 0)).x() \
                     + bouton.width()
                 self.assertLessEqual(droite, vue.width(),
-                                     (largeur, bouton.accessibleName()))
-        # Les deux dispositions ont été vues : serrée, puis au large.
-        self.assertEqual(vues, {3, 5})
+                                     (quoi, bouton.accessibleName()))
+            return colonnes
+
+        for largeur in (916, 1000, 1100, 1250, 1400, 1700, 2100, 2600):
+            page.resize(largeur, 600)
+            verifie(largeur)
+        # De part et d'autre du seuil, quelle que soit la police : serrée,
+        # puis au large.
+        bord = zone.width() - vue.width()
+        zone.setFixedWidth(seuil - 1 + bord)
+        self.assertEqual(verifie("sous le seuil"), 3)
+        zone.setFixedWidth(seuil + bord)
+        self.assertEqual(verifie("au seuil"), 5)
 
     def test_variations(self):
         page = self._page()
@@ -8178,8 +8190,22 @@ class TestLeNiveauDeSortie(MainWindowCase):
         win.ctx.player = lecteur
         return lecteur
 
+    def _machine_midi(self) -> None:
+        """La pastille du Deluge ne se montre que sur une machine qui parle
+        MIDI : hors de Windows elle est cachée, et n'a ni place ni largeur
+        à comparer (GitHub, Linux, 24 décembre 2026)."""
+        from unittest import mock
+
+        from delugeapp.core import midiport
+
+        patch = mock.patch.object(midiport, "available", lambda: True)
+        patch.start()
+        self.addCleanup(patch.stop)
+
     def test_il_est_entre_le_lecteur_et_la_pastille(self):
+        self._machine_midi()
         win = self.window()
+        self.assertTrue(win._deluge_chip.isVisible())
         niveau = win._meter
         self.assertTrue(niveau.isVisible())
         self.assertIs(niveau.parentWidget(), win._header)
@@ -8273,6 +8299,7 @@ class TestLeNiveauDeSortie(MainWindowCase):
     def test_serree_la_barre_ne_garde_que_les_voyants(self):
         """Le texte du niveau cède après le nom, avant le mot de la
         pastille ; au large, il revient."""
+        self._machine_midi()
         win = self.window()
         self.assertEqual(self.mw.HEADER_TIERS, 5)
 
@@ -12494,13 +12521,17 @@ class TestLesEtapesDuStudio(WidgetCase):
         self.assertLess(court.name_hint(), 78)
 
         def encre(bouton) -> int:
-            """Ce qui est tracé à droite du pad : le nom."""
-            image = bouton.grab().toImage()
-            fond = image.pixelColor(image.width() - 1, 1)
-            debut = int(bouton.pad_rect().right()) + 6
-            return sum(1 for x in range(debut, image.width())
-                       for y in range(image.height())
-                       if image.pixelColor(x, y) != fond)
+            """Ce que le nom ajoute au dessin : la même étape, avec puis
+            sans lui. Le fond est un dégradé, et l'étape choisie a un
+            cadre : une couleur de fond unique les prenait pour le nom."""
+            avec, nom = bouton.grab().toImage(), bouton.text()
+            bouton.setText("")
+            sans = bouton.grab().toImage()
+            bouton.setText(nom)
+            self.assertEqual(avec.size(), sans.size())
+            return sum(1 for x in range(avec.width())
+                       for y in range(avec.height())
+                       if avec.pixelColor(x, y) != sans.pixelColor(x, y))
 
         self.assertGreater(encre(court), 0, "le nom n'est pas tracé")
         # Serrée sous la largeur de son nom, elle ne garde que son pad.
@@ -12509,6 +12540,11 @@ class TestLesEtapesDuStudio(WidgetCase):
         self.assertLess(court.width(), court.name_hint())
         self.assertFalse(court.shows_name())
         self.assertEqual(encre(court), 0)
+        # À un pixel près aussi, là où un bout de nom aurait la place.
+        court.resize(court.name_hint() - 1, court.height())
+        self.assertEqual(encre(court), 0)
+        court.resize(court.name_hint(), court.height())
+        self.assertGreater(encre(court), 0)
 
     def test_chaque_etape_dit_ou_elle_en_est(self):
         ruban = self._ruban()
