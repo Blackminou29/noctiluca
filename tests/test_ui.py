@@ -19437,7 +19437,11 @@ class TestLEditeurDeClip(EcouteCase):
         """Un bouton cliqué à la souris garde le clavier, et Espace
         l'actionnait de nouveau : après [En boucle], la touche éteignait la
         boucle au lieu d'écouter ; après le pinceau, elle ouvrait sa liste.
-        Espace va à l'écoute, où que soit le clavier."""
+        Espace va à l'écoute, où que soit le clavier.
+
+        Sur le Mac, une liste ne prend pas le clavier au clic, seulement à
+        la touche Tab (GitHub, 24 décembre 2026) : il reste au bouton
+        d'avant, et Espace doit écouter là aussi."""
         from PyQt6.QtTest import QTest
 
         page = self._page()
@@ -19447,21 +19451,30 @@ class TestLEditeurDeClip(EcouteCase):
         fenetre = self._ouvrir(page)
         fenetre.activateWindow()
         _APP.processEvents()
-        for nom, piece in (("En boucle", fenetre.loop_button),
-                           ("le pinceau", fenetre.brush)):
+        for nom, piece, au_clic in (
+                ("En boucle", fenetre.loop_button, True),
+                ("le pinceau, au clic", fenetre.brush, True),
+                ("le pinceau, à la touche Tab", fenetre.brush, False)):
             with self.subTest(piece=nom):
                 if self.lecteur.is_playing:
                     self._clic(page._stop_button)
                 deja = len(self.lecteur.joues)
-                QTest.mouseClick(piece, Qt.MouseButton.LeftButton)
+                if au_clic:
+                    QTest.mouseClick(piece, Qt.MouseButton.LeftButton)
+                else:
+                    fenetre.loop_button.setFocus()
+                    piece.setFocus(Qt.FocusReason.TabFocusReason)
                 _APP.processEvents()
                 if piece is fenetre.brush:
                     piece.hidePopup()
                     _APP.processEvents()
                 allumee = fenetre.loop_button.isChecked()
                 tient = fenetre.focusWidget()
-                self.assertIs(tient, piece, "la pièce cliquée tient le "
-                                            "clavier")
+                permis = {piece}
+                if au_clic and not (piece.focusPolicy()
+                                    & Qt.FocusPolicy.ClickFocus):
+                    permis = {fenetre.loop_button}
+                self.assertIn(tient, permis, "qui tient le clavier")
                 QTest.keyClick(tient, Qt.Key.Key_Space)
                 _APP.processEvents()
                 self.assertEqual(fenetre.loop_button.isChecked(), allumee,

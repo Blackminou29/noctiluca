@@ -415,7 +415,11 @@ de plus, tous reproduits, tous corrigés avec leur essai vu rouge d'abord.
   Windows. Quatre essais d'interface en tort, aucun défaut du logiciel : **sous Windows, hors
   écran, Qt n'a aucune police**, et un essai qui compte des pixels ou suppose une largeur peut y
   passer à vide ; la pastille du Deluge est cachée hors de Windows. Corrigés ; la suite entière
-  passe ensuite façon Mac (Arial, sans MIDI) et sous Windows. À confirmer par GitHub.
+  passe ensuite façon Mac (Arial, sans MIDI) et sous Windows.
+* GitHub, deuxième passage (`b390afc`) : les trois paquets, les tests Windows et Linux au vert ;
+  sur le Mac, **un seul échec sur 2 997**, dans un essai : une liste déroulante n'y prend pas le
+  clavier au clic, seulement à la touche Tab. Espace lance bien l'écoute dans les deux cas ;
+  l'essai le vérifie maintenant ainsi. À confirmer par le passage suivant.
 
 ### Ce qui reste
 
