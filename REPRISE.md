@@ -418,8 +418,15 @@ de plus, tous reproduits, tous corrigés avec leur essai vu rouge d'abord.
   passe ensuite façon Mac (Arial, sans MIDI) et sous Windows.
 * GitHub, deuxième passage (`b390afc`) : les trois paquets, les tests Windows et Linux au vert ;
   sur le Mac, **un seul échec sur 2 997**, dans un essai : une liste déroulante n'y prend pas le
-  clavier au clic, seulement à la touche Tab. Espace lance bien l'écoute dans les deux cas ;
-  l'essai le vérifie maintenant ainsi. À confirmer par le passage suivant.
+  clavier au clic, seulement à la touche Tab. L'essai joue maintenant les deux.
+* GitHub, troisième passage (`226afce`) : le Mac d'abord sans machine libre, puis son paquet au
+  vert et **le même essai en échec**, plus loin : une fois la liste fermée, Espace allait au
+  bouton. L'échec d'avant arrêtait l'essai plus tôt, et l'avait caché. Cause lue dans Qt 6.11 et
+  reproduite ici : sans écran, une liste ouverte devient la fenêtre active, sur le Mac seulement
+  (`notifyActiveWindowChange`), et personne ne rend la main quand elle se ferme. Un vrai Mac ne
+  donne pas la main à une liste (`canBecomeKeyWindow`) : le logiciel n'est pas en cause d'après
+  ce code, mais **personne n'a essayé Espace sur un vrai Mac**. L'essai rend la main, et vérifie
+  que l'éditeur l'a. À confirmer par le passage suivant.
 
 ### Ce qui reste
 

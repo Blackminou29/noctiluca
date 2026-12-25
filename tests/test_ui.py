@@ -19441,7 +19441,12 @@ class TestLEditeurDeClip(EcouteCase):
 
         Sur le Mac, une liste ne prend pas le clavier au clic, seulement à
         la touche Tab (GitHub, 24 décembre 2026) : il reste au bouton
-        d'avant, et Espace doit écouter là aussi."""
+        d'avant, et Espace doit écouter là aussi.
+
+        Sur le Mac sans écran de GitHub, la liste ouverte devient la fenêtre
+        active, et personne ne rend la main à l'éditeur quand elle se ferme :
+        son raccourci ne répondait plus. Un vrai Mac ne donne pas la main à
+        une liste (Qt : ``canBecomeKeyWindow``) ; l'essai la rend donc."""
         from PyQt6.QtTest import QTest
 
         page = self._page()
@@ -19467,7 +19472,10 @@ class TestLEditeurDeClip(EcouteCase):
                 _APP.processEvents()
                 if piece is fenetre.brush:
                     piece.hidePopup()
+                    fenetre.activateWindow()
                     _APP.processEvents()
+                self.assertIs(_APP.activeWindow(), fenetre,
+                              "l'éditeur n'a pas la main")
                 allumee = fenetre.loop_button.isChecked()
                 tient = fenetre.focusWidget()
                 permis = {piece}
